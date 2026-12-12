@@ -91,6 +91,11 @@ struct DeadlinesView: View {
             .sheet(item: $editing) { d in EditDeadlineView(deadline: d) }
             .sheet(isPresented: $showImport) { ImportView() }
             .sheet(isPresented: $showUnassigned) { UnassignedView() }
+            .onChange(of: store.requestedDeadline, initial: true) { _, id in
+                guard let id else { return }
+                store.requestedDeadline = nil
+                editing = store.data.deadlines.first { $0.id == id }
+            }
         }
     }
 }

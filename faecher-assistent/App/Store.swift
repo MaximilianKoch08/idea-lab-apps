@@ -12,6 +12,8 @@ final class Store {
     var isImporting = false
     /// "Beispiel ansehen": sample data in memory only. Nothing is saved, fetched, scheduled or shown in the widget.
     private(set) var isSample = false
+    /// Set when the widget asks to open a deadline (faecher://termin/<id>); the Termine tab opens it.
+    var requestedDeadline: UUID?
     /// Last automatic refresh attempt in this session (not saved): a failure waits before the next try.
     private var lastAutoRefreshAttempt: Date?
 

@@ -73,11 +73,15 @@ struct DeadlinesWidgetView: View {
     }
 
     var body: some View {
-        switch family {
-        case .accessoryRectangular: lockScreen
-        case .systemSmall: small
-        default: medium
+        Group {
+            switch family {
+            case .accessoryRectangular: lockScreen
+            case .systemSmall: small
+            default: medium
+            }
         }
+        // Small and lock screen are one tap target: open the first deadline shown. Medium rows have their own links.
+        .widgetURL(selection?.items.first.map { DeepLink.deadline($0.id) })
     }
 
     // MARK: Empty state
@@ -167,6 +171,7 @@ struct DeadlinesWidgetView: View {
                     .padding(.bottom, 6)
                 ForEach(Array(sel.items.enumerated()), id: \.element.id) { index, i in
                     if index > 0 { Rectangle().fill(Palette.rule).frame(height: 0.5).padding(.leading, 34) }
+                    Link(destination: DeepLink.deadline(i.id)) {
                     HStack(spacing: 10) {
                         Text(i.subjectShort ?? "–")
                             .font(.system(size: 10, weight: .bold, design: .rounded))
@@ -192,6 +197,7 @@ struct DeadlinesWidgetView: View {
                             .fixedSize()
                     }
                     .padding(.vertical, 5)
+                    }
                 }
                 Spacer(minLength: 0)
             }

@@ -17,7 +17,9 @@ struct FaecherApp: App {
             let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 16, minute: 20))!
             _store = State(initialValue: Store(sample: true, fixedNow: now))
         } else {
-            _store = State(initialValue: Store())
+            let store = Store()
+            _store = State(initialValue: store)
+            BackgroundRefresh.store = store
         }
     }
 
@@ -26,6 +28,9 @@ struct FaecherApp: App {
             RootView(initialTab: RootView.tab(for: scene), openSubjectChat: scene == "chat")
                 .environment(store)
                 .tint(Palette.accent)
+        }
+        .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) {
+            await BackgroundRefresh.run()
         }
     }
 }
@@ -58,9 +63,15 @@ struct RootView: View {
         }
         .task { await store.refreshCalendarIfDue() }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background, store.fixedNow == nil { BackgroundRefresh.schedule() }
             guard phase == .active else { return }
             Task { await store.refreshCalendarIfDue() }
             store.publishWidgetSnapshot()
+        }
+        .onOpenURL { url in
+            guard let id = DeepLink.deadlineID(from: url) else { return }
+            selection = .deadlines
+            store.requestedDeadline = id
         }
     }
 
