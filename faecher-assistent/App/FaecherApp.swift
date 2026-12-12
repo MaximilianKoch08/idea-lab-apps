@@ -25,7 +25,8 @@ struct FaecherApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(initialTab: RootView.tab(for: scene), openSubjectChat: scene == "chat")
+            RootView(initialTab: RootView.tab(for: scene), openSubjectChat: scene == "chat",
+                     showImportPreview: scene == "noteimport")
                 .environment(store)
                 .tint(Palette.accent)
         }
@@ -42,15 +43,31 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State var selection: Tab
     let openSubjectChat: Bool
+    /// Screenshot scene: the check-before-saving sheet after a PDF import, with sample recognised text.
+    let showImportPreview: Bool
+    @State private var previewDraft: Note?
 
-    init(initialTab: Tab, openSubjectChat: Bool) {
+    init(initialTab: Tab, openSubjectChat: Bool, showImportPreview: Bool = false) {
         _selection = State(initialValue: initialTab)
         self.openSubjectChat = openSubjectChat
+        self.showImportPreview = showImportPreview
+    }
+
+    private func samplePreview() -> Note? {
+        guard let ma = store.data.subjects.first else { return nil }
+        let pages = [
+            "Analysis Q1 · Herr Albrecht\nAbleitungsregeln im Überblick\nPotenzregel: f(x) = xⁿ ⇒ f'(x) = n·xⁿ⁻¹\n1",
+            "Analysis Q1 · Herr Albrecht\nKettenregel\nFür f(x) = u(v(x)) gilt f'(x) = u'(v(x)) · v'(x).\nMerksatz: äußere Ablei-\ntung mal innere Ableitung.\n2",
+            "Analysis Q1 · Herr Albrecht\nBeispiel: f(x) = (3x² + 1)⁴\nf'(x) = 4·(3x² + 1)³ · 6x = 24x·(3x² + 1)³\n3",
+        ]
+        let cleaned = TextCleanup.clean(pages: pages)
+        return Note(subjectID: ma.id, title: "Folien Analysis", body: cleaned.text, addedAt: store.now,
+                    source: .pdf, pageCount: pages.count, pageStarts: cleaned.pageStarts)
     }
 
     static func tab(for scene: String?) -> Tab {
         switch scene {
-        case "subjects", "chat": return .subjects
+        case "subjects", "chat", "noteimport": return .subjects
         case "deadlines": return .deadlines
         default: return .overview
         }
@@ -68,6 +85,8 @@ struct RootView: View {
             Task { await store.refreshCalendarIfDue() }
             store.publishWidgetSnapshot()
         }
+        .sheet(item: $previewDraft) { NoteEditor(note: $0) }
+        .onAppear { if showImportPreview { previewDraft = samplePreview() } }
         .onOpenURL { url in
             guard let id = DeepLink.deadlineID(from: url) else { return }
             selection = .deadlines

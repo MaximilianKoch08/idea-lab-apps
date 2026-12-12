@@ -75,7 +75,7 @@ jobs:
             sleep 5
             xcrun simctl io "$UDID" screenshot "shots/$2-empty.png"
             xcrun simctl terminate "$UDID" "$BUNDLE" || true
-            for scene in overview deadlines subjects chat; do
+            for scene in overview deadlines subjects chat noteimport; do
               xcrun simctl launch "$UDID" "$BUNDLE" -screenshotScene "$scene"
               sleep 5
               xcrun simctl io "$UDID" screenshot "shots/$2-$scene.png"

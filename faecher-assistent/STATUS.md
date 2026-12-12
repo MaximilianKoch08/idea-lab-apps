@@ -67,6 +67,21 @@ and a "Was ist neu" feed. Plan: the app pays for the AI; free with a daily limit
     the subject name and wraps as one sentence, "Nichts fällig in den nächsten 3 Tagen.", iPad right column starts
     after the 3 days already in the feed.
 
+- 12 Dec 2026 (run 3):
+  - **Notes from photos, scans and PDFs**, all on the device: Notizen "+" menu → Schreiben oder einfügen / Aus Foto
+    (PhotosPicker, up to 10) / Seiten scannen (VisionKit document camera, only where supported) / Aus PDF.
+    Vision OCR (de-DE, en-US, accurate, language correction); PDFKit text layer, OCR on rendered pages without
+    one (max 20). The recognised text opens in the note editor to check first ("Erkannter Text, bitte kurz
+    prüfen"); pictures and files are not kept. Notes store source, page count and a page map (core
+    `TextCleanup`: hyphenation, whitespace, page numbers, repeated headers/footers; tested). The assistant cites
+    "Folien Analysis, S. 4"; editing a note keeps the page map only while the line count is unchanged.
+  - **Background refresh**: BGAppRefreshTask `de.maxkoch.faecher.refresh` (Info.plist: permitted identifier,
+    `fetch` background mode), scheduled on launch-to-background and after every run, same 6-hour rule, then widget
+    snapshot and reminders.
+  - **Widget rows open their deadline**: `faecher://termin/<id>` (URL scheme in Info.plist, `DeepLink` in the
+    core, tested); medium rows are links, small and lock screen open the first one.
+  - Screenshot scene `noteimport` (check-before-saving sheet with sample PDF text).
+
 ## Critic verdict (run 2, before fixes)
 WebUntis links flooded the app with every lesson (and reminders for them), the example overwrote real data and
 kept a fake link that auto-refresh would fetch, subjects were deleted without asking, cancelled events stayed
@@ -83,10 +98,10 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
 - Rework the first-launch card so it is not a template pattern.
 - Subjects: edit the "andere Namen im Kalender" (aliases) after creating a subject; offer "für künftige Importe
   merken" when assigning an unmatched event.
-- Notes from photos and PDFs (Vision OCR, PDFKit) so lecture slides and worksheets become searchable.
+- Test on a real device: OCR quality on handwriting and slides, document camera, background refresh actually
+  firing (iOS decides when; check with Xcode's "Simulate Background Fetch"), widget taps.
+- Notes: keep a thumbnail of the source page so a citation can show the slide; split very long PDFs.
 - Real AI tutor that answers from the notes and cites them (blocked on the key/budget decision below).
-- BGAppRefreshTask so the iCal link and widget refresh without opening the app.
-- Widget: tap a row to open that deadline (widgetURL / deep link).
 - Verify the Moodle / WebUntis menu wording in the import help (written from memory).
 
 ## Open decisions for Max
