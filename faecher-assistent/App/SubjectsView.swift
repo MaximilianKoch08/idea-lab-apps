@@ -1,0 +1,303 @@
+import SwiftUI
+import FaecherCore
+
+struct SubjectsView: View {
+    @Environment(Store.self) private var store
+    @State private var showAdd = false
+    @State private var path: [UUID] = []
+    let openFirstChat: Bool
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                if store.data.subjects.isEmpty {
+                    ContentUnavailableView {
+                        Label("Noch keine Fächer", systemImage: "books.vertical")
+                    } actions: {
+                        Button("Fach anlegen") { showAdd = true }
+                    }
+                    .listRowBackground(Color.clear)
+                }
+                ForEach(store.data.subjects) { s in
+                    NavigationLink(value: s.id) { SubjectRow(subject: s) }
+                        .listRowBackground(Palette.card)
+                }
+                .onDelete { idx in
+                    for i in idx { store.removeSubject(store.data.subjects[i].id) }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Palette.paper)
+            .navigationTitle("Fächer")
+            .navigationDestination(for: UUID.self) { id in
+                if let s = store.data.subject(id) { SubjectDetailView(subject: s) }
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showAdd = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("Fach anlegen")
+                }
+            }
+            .sheet(isPresented: $showAdd) { AddSubjectView() }
+            .onAppear {
+                if openFirstChat, path.isEmpty, let first = store.data.subjects.first { path = [first.id] }
+            }
+        }
+    }
+}
+
+private struct SubjectRow: View {
+    @Environment(Store.self) private var store
+    let subject: Subject
+
+    var body: some View {
+        let open = store.deadlines(for: subject.id).filter { !$0.done }.sorted { $0.due < $1.due }
+        let notes = store.notes(for: subject.id).count
+        HStack(spacing: 12) {
+            SubjectTag(subject: subject, size: 36)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(subject.name).font(.headline).foregroundStyle(Palette.ink)
+                Group {
+                    if let next = open.first {
+                        Text("\(next.kind.label) \(store.schedule.relativeLabel(for: next.due, now: store.now)): \(next.title)")
+                            .foregroundStyle(store.schedule.isOverdue(next, now: store.now) ? Palette.alert : Palette.muted)
+                    } else {
+                        Text("Nichts offen").foregroundStyle(Palette.muted)
+                    }
+                }
+                .font(.footnote)
+                .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("\(open.count) offen").font(.subheadline.weight(.semibold))
+                    .foregroundStyle(open.isEmpty ? Palette.muted : Palette.ink)
+                Text(notes == 1 ? "1 Notiz" : "\(notes) Notizen").font(.caption2).foregroundStyle(Palette.muted)
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+struct SubjectDetailView: View {
+    enum Part: String, CaseIterable { case fragen = "Fragen", termine = "Termine", notizen = "Notizen" }
+
+    @Environment(Store.self) private var store
+    let subject: Subject
+    @State private var part: Part = .fragen
+    @State private var editingNote: Note?
+    @State private var editingDeadline: Deadline?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("Bereich", selection: $part) {
+                ForEach(Part.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            switch part {
+            case .fragen: ChatView(subject: subject)
+            case .termine: termine
+            case .notizen: notizen
+            }
+        }
+        .background(Palette.paper)
+        .navigationTitle(subject.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 8) {
+                    SubjectTag(subject: subject, size: 22)
+                    Text(subject.name).font(.headline)
+                }
+            }
+            if part != .fragen {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        if part == .notizen {
+                            editingNote = Note(subjectID: subject.id, title: "", body: "", addedAt: store.now)
+                        } else {
+                            editingDeadline = Deadline(subjectID: subject.id, title: "", kind: .abgabe,
+                                                       due: Calendar.current.date(byAdding: .day, value: 1, to: store.now) ?? store.now)
+                        }
+                    } label: { Image(systemName: "plus") }
+                    .accessibilityLabel(part == .notizen ? "Notiz anlegen" : "Termin anlegen")
+                }
+            }
+        }
+        .sheet(item: $editingNote) { NoteEditor(note: $0) }
+        .sheet(item: $editingDeadline) { EditDeadlineView(deadline: $0) }
+    }
+
+    private var termine: some View {
+        let items = store.deadlines(for: subject.id).sorted { ($0.done ? 1 : 0, $0.due) < ($1.done ? 1 : 0, $1.due) }
+        return List {
+            if items.isEmpty {
+                Text("Noch keine Termine in \(subject.name).").foregroundStyle(Palette.muted)
+                    .listRowBackground(Palette.card)
+            }
+            ForEach(items) { d in
+                DeadlineRow(deadline: d, showSubject: false)
+                    .contentShape(Rectangle())
+                    .onTapGesture { editingDeadline = d }
+                    .listRowBackground(Palette.card)
+            }
+        }
+        .scrollContentBackground(.hidden)
+    }
+
+    private var notizen: some View {
+        let notes = store.notes(for: subject.id)
+        return List {
+            if notes.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Noch keine Notizen").font(.headline)
+                    Text("Füg Hefteinträge, Zusammenfassungen oder Text aus einem Skript ein. Unter „Fragen“ wird dann genau darin gesucht.")
+                        .font(.subheadline).foregroundStyle(Palette.muted)
+                }
+                .padding(.vertical, 6)
+                .listRowBackground(Palette.card)
+            }
+            ForEach(notes) { n in
+                Button { editingNote = n } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(n.title.isEmpty ? "Ohne Titel" : n.title).font(.headline).foregroundStyle(Palette.ink)
+                        Text(n.body).font(.subheadline).foregroundStyle(Palette.muted).lineLimit(2)
+                    }
+                    .padding(.vertical, 2)
+                }
+                .listRowBackground(Palette.card)
+            }
+            .onDelete { idx in for i in idx { store.deleteNote(notes[i].id) } }
+        }
+        .scrollContentBackground(.hidden)
+    }
+}
+
+struct NoteEditor: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State var note: Note
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                TextField("Titel, z. B. Kettenregel", text: $note.title)
+                    .font(.title3.weight(.semibold))
+                    .padding(.horizontal, 20).padding(.vertical, 12)
+                Divider()
+                TextEditor(text: $note.body)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .padding(.horizontal, 15)
+                    .overlay(alignment: .topLeading) {
+                        if note.body.isEmpty {
+                            Text("Text einfügen oder abtippen. Jede Zeile wird einzeln durchsucht.")
+                                .foregroundStyle(Palette.muted)
+                                .padding(.horizontal, 20).padding(.top, 8)
+                                .allowsHitTesting(false)
+                        }
+                    }
+            }
+            .background(Palette.card)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Sichern") { store.upsert(note); dismiss() }
+                        .disabled(note.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+}
+
+struct AddSubjectView: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var aliases = ""
+
+    private let suggestions = ["Mathe", "Deutsch", "Englisch", "Biologie", "Chemie", "Physik", "Geschichte",
+                               "Informatik", "Erdkunde", "Gemeinschaftskunde", "Französisch", "Spanisch", "Latein",
+                               "Kunst", "Musik", "Sport", "Religion", "Ethik", "Wirtschaft"]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name, z. B. Mathe LK", text: $name)
+                    TextField("Andere Namen im Kalender (optional)", text: $aliases)
+                } footer: {
+                    Text("Mit Komma trennen, z. B. „Mathematik, M-LK“. Damit ordnet der Import Termine aus Moodle oder WebUntis dem Fach zu.")
+                }
+                let taken = Set(store.data.subjects.map { $0.name.lowercased() })
+                let open = suggestions.filter { !taken.contains($0.lowercased()) }
+                if !open.isEmpty {
+                    Section("Vorschläge") {
+                        FlowRow(items: open) { s in
+                            Button(s) { store.addSubject(name: s, aliases: []) }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Fach anlegen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Fertig") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Anlegen") {
+                        let list = aliases.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                        store.addSubject(name: name, aliases: list)
+                        name = ""; aliases = ""
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+}
+
+/// Wraps buttons onto as many lines as needed.
+struct FlowRow<Content: View>: View {
+    let items: [String]
+    let content: (String) -> Content
+
+    var body: some View {
+        FlowLayout(spacing: 8) {
+            ForEach(items, id: \.self) { content($0) }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+struct FlowLayout: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 320
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x + s.width > width, x > 0 { x = 0; y += row + spacing; row = 0 }
+            x += s.width + spacing
+            row = max(row, s.height)
+        }
+        return CGSize(width: width, height: y + row)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x + s.width > bounds.maxX, x > bounds.minX { x = bounds.minX; y += row + spacing; row = 0 }
+            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
+            x += s.width + spacing
+            row = max(row, s.height)
+        }
+    }
+}

@@ -1,0 +1,124 @@
+import Foundation
+
+/// A school or university subject ("Mathe LK", "Analysis I").
+public struct Subject: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    /// Short code shown in lists ("MA", "DE"). Derived from the name when empty.
+    public var short: String
+    /// Index into the app's fixed subject palette.
+    public var colorIndex: Int
+    /// Extra words that identify this subject in imported calendars ("Mathematik", "MA-LK").
+    public var aliases: [String]
+
+    public init(id: UUID = UUID(), name: String, short: String = "", colorIndex: Int = 0, aliases: [String] = []) {
+        self.id = id
+        self.name = name
+        self.short = short.isEmpty ? Subject.makeShort(name) : short
+        self.colorIndex = colorIndex
+        self.aliases = aliases
+    }
+
+    /// "Mathe LK" → "MA", "Deutsch" → "DE", "Analysis I" → "AN".
+    public static func makeShort(_ name: String) -> String {
+        let letters = name.filter { $0.isLetter }
+        return String(letters.prefix(2)).uppercased()
+    }
+}
+
+public enum DeadlineKind: String, Codable, CaseIterable, Sendable {
+    case klausur, test, abgabe, referat, hausaufgabe, sonstiges
+
+    public var label: String {
+        switch self {
+        case .klausur: return "Klausur"
+        case .test: return "Test"
+        case .abgabe: return "Abgabe"
+        case .referat: return "Referat"
+        case .hausaufgabe: return "Hausaufgabe"
+        case .sonstiges: return "Termin"
+        }
+    }
+
+    /// Guesses the kind from a calendar title ("Klausur Analysis", "Abgabe Blatt 5").
+    public static func guess(from text: String) -> DeadlineKind {
+        let t = text.lowercased()
+        if t.contains("klausur") || t.contains("prüfung") || t.contains("exam") { return .klausur }
+        if t.contains("test") || t.contains("lzk") || t.contains("quiz") { return .test }
+        if t.contains("referat") || t.contains("präsentation") || t.contains("vortrag") { return .referat }
+        if t.contains("abgabe") || t.contains("fällig") || t.contains("due") || t.contains("assignment") || t.contains("blatt") { return .abgabe }
+        if t.contains("hausaufgabe") || t.contains("ha ") || t.hasPrefix("ha:") { return .hausaufgabe }
+        return .sonstiges
+    }
+}
+
+public enum DeadlineSource: String, Codable, Sendable {
+    case manual, calendar
+}
+
+public struct Deadline: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var subjectID: UUID?
+    public var title: String
+    public var kind: DeadlineKind
+    public var due: Date
+    /// True when only the day matters (no time of day).
+    public var allDay: Bool
+    public var done: Bool
+    public var source: DeadlineSource
+    /// The calendar event's UID, used to update instead of duplicate on re-import.
+    public var externalID: String?
+    public var addedAt: Date
+
+    public init(id: UUID = UUID(), subjectID: UUID?, title: String, kind: DeadlineKind, due: Date,
+                allDay: Bool = false, done: Bool = false, source: DeadlineSource = .manual,
+                externalID: String? = nil, addedAt: Date = Date()) {
+        self.id = id
+        self.subjectID = subjectID
+        self.title = title
+        self.kind = kind
+        self.due = due
+        self.allDay = allDay
+        self.done = done
+        self.source = source
+        self.externalID = externalID
+        self.addedAt = addedAt
+    }
+}
+
+/// Something the student wrote down or pasted for a subject: lesson notes, a summary, a task sheet.
+public struct Note: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var subjectID: UUID
+    public var title: String
+    public var body: String
+    public var addedAt: Date
+
+    public init(id: UUID = UUID(), subjectID: UUID, title: String, body: String, addedAt: Date = Date()) {
+        self.id = id
+        self.subjectID = subjectID
+        self.title = title
+        self.body = body
+        self.addedAt = addedAt
+    }
+}
+
+public struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
+    public enum Role: String, Codable, Sendable { case student, tutor }
+    public var id: UUID
+    public var subjectID: UUID
+    public var role: Role
+    public var text: String
+    /// Titles of the notes the answer was built from.
+    public var sources: [String]
+    public var at: Date
+
+    public init(id: UUID = UUID(), subjectID: UUID, role: Role, text: String, sources: [String] = [], at: Date = Date()) {
+        self.id = id
+        self.subjectID = subjectID
+        self.role = role
+        self.text = text
+        self.sources = sources
+        self.at = at
+    }
+}

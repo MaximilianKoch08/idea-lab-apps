@@ -1,0 +1,191 @@
+import Foundation
+import Observation
+import FaecherCore
+
+@MainActor
+@Observable
+final class Store {
+    var data: AppData
+    var isAsking = false
+    var importMessage: String?
+    var isImporting = false
+
+    /// Stand-in until Max decides on the AI key and budget. Swap for the real model here.
+    let tutor: SubjectTutor = NotesSearchTutor()
+    /// The offline stand-in costs nothing, so it is not rationed. Set to false when the real model is plugged in.
+    let tutorIsStandIn = true
+    let schedule = Schedule()
+    private let fileURL: URL?
+    /// When set, the app shows this fixed moment (screenshots).
+    let fixedNow: Date?
+
+    var now: Date { fixedNow ?? Date() }
+
+    init(sample: Bool = false, fixedNow: Date? = nil) {
+        self.fixedNow = fixedNow
+        if sample {
+            data = SampleData.make(now: fixedNow ?? Date())
+            fileURL = nil
+            return
+        }
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("faecher.json")
+        fileURL = url
+        data = (try? Data(contentsOf: url)).map(AppData.decode) ?? AppData()
+    }
+
+    func save() {
+        guard let fileURL else { return }
+        try? data.encoded().write(to: fileURL, options: [.atomic, .completeFileProtection])
+        let snapshot = data, at = now
+        Task { await Reminders.reschedule(snapshot, now: at) }
+    }
+
+    /// Asked the first time the student has a real deadline (saved or imported), not on first launch.
+    func askForRemindersIfNeeded() {
+        guard fixedNow == nil, !data.deadlines.isEmpty else { return }
+        let snapshot = data, at = now
+        Task {
+            await Reminders.requestPermission()
+            await Reminders.reschedule(snapshot, now: at)
+        }
+    }
+
+    // MARK: Subjects
+
+    func addSubject(name: String, aliases: [String]) {
+        let used = Set(data.subjects.map(\.colorIndex))
+        let color = (0..<Palette.subject.count).first { !used.contains($0) } ?? data.subjects.count % Palette.subject.count
+        data.subjects.append(Subject(name: name.trimmingCharacters(in: .whitespaces), colorIndex: color, aliases: aliases))
+        save()
+    }
+
+    func removeSubject(_ id: UUID) {
+        data.removeSubject(id)
+        save()
+    }
+
+    func loadSample() {
+        data = SampleData.make(now: now)
+        save()
+    }
+
+    // MARK: Deadlines
+
+    func upsert(_ d: Deadline) {
+        if let i = data.deadlines.firstIndex(where: { $0.id == d.id }) { data.deadlines[i] = d } else { data.deadlines.append(d) }
+        save()
+        askForRemindersIfNeeded()
+    }
+
+    func toggleDone(_ id: UUID) {
+        guard let i = data.deadlines.firstIndex(where: { $0.id == id }) else { return }
+        data.deadlines[i].done.toggle()
+        save()
+    }
+
+    func deleteDeadline(_ id: UUID) {
+        data.deadlines.removeAll { $0.id == id }
+        save()
+    }
+
+    func deadlines(for subject: UUID) -> [Deadline] {
+        data.deadlines.filter { $0.subjectID == subject }
+    }
+
+    // MARK: Notes
+
+    func upsert(_ n: Note) {
+        if let i = data.notes.firstIndex(where: { $0.id == n.id }) { data.notes[i] = n } else { data.notes.append(n) }
+        save()
+    }
+
+    func deleteNote(_ id: UUID) {
+        data.notes.removeAll { $0.id == id }
+        save()
+    }
+
+    func notes(for subject: UUID) -> [Note] {
+        data.notes.filter { $0.subjectID == subject }.sorted { $0.addedAt > $1.addedAt }
+    }
+
+    // MARK: Questions
+
+    func messages(for subject: UUID) -> [ChatMessage] {
+        data.messages.filter { $0.subjectID == subject }.sorted { $0.at < $1.at }
+    }
+
+    var questionsLeft: Int { data.allowance.remaining(now: now) }
+
+    func ask(_ question: String, subject: Subject) async {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, !isAsking else { return }
+        if !tutorIsStandIn {
+            guard data.allowance.consume(now: now) else { return }
+        }
+        data.messages.append(ChatMessage(subjectID: subject.id, role: .student, text: q, at: now))
+        isAsking = true
+        let reply = await tutor.reply(to: q, subject: subject, notes: notes(for: subject.id),
+                                      deadlines: deadlines(for: subject.id), now: now)
+        data.messages.append(ChatMessage(subjectID: subject.id, role: .tutor, text: reply.text, sources: reply.sources, at: Date()))
+        isAsking = false
+        save()
+    }
+
+    func clearChat(_ subject: UUID) {
+        data.messages.removeAll { $0.subjectID == subject }
+        save()
+    }
+
+    // MARK: Feed
+
+    var feed: [FeedItem] { FeedBuilder.build(data, now: now, since: data.lastSeenFeed) }
+
+    func markFeedSeen() {
+        data.lastSeenFeed = now
+        save()
+    }
+
+    // MARK: Calendar import
+
+    /// Reads an iCal link (Moodle "Kalender exportieren", WebUntis "iCal-Link") and merges it.
+    func importCalendar(from link: String) async {
+        var s = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("webcal://") { s = "https://" + s.dropFirst("webcal://".count) }
+        guard let url = URL(string: s), url.scheme == "https" || url.scheme == "http" else {
+            importMessage = "Das ist kein Link. Er beginnt mit https:// oder webcal://."
+            return
+        }
+        isImporting = true
+        defer { isImporting = false }
+        do {
+            let (body, response) = try await URLSession.shared.data(from: url)
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                importMessage = "Der Server antwortet mit Fehler \(http.statusCode). Ist der Link noch gültig?"
+                return
+            }
+            data.calendarURL = s
+            importText(String(decoding: body, as: UTF8.self))
+        } catch {
+            importMessage = "Keine Verbindung zum Kalender. Bist du online?"
+        }
+    }
+
+    func importText(_ text: String) {
+        let events = ICSParser.parse(text)
+        guard !events.isEmpty else {
+            importMessage = "In der Datei stehen keine Termine. Ist es wirklich ein iCal-Export (.ics)?"
+            return
+        }
+        let r = CalendarImporter().merge(events, into: &data.deadlines, subjects: data.subjects, now: now)
+        data.lastImport = now
+        save()
+        askForRemindersIfNeeded()
+        var parts = ["\(r.added) neu", "\(r.updated) geändert"]
+        if r.skippedPast > 0 { parts.append("\(r.skippedPast) vergangene übersprungen") }
+        var msg = parts.joined(separator: ", ") + "."
+        if r.unmatched > 0 { msg += " \(r.unmatched) ohne Fach: tipp sie an, um ein Fach zu wählen." }
+        importMessage = msg
+    }
+}
