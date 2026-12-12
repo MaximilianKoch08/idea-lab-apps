@@ -34,21 +34,44 @@ and a "Was ist neu" feed. Plan: the app pays for the AI; free with a daily limit
   - Local reminders (no server): 18:00 the evening before every open deadline, and 3 days before a Klausur or Test.
     Permission is asked the first time a deadline is saved or imported.
 
+- 12 Dec 2026 (run 2): moved to `idea-lab-apps` (baseline run 48904039100 green), then:
+  - **Home-screen widget** (`Widget/`, target `FaecherWidget`, bundle id `de.maxkoch.faecher.widget`, WidgetKit
+    extension embedded in the app): small, medium and lock screen (accessoryRectangular). Shows the next 3 open
+    deadlines with subject colour, kind and "morgen" / "in 3 Tagen"; overdue first (most recent first) but never more
+    than 2 rows while something upcoming exists; overdue older than 14 days left out. Honest empty states ("Noch
+    nichts eingetragen.", "Nichts offen.", "Öffne die App einmal …" when there is no shared data). The app writes
+    `widget.json` (`WidgetSnapshot`, core, tested) into App Group `group.de.maxkoch.faecher` on every save and on
+    foreground, then reloads timelines. Timeline entries at midnights and due times so labels roll over without
+    the app. Entitlements for both targets in `project.yml`; CI checks the .appex is embedded with the right
+    extension point.
+  - **Automatic iCal refresh** on app start and on return to the foreground, at most every 6 h, quiet on failure,
+    retry after 30 min (`AutoRefresh`, core, tested). Import screen: "Zuletzt aktualisiert vor 3 Stunden …".
+  - **iPad two-column overview**: feed left, this/next week by group right ("Danach noch N Termine").
+  - **Unmatched imports**: "N Termine ohne Fach – Zuordnen" on the Termine tab opens one screen with a subject menu
+    per event; the choice survives re-imports. Import count "ohne Fach" no longer counts already assigned ones.
+  - Green runs: 48904642416 (widget), 48905215302 (refresh + iPad); final run in the commit log below this list.
+
 ## Critic verdict (run 1, before fixes)
 "Looks calm and carefully made, and the notes-only assistant is honest, but the iPhone deadlines list has a broken
 layout and the sample week puts school on Saturdays and Boxing Day." Both fixed, plus the four smaller points.
-Still open from the critic: no home-screen widget, no automatic background refresh of the iCal link, iPad overview
-is a centred column with lots of empty space, first-launch card is a stock "3 steps + 2 buttons" pattern.
+Of the critic's open points, widget, automatic refresh and iPad layout are done (run 2). Still open: the
+first-launch card is a stock "3 steps + 2 buttons" pattern.
 
 ## Next (builder can do)
-- Fix whatever the critic and CI found.
-- Home-screen widget (next 3 deadlines).
-- iPad: two-column overview (feed left, week right) instead of one centred column.
-- Import: refresh the saved link automatically on app start (at most every 6 h); pick a subject for unmatched events.
+- Fix whatever the critic and CI found; run the critic on run 2 (widget can't be screenshotted in CI, only built).
+- Rework the first-launch card so it is not a template pattern.
+- Subjects: edit the "andere Namen im Kalender" (aliases) after creating a subject; offer "für künftige Importe
+  merken" when assigning an unmatched event.
+- Widget: tap a row to open that deadline (widgetURL / deep link); background refresh via BGAppRefreshTask so the
+  iCal link updates even when the app is not opened.
 - Notes: import text from a PDF (PDFKit) and photos (Vision OCR) so lecture slides can be searched.
 - Verify the Moodle / WebUntis menu wording in the import help (written from memory).
 
 ## Open decisions for Max
+- **Signing the widget**: the widget reads its data through the App Group `group.de.maxkoch.faecher`. When you sign
+  with your Apple developer account, Xcode's automatic signing registers the App Group and the widget's bundle id
+  (`de.maxkoch.faecher.widget`) by itself. CI builds unsigned, where the group container does not exist, so there
+  the widget would only say "Öffne die App einmal". Not yet tried on a real device.
 - **AI key and budget**: which model (plan says Haiku 5.5, about €0.05 per busy student month), and who pays.
   Until then the stand-in answers only from notes. Needs a small backend to keep the key off the phone (costs money).
 - Final name (working title "Fächer-Assistent", home screen "Fächer") and price (€2.99/month, free 15 questions/day?).
