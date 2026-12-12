@@ -78,16 +78,17 @@ struct OverviewView: View {
     /// iPad: feed on the left, the coming two weeks on the right, instead of one narrow centred column.
     private var wide: Bool { sizeClass == .regular && !store.data.subjects.isEmpty }
 
+    /// One line of text, so it wraps as a sentence instead of as two squeezed columns.
     private var summary: some View {
-        HStack(spacing: 6) {
-            Text(openThisWeek == 1 ? "1 Termin diese Woche" : "\(openThisWeek) Termine diese Woche")
-            if let e = nextExam {
-                Text("·")
-                Text([e.kind.label, store.data.subject(e.subjectID)?.name, store.schedule.relativeLabel(for: e.due, now: store.now)].compactMap { $0 }.joined(separator: " "))
-            }
+        var line = openThisWeek == 1 ? "1 Termin diese Woche" : "\(openThisWeek) Termine diese Woche"
+        if let e = nextExam {
+            let parts = [e.kind.label, store.data.subject(e.subjectID)?.name, store.schedule.relativeLabel(for: e.due, now: store.now)]
+            line += " · " + parts.compactMap { $0 }.joined(separator: " ")
         }
-        .font(.subheadline)
-        .foregroundStyle(Palette.muted)
+        return Text(line)
+            .font(.subheadline)
+            .foregroundStyle(Palette.muted)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var feed: some View {

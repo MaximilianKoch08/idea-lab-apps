@@ -51,6 +51,27 @@ and a "Was ist neu" feed. Plan: the app pays for the AI; free with a daily limit
     per event; the choice survives re-imports. Import count "ohne Fach" no longer counts already assigned ones.
   - Green runs: 48904642416 (widget), 48905215302 (refresh + iPad); final run in the commit log below this list.
 
+- 12 Dec 2026 (run 2, critic fixes):
+  - WebUntis timetable flood: the import leaves out lessons (an RRULE series, or the same title on the same weekday
+    and time in another week, at most 100 min, no deadline kind in the title) and says "42 Unterrichtsstunden
+    ausgelassen". Lessons imported earlier are cleaned up on the next refresh. WebUntis help text now says honestly
+    that the link mostly carries the timetable.
+  - Reminders planned in the core (`ReminderPlan`): none for plain "Termin" entries; Klausur/Test first so the
+    60-notification cap cannot crowd them out.
+  - Sync: from the saved link, future open calendar deadlines whose UID vanished are removed ("N entfernt, weil
+    nicht mehr im Kalender"); events without UID de-dup on title + start; the description is matched last,
+    without links and without 2-letter codes.
+  - "Beispiel ansehen" is memory-only (no save, no link, no reminders, no widget) with a "Beispiel beenden" bar.
+  - Deleting a subject asks first and says what goes and what stays (deadlines stay, without subject).
+  - Wording: "seit gestern überfällig", "seit 08:00 überfällig", subject rows don't repeat the kind, summary uses
+    the subject name and wraps as one sentence, "Nichts fällig in den nächsten 3 Tagen.", iPad right column starts
+    after the 3 days already in the feed.
+
+## Critic verdict (run 2, before fixes)
+WebUntis links flooded the app with every lesson (and reminders for them), the example overwrote real data and
+kept a fake link that auto-refresh would fetch, subjects were deleted without asking, cancelled events stayed
+forever, and several German labels read oddly. All fixed above. Product points kept under Next.
+
 ## Critic verdict (run 1, before fixes)
 "Looks calm and carefully made, and the notes-only assistant is honest, but the iPhone deadlines list has a broken
 layout and the sample week puts school on Saturdays and Boxing Day." Both fixed, plus the four smaller points.
@@ -62,8 +83,10 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
 - Rework the first-launch card so it is not a template pattern.
 - Subjects: edit the "andere Namen im Kalender" (aliases) after creating a subject; offer "für künftige Importe
   merken" when assigning an unmatched event.
-- Widget: tap a row to open that deadline (widgetURL / deep link); background refresh via BGAppRefreshTask so the
-  iCal link updates even when the app is not opened.
+- Notes from photos and PDFs (Vision OCR, PDFKit) so lecture slides and worksheets become searchable.
+- Real AI tutor that answers from the notes and cites them (blocked on the key/budget decision below).
+- BGAppRefreshTask so the iCal link and widget refresh without opening the app.
+- Widget: tap a row to open that deadline (widgetURL / deep link).
 - Notes: import text from a PDF (PDFKit) and photos (Vision OCR) so lecture slides can be searched.
 - Verify the Moodle / WebUntis menu wording in the import help (written from memory).
 
@@ -74,6 +97,8 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
   the widget would only say "Öffne die App einmal". Not yet tried on a real device.
 - **AI key and budget**: which model (plan says Haiku 5.5, about €0.05 per busy student month), and who pays.
   Until then the stand-in answers only from notes. Needs a small backend to keep the key off the phone (costs money).
+- **Price per school year** (critic's idea): about €9.99 per school year instead of €2.99/month, with only the AI
+  answers behind the paywall (deadlines, import, widget free). Fits how students think (one payment per year).
 - Final name (working title "Fächer-Assistent", home screen "Fächer") and price (€2.99/month, free 15 questions/day?).
 - Attach `idea-lab-apps` to the scheduled task (or say the app may stay on this branch).
 - Führerstand: you said "remove it completely". Deleting the repo is yours to do; this branch lives in the same repo,
