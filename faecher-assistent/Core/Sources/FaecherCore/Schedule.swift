@@ -84,6 +84,18 @@ public struct Schedule: Sendable {
         }
     }
 
+    /// For an overdue deadline: "seit 08:00 überfällig" (earlier today), "seit gestern überfällig", "seit 3 Tagen überfällig".
+    public func overdueLabel(for d: Deadline, now: Date) -> String {
+        let days = dayDistance(from: now, to: d.due)
+        if days >= 0 {
+            let h = calendar.component(.hour, from: d.due)
+            let m = calendar.component(.minute, from: d.due)
+            return "seit \(Schedule.two(h)):\(Schedule.two(m)) überfällig"
+        }
+        if days == -1 { return "seit gestern überfällig" }
+        return "seit \(-days) Tagen überfällig"
+    }
+
     /// "Mo 14.12." / "Mo 14.12. · 08:00".
     public func shortDate(_ d: Deadline) -> String {
         let wd = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][calendar.component(.weekday, from: d.due) - 1]

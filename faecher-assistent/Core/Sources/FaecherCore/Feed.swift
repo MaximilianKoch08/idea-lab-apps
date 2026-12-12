@@ -64,7 +64,7 @@ public enum FeedBuilder {
 
         for d in data.deadlines where schedule.isOverdue(d, now: now) {
             out.append(FeedItem(id: "o-\(d.id)", kind: .overdue, subjectID: d.subjectID, title: d.title,
-                                detail: "\(name(d.subjectID)) · \(d.kind.label) · \(schedule.relativeLabel(for: d.due, now: now)) überfällig",
+                                detail: "\(name(d.subjectID)) · \(d.kind.label) · \(schedule.overdueLabel(for: d, now: now))",
                                 date: d.due))
         }
         let soon = data.deadlines.filter {

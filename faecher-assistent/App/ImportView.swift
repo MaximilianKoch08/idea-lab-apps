@@ -48,9 +48,9 @@ struct ImportView: View {
                         "„Kalender-URL abfragen“ und den Link hier einfügen.",
                     ])
                     HowTo(title: "WebUntis", steps: [
-                        "Im Browser anmelden, oben rechts auf deinen Namen.",
-                        "Unter „Freigaben“ den iCal-Link für deinen Stundenplan oder deine Prüfungen anlegen.",
-                        "Den Link kopieren und hier einfügen.",
+                        "Im Browser anmelden, oben rechts auf deinen Namen, dann „Freigaben“.",
+                        "Den iCal-Link anlegen, kopieren und hier einfügen.",
+                        "Der Link enthält vor allem deinen Stundenplan. Die Stunden lässt die App weg. Klausuren und Hausaufgaben kommen nur mit, wenn deine Schule sie in WebUntis einträgt.",
                     ])
                 }
 
