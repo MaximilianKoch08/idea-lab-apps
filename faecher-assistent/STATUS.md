@@ -87,7 +87,6 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
 - Real AI tutor that answers from the notes and cites them (blocked on the key/budget decision below).
 - BGAppRefreshTask so the iCal link and widget refresh without opening the app.
 - Widget: tap a row to open that deadline (widgetURL / deep link).
-- Notes: import text from a PDF (PDFKit) and photos (Vision OCR) so lecture slides can be searched.
 - Verify the Moodle / WebUntis menu wording in the import help (written from memory).
 
 ## Open decisions for Max
