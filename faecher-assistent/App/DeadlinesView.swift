@@ -4,6 +4,7 @@ import FaecherCore
 struct DeadlinesView: View {
     @Environment(Store.self) private var store
     @State private var editing: Deadline?
+    @State private var goneNotice = false
     @State private var showDone = false
     @State private var showImport = false
     @State private var showUnassigned = false
@@ -94,7 +95,17 @@ struct DeadlinesView: View {
             .onChange(of: store.requestedDeadline, initial: true) { _, id in
                 guard let id else { return }
                 store.requestedDeadline = nil
-                editing = store.data.deadlines.first { $0.id == id }
+                if let d = store.data.deadlines.first(where: { $0.id == id }) {
+                    editing = d
+                } else {
+                    goneNotice = true
+                    store.publishWidgetSnapshot()
+                }
+            }
+            .alert("Diesen Termin gibt es nicht mehr.", isPresented: $goneNotice) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Er wurde gelöscht oder ist aus dem Kalender verschwunden. Das Widget zeigt gleich wieder die aktuellen Termine.")
             }
         }
     }

@@ -16,6 +16,10 @@ final class Store {
     var requestedDeadline: UUID?
     /// Last automatic refresh attempt in this session (not saved): a failure waits before the next try.
     private var lastAutoRefreshAttempt: Date?
+    /// False while the saved file exists but cannot be read yet (phone locked right after a restart, or a
+    /// background launch before the first unlock). Until it is read, nothing is saved, published or rescheduled,
+    /// so an empty stand-in can never overwrite the student's data, widget or reminders.
+    private(set) var isLoaded = true
 
     /// Stand-in until Max decides on the AI key and budget. Swap for the real model here.
     let tutor: SubjectTutor = NotesSearchTutor()
@@ -39,14 +43,33 @@ final class Store {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("faecher.json")
         fileURL = url
-        data = (try? Data(contentsOf: url)).map(AppData.decode) ?? AppData()
+        data = AppData()
+        reloadIfNeeded(force: true)
+    }
+
+    /// Reads the saved file. A missing file means a fresh start; a file that exists but cannot be read
+    /// (data protection while locked) keeps `isLoaded` false and is tried again on unlock and on foreground.
+    func reloadIfNeeded(force: Bool = false) {
+        guard let fileURL, !isSample, force || !isLoaded else { return }
+        if !FileManager.default.fileExists(atPath: fileURL.path) {
+            data = AppData()
+            isLoaded = true
+        } else if let raw = try? Data(contentsOf: fileURL) {
+            data = AppData.decode(raw)
+            isLoaded = true
+            // Older builds wrote with complete protection; rewrite once so background runs can read it.
+            try? raw.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } else {
+            isLoaded = false
+            return
+        }
         publishWidgetSnapshot()
     }
 
     /// Writes what the home-screen widget shows into the shared App Group container.
     /// Without the container (unsigned build, App Group not enabled) the widget says "open the app once".
     func publishWidgetSnapshot() {
-        guard fileURL != nil, !isSample,
+        guard fileURL != nil, !isSample, isLoaded,
               let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: WidgetSnapshot.appGroup)
         else { return }
         let snapshot = WidgetSnapshot.make(from: data, now: now, schedule: schedule)
@@ -62,8 +85,9 @@ final class Store {
     }
 
     func save() {
-        guard let fileURL, !isSample else { return }
-        try? data.encoded().write(to: fileURL, options: [.atomic, .completeFileProtection])
+        guard let fileURL, !isSample, isLoaded else { return }
+        // Readable after the first unlock, so background refresh can read it while the phone is locked.
+        try? data.encoded().write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         publishWidgetSnapshot()
         let snapshot = data, at = now
         Task { await Reminders.reschedule(snapshot, now: at) }
@@ -71,7 +95,7 @@ final class Store {
 
     /// Asked the first time the student has a real deadline (saved or imported), not on first launch.
     func askForRemindersIfNeeded() {
-        guard fixedNow == nil, !isSample, !data.deadlines.isEmpty else { return }
+        guard fixedNow == nil, !isSample, isLoaded, !data.deadlines.isEmpty else { return }
         let snapshot = data, at = now
         Task {
             await Reminders.requestPermission()
@@ -103,8 +127,8 @@ final class Store {
     /// Leaves the example and goes back to what is saved on the device (normally: nothing yet).
     func endSample() {
         isSample = false
-        data = fileURL.flatMap { try? Data(contentsOf: $0) }.map(AppData.decode) ?? AppData()
         importMessage = nil
+        reloadIfNeeded(force: true)
     }
 
     // MARK: Deadlines
@@ -188,7 +212,7 @@ final class Store {
     /// Fetches the saved link again on app start and when the app comes back, at most every 6 hours.
     /// Runs quietly: a failure shows nothing and simply tries again later.
     func refreshCalendarIfDue() async {
-        guard fixedNow == nil, !isSample, !isImporting, let link = data.calendarURL,
+        guard fixedNow == nil, !isSample, isLoaded, !isImporting, let link = data.calendarURL,
               AutoRefresh.isDue(hasLink: true, lastSuccess: data.lastImport, lastAttempt: lastAutoRefreshAttempt, now: now)
         else { return }
         lastAutoRefreshAttempt = now

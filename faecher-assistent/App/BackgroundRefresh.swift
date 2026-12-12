@@ -20,6 +20,9 @@ enum BackgroundRefresh {
     @MainActor static func run() async {
         schedule()
         guard let store else { return }
+        store.reloadIfNeeded()
+        // Locked before the first unlock: the data can't be read, so leave widget and reminders as they are.
+        guard store.isLoaded else { return }
         await store.refreshCalendarIfDue()
         store.publishWidgetSnapshot()
         await Reminders.reschedule(store.data, now: Date())

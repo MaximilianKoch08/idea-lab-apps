@@ -82,15 +82,27 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background, store.fixedNow == nil { BackgroundRefresh.schedule() }
             guard phase == .active else { return }
+            store.reloadIfNeeded()
             Task { await store.refreshCalendarIfDue() }
             store.publishWidgetSnapshot()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+            store.reloadIfNeeded()
         }
         .sheet(item: $previewDraft) { NoteEditor(note: $0) }
         .onAppear { if showImportPreview { previewDraft = samplePreview() } }
         .onOpenURL { url in
             guard let id = DeepLink.deadlineID(from: url) else { return }
+            // Whatever sheet is open (a note, the import) would hide the deadline: close it first.
+            let open = UIApplication.shared.connectedScenes
+                .compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }
+                .first { $0.presentedViewController != nil }
             selection = .deadlines
-            store.requestedDeadline = id
+            if let open {
+                open.dismiss(animated: true) { store.requestedDeadline = id }
+            } else {
+                store.requestedDeadline = id
+            }
         }
     }
 

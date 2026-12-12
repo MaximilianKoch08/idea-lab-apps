@@ -81,7 +81,7 @@ struct DeadlinesWidgetView: View {
             }
         }
         // Small and lock screen are one tap target: open the first deadline shown. Medium rows have their own links.
-        .widgetURL(selection?.items.first.map { DeepLink.deadline($0.id) })
+        .widgetURL(family == .systemMedium ? nil : selection?.items.first.map { DeepLink.deadline($0.id) })
     }
 
     // MARK: Empty state

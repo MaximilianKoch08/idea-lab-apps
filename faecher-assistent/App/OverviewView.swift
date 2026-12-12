@@ -6,6 +6,8 @@ struct OverviewView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showImport = false
     @State private var showAddSubject = false
+    /// Keeps the start page open while subjects are being picked from it.
+    @State private var settingUp = false
     @State private var feedSnapshot: [FeedItem] = []
 
     private var dateTitle: String {
@@ -36,8 +38,8 @@ struct OverviewView: View {
                         .font(.system(.largeTitle, design: .serif).weight(.semibold))
                         .foregroundStyle(Palette.ink)
                         .padding(.top, 8)
-                    if store.data.subjects.isEmpty {
-                        StartCard(showAddSubject: $showAddSubject, showImport: $showImport)
+                    if store.data.subjects.isEmpty || settingUp {
+                        StartCard(showAddSubject: $showAddSubject, showImport: $showImport, settingUp: $settingUp)
                             .padding(.top, 20)
                     } else if wide {
                         summary.padding(.top, 6)
@@ -239,49 +241,153 @@ private struct FeedRow: View {
     }
 }
 
-/// First launch: no subjects yet.
+/// First launch: pick your subjects right here, one tap each, then connect the calendar.
+/// No numbered steps: the page itself is the first step.
 private struct StartCard: View {
     @Environment(Store.self) private var store
     @Binding var showAddSubject: Bool
     @Binding var showImport: Bool
+    @Binding var settingUp: Bool
+
+    /// Common Oberstufe subjects. Long German forms are matched by the calendar import anyway (Mathe ↔ Mathematik).
+    static let common = ["Mathe", "Deutsch", "Englisch", "Französisch", "Spanisch", "Latein", "Biologie", "Chemie",
+                         "Physik", "Informatik", "Geschichte", "Politik", "Erdkunde", "Wirtschaft", "Religion",
+                         "Ethik", "Philosophie", "Kunst", "Musik", "Sport"]
+
+    private func existing(_ name: String) -> Subject? {
+        store.data.subjects.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    private func toggle(_ name: String) {
+        settingUp = true
+        if let s = existing(name) {
+            // Only undo a fresh pick: a subject that already has dates or notes stays.
+            guard store.deadlines(for: s.id).isEmpty, store.notes(for: s.id).isEmpty else { return }
+            store.removeSubject(s.id)
+        } else {
+            store.addSubject(name: name, aliases: [])
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Alle Fristen an einem Ort, und zu jedem Fach ein Assistent, der deine Notizen kennt.")
-                .font(.title3)
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Welche Fächer hast du?")
+                .font(.title3.weight(.semibold))
                 .foregroundStyle(Palette.ink)
+            Text("Tipp an, was du belegst. Jedes Fach bekommt seine Termine, Notizen und Fragen.")
+                .font(.subheadline)
+                .foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            step(1, "Fächer anlegen", "Mathe, Deutsch, Englisch … so wie in deinem Stundenplan.")
-            step(2, "Kalender verbinden", "Den iCal-Link aus Moodle oder WebUntis einfügen. Abgaben und Klausuren kommen dann von allein.")
-            step(3, "Notizen einfügen", "Hefteinträge oder Skripte pro Fach. Daraus beantwortet der Assistent deine Fragen.")
-            HStack(spacing: 10) {
+                .padding(.top, 4)
+
+            WrapLayout(spacing: 8, lineSpacing: 8) {
+                ForEach(Self.common, id: \.self) { name in
+                    let picked = existing(name) != nil
+                    Button { toggle(name) } label: {
+                        HStack(spacing: 5) {
+                            if picked { Image(systemName: "checkmark").font(.caption.weight(.bold)) }
+                            Text(name)
+                        }
+                        .font(.subheadline.weight(picked ? .semibold : .regular))
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .foregroundStyle(picked ? Palette.paper : Palette.ink)
+                        .background(picked ? Palette.accent : Palette.paper, in: Capsule())
+                        .overlay(Capsule().stroke(picked ? Color.clear : Palette.rule))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(picked ? .isSelected : [])
+                }
                 Button { showAddSubject = true } label: {
-                    Text("Erstes Fach anlegen").frame(maxWidth: .infinity)
+                    Label("Anderes", systemImage: "plus")
+                        .font(.subheadline)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .overlay(Capsule().stroke(Palette.rule, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
                 }
-                .buttonStyle(.borderedProminent)
-                Button { store.loadSample() } label: {
-                    Text("Beispiel ansehen").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
+                .foregroundStyle(Palette.accent)
             }
-            .controlSize(.large)
-            .padding(.top, 4)
+            .padding(.top, 16)
+
+            Rectangle().fill(Palette.rule).frame(height: 0.5).padding(.vertical, 18)
+
+            Button { showImport = true } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: "calendar.badge.plus").foregroundStyle(Palette.accent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Moodle oder WebUntis verbinden").font(.headline).foregroundStyle(Palette.ink)
+                        Text("Mit dem iCal-Link kommen Abgaben und Klausuren von allein, alle 6 Stunden neu.")
+                            .font(.subheadline).foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            HStack {
+                if store.data.subjects.isEmpty {
+                    Button("Erst mal ein Beispiel ansehen") { store.loadSample() }
+                        .font(.subheadline)
+                } else {
+                    Text(store.data.subjects.count == 1 ? "1 Fach angelegt" : "\(store.data.subjects.count) Fächer angelegt")
+                        .font(.subheadline).foregroundStyle(Palette.muted)
+                    Spacer()
+                    Button("Fertig") { settingUp = false }
+                        .font(.subheadline.weight(.semibold))
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                }
+            }
+            .padding(.top, 20)
         }
         .padding(18)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
+}
 
-    private func step(_ n: Int, _ title: String, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("\(n)")
-                .font(.system(.subheadline, design: .monospaced).weight(.bold))
-                .foregroundStyle(Palette.accent)
-                .frame(width: 18, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline).foregroundStyle(Palette.ink)
-                Text(text).font(.subheadline).foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+/// Lays chips out left to right and wraps them onto the next line.
+struct WrapLayout: Layout {
+    var spacing: CGFloat = 8
+    var lineSpacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+        let height = rows.last.map { $0.y + $0.height } ?? 0
+        let width = rows.map(\.width).max() ?? 0
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for row in arrange(width: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            for i in row.indices {
+                let size = subviews[i].sizeThatFits(.unspecified)
+                subviews[i].place(at: CGPoint(x: x, y: bounds.minY + row.y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
             }
         }
+    }
+
+    private struct Row { var indices: [Int] = []; var y: CGFloat = 0; var width: CGFloat = 0; var height: CGFloat = 0 }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = [Row()]
+        for i in subviews.indices {
+            let size = subviews[i].sizeThatFits(.unspecified)
+            var row = rows[rows.count - 1]
+            let needed = row.indices.isEmpty ? size.width : row.width + spacing + size.width
+            if needed > width, !row.indices.isEmpty {
+                let y = row.y + row.height + lineSpacing
+                rows.append(Row(indices: [i], y: y, width: size.width, height: size.height))
+                continue
+            }
+            row.indices.append(i)
+            row.width = needed
+            row.height = max(row.height, size.height)
+            rows[rows.count - 1] = row
+        }
+        return rows
     }
 }

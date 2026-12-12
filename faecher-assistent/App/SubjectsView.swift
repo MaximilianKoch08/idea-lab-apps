@@ -245,10 +245,13 @@ struct NoteEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var note: Note
     private let originalBody: String
+    /// Extra line from the import, e.g. which PDF pages were not read.
+    private let notice: String?
 
-    init(note: Note) {
+    init(note: Note, notice: String? = nil) {
         _note = State(initialValue: note)
         originalBody = note.body
+        self.notice = notice
     }
 
     /// Shown above recognised text: where it came from, and on first import a hint to check it.
@@ -256,7 +259,8 @@ struct NoteEditor: View {
         guard let origin = originLabel(note) else { return nil }
         guard !store.data.notes.contains(where: { $0.id == note.id }) else { return origin }
         let kept = note.source == .pdf ? "Die Datei selbst wird nicht gespeichert." : "Die Bilder selbst werden nicht gespeichert."
-        return "\(origin). Erkannter Text, bitte kurz prüfen. \(kept)"
+        let base = "\(origin). Erkannter Text, bitte kurz prüfen. \(kept)"
+        return notice.map { base + " " + $0 } ?? base
     }
 
     var body: some View {
