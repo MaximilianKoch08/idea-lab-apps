@@ -6,11 +6,29 @@ struct DeadlinesView: View {
     @State private var editing: Deadline?
     @State private var showDone = false
     @State private var showImport = false
+    @State private var showUnassigned = false
+
+    private var unassignedCount: Int {
+        store.data.deadlines.filter { $0.subjectID == nil && !$0.done }.count
+    }
 
     var body: some View {
         NavigationStack {
             List {
                 let groups = store.schedule.grouped(store.data.deadlines, now: store.now)
+                if unassignedCount > 0 && !store.data.subjects.isEmpty {
+                    Section {
+                        Button { showUnassigned = true } label: {
+                            HStack {
+                                Text(unassignedCount == 1 ? "1 Termin ohne Fach" : "\(unassignedCount) Termine ohne Fach")
+                                    .foregroundStyle(Palette.ink)
+                                Spacer()
+                                Text("Zuordnen").foregroundStyle(Palette.accent)
+                            }
+                            .font(.subheadline)
+                        }
+                    }
+                }
                 if groups.isEmpty {
                     ContentUnavailableView {
                         Label("Keine offenen Termine", systemImage: "calendar")
@@ -72,7 +90,66 @@ struct DeadlinesView: View {
             }
             .sheet(item: $editing) { d in EditDeadlineView(deadline: d) }
             .sheet(isPresented: $showImport) { ImportView() }
+            .sheet(isPresented: $showUnassigned) { UnassignedView() }
         }
+    }
+}
+
+/// Imported events whose name matched no subject: pick one per row, all on one screen.
+struct UnassignedView: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    /// Fixed when the sheet opens, so a row stays visible (with its choice) after assigning.
+    @State private var ids: [UUID] = []
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(ids, id: \.self) { id in
+                        if let d = store.data.deadlines.first(where: { $0.id == id }) {
+                            row(d)
+                        }
+                    }
+                } footer: {
+                    Text("Deine Wahl bleibt, auch wenn der Kalender neu geladen wird.")
+                }
+            }
+            .navigationTitle("Ohne Fach")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
+            }
+            .onAppear {
+                ids = store.data.deadlines.filter { $0.subjectID == nil && !$0.done }.sorted { $0.due < $1.due }.map(\.id)
+            }
+        }
+    }
+
+    private func row(_ d: Deadline) -> some View {
+        let binding = Binding<UUID?>(
+            get: { store.data.deadlines.first { $0.id == d.id }?.subjectID },
+            set: { newValue in
+                var changed = d
+                changed.subjectID = newValue
+                store.upsert(changed)
+            })
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(d.title).font(.body).foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text("\(d.kind.label) · \(store.schedule.shortDate(d))")
+                    .font(.footnote).monospacedDigit().foregroundStyle(Palette.muted)
+                Spacer()
+                Picker("Fach", selection: binding) {
+                    Text("Fach wählen").tag(UUID?.none)
+                    ForEach(store.data.subjects) { s in Text(s.name).tag(UUID?.some(s.id)) }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
 

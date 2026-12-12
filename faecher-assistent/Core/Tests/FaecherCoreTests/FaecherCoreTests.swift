@@ -145,6 +145,15 @@ final class CalendarImportTests: XCTestCase {
         XCTAssertEqual(r2.updated, 1)
         XCTAssertEqual(deadlines.count, 4)
         XCTAssertEqual(deadlines.first { $0.externalID == "4420@moodle.example.de" }?.done, true)
+        XCTAssertEqual(r2.unmatched, 1)
+
+        // A subject the student picked for an unmatched event survives the next import and is no longer counted.
+        let other = Subject(name: "Schulleben", short: "QX")
+        if let i = deadlines.firstIndex(where: { $0.subjectID == nil }) { deadlines[i].subjectID = other.id }
+        let r3 = CalendarImporter().merge(ICSParser.parse(moved, defaultTimeZone: berlin), into: &deadlines,
+                                          subjects: [ma, en, ge, ph, other], now: now, calendar: cal)
+        XCTAssertEqual(r3.unmatched, 0)
+        XCTAssertTrue(deadlines.contains { $0.subjectID == other.id })
     }
 
     func testMatchPrefersLongestKeywordAndWholeWords() {

@@ -168,7 +168,6 @@ public struct CalendarImporter: Sendable {
         for e in events {
             if e.start < today { r.skippedPast += 1; continue }
             let subject = match(e, subjects: subjects)
-            if subject == nil { r.unmatched += 1 }
             let kind = DeadlineKind.guess(from: e.summary + " " + e.categories.joined(separator: " "))
             if let uid = e.uid, let i = deadlines.firstIndex(where: { $0.externalID == uid }) {
                 var d = deadlines[i]
@@ -177,12 +176,14 @@ public struct CalendarImporter: Sendable {
                 d.due = e.start
                 d.allDay = e.allDay
                 if d.subjectID == nil { d.subjectID = subject?.id }
+                if d.subjectID == nil && !d.done { r.unmatched += 1 }
                 deadlines[i] = d
                 if changed { r.updated += 1 }
             } else {
                 deadlines.append(Deadline(subjectID: subject?.id, title: e.summary, kind: kind, due: e.start,
                                           allDay: e.allDay, source: .calendar, externalID: e.uid, addedAt: now))
                 r.added += 1
+                if subject == nil { r.unmatched += 1 }
             }
         }
         return r
