@@ -128,6 +128,7 @@ struct SubjectDetailView: View {
     @State private var editingNote: Note?
     @State private var editingDeadline: Deadline?
     @State private var importRequest: NoteImportKind?
+    @State private var editingSubject = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -148,10 +149,15 @@ struct SubjectDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                HStack(spacing: 8) {
-                    SubjectTag(subject: subject, size: 22)
-                    Text(subject.name).font(.headline)
+                let current = store.data.subjects.first { $0.id == subject.id } ?? subject
+                Button { editingSubject = true } label: {
+                    HStack(spacing: 8) {
+                        SubjectTag(subject: current, size: 22)
+                        Text(current.name).font(.headline).foregroundStyle(Palette.ink)
+                        Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted)
+                    }
                 }
+                .accessibilityLabel("\(current.name) bearbeiten")
             }
             if part == .notizen {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -180,6 +186,9 @@ struct SubjectDetailView: View {
         .modifier(NoteImportModifier(subject: subject, request: $importRequest, now: store.now))
         .sheet(item: $editingNote) { NoteEditor(note: $0) }
         .sheet(item: $editingDeadline) { EditDeadlineView(deadline: $0) }
+        .sheet(isPresented: $editingSubject) {
+            EditSubjectView(subject: store.data.subjects.first { $0.id == subject.id } ?? subject)
+        }
     }
 
     private var termine: some View {
@@ -353,6 +362,48 @@ struct AddSubjectView: View {
                 }
             }
         }
+    }
+}
+
+/// Name and calendar names of one subject.
+struct EditSubjectView: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let subject: Subject
+    @State private var name: String
+    @State private var aliases: String
+
+    init(subject: Subject) {
+        self.subject = subject
+        _name = State(initialValue: subject.name)
+        _aliases = State(initialValue: subject.aliases.joined(separator: ", "))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name", text: $name)
+                    TextField("Andere Namen im Kalender", text: $aliases)
+                } footer: {
+                    Text("Mit Komma trennen, z. B. „Mathematik, M-LK“. So heißt das Fach in Moodle oder WebUntis. Gilt ab dem nächsten Import.")
+                }
+            }
+            .navigationTitle("Fach bearbeiten")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Sichern") {
+                        let list = aliases.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                        store.updateSubject(subject.id, name: name, aliases: list)
+                        dismiss()
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 }
 

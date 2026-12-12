@@ -112,6 +112,19 @@ final class Store {
         save()
     }
 
+    /// Rename a subject or change the names it goes by in Moodle / WebUntis. Unassigned imports that now match are picked up on the next import.
+    func updateSubject(_ id: UUID, name: String, aliases: [String]) {
+        guard let i = data.subjects.firstIndex(where: { $0.id == id }) else { return }
+        let n = name.trimmingCharacters(in: .whitespaces)
+        if !n.isEmpty, n != data.subjects[i].name {
+            // A short code made from the old name follows the new one; one typed by hand stays.
+            if data.subjects[i].short == Subject.makeShort(data.subjects[i].name) { data.subjects[i].short = Subject.makeShort(n) }
+            data.subjects[i].name = n
+        }
+        data.subjects[i].aliases = aliases
+        save()
+    }
+
     func removeSubject(_ id: UUID) {
         data.removeSubject(id)
         save()

@@ -280,7 +280,7 @@ private struct StartCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
 
-            WrapLayout(spacing: 8, lineSpacing: 8) {
+            FlowLayout(spacing: 8) {
                 ForEach(Self.common, id: \.self) { name in
                     let picked = existing(name) != nil
                     Button { toggle(name) } label: {
@@ -344,50 +344,5 @@ private struct StartCard: View {
         }
         .padding(18)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-}
-
-/// Lays chips out left to right and wraps them onto the next line.
-struct WrapLayout: Layout {
-    var spacing: CGFloat = 8
-    var lineSpacing: CGFloat = 8
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
-        let height = rows.last.map { $0.y + $0.height } ?? 0
-        let width = rows.map(\.width).max() ?? 0
-        return CGSize(width: proposal.width ?? width, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for row in arrange(width: bounds.width, subviews: subviews) {
-            var x = bounds.minX
-            for i in row.indices {
-                let size = subviews[i].sizeThatFits(.unspecified)
-                subviews[i].place(at: CGPoint(x: x, y: bounds.minY + row.y), proposal: ProposedViewSize(size))
-                x += size.width + spacing
-            }
-        }
-    }
-
-    private struct Row { var indices: [Int] = []; var y: CGFloat = 0; var width: CGFloat = 0; var height: CGFloat = 0 }
-
-    private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
-        var rows: [Row] = [Row()]
-        for i in subviews.indices {
-            let size = subviews[i].sizeThatFits(.unspecified)
-            var row = rows[rows.count - 1]
-            let needed = row.indices.isEmpty ? size.width : row.width + spacing + size.width
-            if needed > width, !row.indices.isEmpty {
-                let y = row.y + row.height + lineSpacing
-                rows.append(Row(indices: [i], y: y, width: size.width, height: size.height))
-                continue
-            }
-            row.indices.append(i)
-            row.width = needed
-            row.height = max(row.height, size.height)
-            rows[rows.count - 1] = row
-        }
-        return rows
     }
 }

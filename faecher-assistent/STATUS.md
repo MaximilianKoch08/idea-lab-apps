@@ -82,6 +82,34 @@ and a "Was ist neu" feed. Plan: the app pays for the AI; free with a daily limit
     core, tested); medium rows are links, small and lock screen open the first one.
   - Screenshot scene `noteimport` (check-before-saving sheet with sample PDF text).
 
+- 12 Dec 2026 (run 4): critic on run 3, then fixes.
+  - **Data-loss bug fixed**: `faecher.json` was written with complete file protection, which background refresh
+    can't read while the phone is locked; the store then fell back to empty data and wiped the widget, the
+    reminders and (on the next edit) the file. Now written with `completeFileProtectionUntilFirstUserAuthentication`
+    (old files are rewritten once on load), and a file that exists but can't be read keeps `Store.isLoaded` false:
+    no save, no widget snapshot, no reminder reschedule, no refresh until it is read (retried on
+    `protectedDataDidBecomeAvailable`, on foreground and in the background task).
+  - **Note import** is one sheet: "Text wird erkannt", "Seite 4 von 20" with a progress bar and "Abbrechen", then
+    the editor in the same sheet. Nothing else can be started meanwhile and leaving the screen can't lose the
+    result. Photos are decoded one at a time, downscaled to 2400 px (ImageIO); PDFs are opened off the main
+    thread; rendered pages are in an autoreleasepool. Scanned pages over the 20-page OCR limit are named in the
+    check sheet ("Seiten 21–48 nicht gelesen. Teil das PDF auf …").
+  - **Widget link**: closes any open sheet first; a deadline that no longer exists shows "Diesen Termin gibt es
+    nicht mehr." and refreshes the widget. Medium widget: only the rows are links (header no longer opens row 1).
+  - **First launch** reworked (critic: stock "3 steps + 2 buttons"): "Welche Fächer hast du?" with 20 common
+    subjects as chips, one tap adds (tap again undoes while the subject is still empty), "Anderes" for the rest,
+    then a "Moodle oder WebUntis verbinden" row, and "Erst mal ein Beispiel ansehen" as a quiet link. The page
+    stays open until "Fertig".
+  - **Edit a subject**: tap the subject's name at the top of its page to rename it or edit its "andere Namen im
+    Kalender" (a short code made from the old name follows the new one).
+
+## Critic verdict (run 3, before fixes)
+"It looks good and mostly works, but one hidden bug can quietly erase a student's data in the background, and the
+'assistant' people would pay for is still just a search box." Fixed: the data-loss bug, OCR progress/cancel/memory,
+silent PDF truncation, deep-link edge cases, the template start card. Not fixable without Max: the real AI.
+Critic's product point: don't show a price until a real model answers; launch free with widget, iCal sync and
+reminders as the hook. Missing things students would feel: grades, timetable view, sharing with classmates.
+
 ## Critic verdict (run 2, before fixes)
 WebUntis links flooded the app with every lesson (and reminders for them), the example overwrote real data and
 kept a fake link that auto-refresh would fetch, subjects were deleted without asking, cancelled events stayed
@@ -94,10 +122,10 @@ Of the critic's open points, widget, automatic refresh and iPad layout are done 
 first-launch card is a stock "3 steps + 2 buttons" pattern.
 
 ## Next (builder can do)
-- Fix whatever the critic and CI found; run the critic on run 2 (widget can't be screenshotted in CI, only built).
-- Rework the first-launch card so it is not a template pattern.
-- Subjects: edit the "andere Namen im Kalender" (aliases) after creating a subject; offer "für künftige Importe
-  merken" when assigning an unmatched event.
+- Grades tracker per subject (Oberstufe points 0–15, average per Halbjahr): the critic's top "would feel it" gap,
+  fully offline, no decision needed.
+- Assigning an unmatched event: offer "für künftige Importe merken" (add the event's course name as an alias).
+- Sample data reads a bit staged (perfect badges); make it messier.
 - Test on a real device: OCR quality on handwriting and slides, document camera, background refresh actually
   firing (iOS decides when; check with Xcode's "Simulate Background Fetch"), widget taps.
 - Notes: keep a thumbnail of the source page so a citation can show the slide; split very long PDFs.
@@ -113,7 +141,8 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
   Until then the stand-in answers only from notes. Needs a small backend to keep the key off the phone (costs money).
 - **Price per school year** (critic's idea): about €9.99 per school year instead of €2.99/month, with only the AI
   answers behind the paywall (deadlines, import, widget free). Fits how students think (one payment per year).
+- Run 3 critic: launch free first (widget, iCal sync, reminders, OCR notes), show no price until a real model
+  answers.
 - Final name (working title "Fächer-Assistent", home screen "Fächer") and price (€2.99/month, free 15 questions/day?).
-- Attach `idea-lab-apps` to the scheduled task (or say the app may stay on this branch).
 - Führerstand: you said "remove it completely". Deleting the repo is yours to do; this branch lives in the same repo,
   so move or keep it before deleting.
