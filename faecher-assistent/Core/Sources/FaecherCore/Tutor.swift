@@ -37,15 +37,22 @@ public struct NotesSearchTutor: SubjectTutor {
         return w
     }
 
-    struct Passage { var note: Note; var text: String }
+    struct Passage { var note: Note; var text: String; var line: Int }
 
     static func passages(_ notes: [Note]) -> [Passage] {
         notes.flatMap { n -> [Passage] in
-            n.body.components(separatedBy: "\n")
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { $0.count > 12 }
-                .map { Passage(note: n, text: $0) }
+            n.body.components(separatedBy: "\n").enumerated()
+                .map { (offset: $0.offset, text: $0.element.trimmingCharacters(in: .whitespaces)) }
+                .filter { $0.text.count > 12 }
+                .map { Passage(note: n, text: $0.text, line: $0.offset) }
         }
+    }
+
+    /// "Folien Analysis, S. 4" when the note has several pages and a page map, else the title.
+    static func citation(_ p: Passage) -> String {
+        let title = p.note.title.isEmpty ? "Ohne Titel" : p.note.title
+        guard (p.note.pageCount ?? 0) > 1, let page = p.note.page(forLine: p.line) else { return title }
+        return "\(title), S. \(page)"
     }
 
     public func reply(to question: String, subject: Subject, notes: [Note], deadlines: [Deadline], now: Date) async -> TutorReply {
@@ -86,7 +93,7 @@ public struct NotesSearchTutor: SubjectTutor {
         let top = Array(scored.prefix(3))
         let lines = top.map { "• " + $0.0.text }
         var titles: [String] = []
-        for t in top.map({ $0.0.note.title }) where !titles.contains(t) { titles.append(t) }
+        for t in top.map({ NotesSearchTutor.citation($0.0) }) where !titles.contains(t) { titles.append(t) }
         return TutorReply(text: "Aus deinen Notizen:\n" + lines.joined(separator: "\n"), sources: titles)
     }
 }

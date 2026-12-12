@@ -127,6 +127,7 @@ struct SubjectDetailView: View {
     @State private var part: Part = .fragen
     @State private var editingNote: Note?
     @State private var editingDeadline: Deadline?
+    @State private var importRequest: NoteImportKind?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -152,20 +153,31 @@ struct SubjectDetailView: View {
                     Text(subject.name).font(.headline)
                 }
             }
-            if part != .fragen {
+            if part == .notizen {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { editingNote = Note(subjectID: subject.id, title: "", body: "", addedAt: store.now, source: .typed) } label: {
+                            Label("Schreiben oder einfügen", systemImage: "square.and.pencil")
+                        }
+                        Button { importRequest = .photos } label: { Label("Aus Foto", systemImage: "photo") }
+                        if NoteImportModifier.cameraAvailable {
+                            Button { importRequest = .camera } label: { Label("Seiten scannen", systemImage: "doc.viewfinder") }
+                        }
+                        Button { importRequest = .pdf } label: { Label("Aus PDF", systemImage: "doc.text") }
+                    } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Notiz hinzufügen")
+                }
+            } else if part == .termine {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        if part == .notizen {
-                            editingNote = Note(subjectID: subject.id, title: "", body: "", addedAt: store.now)
-                        } else {
-                            editingDeadline = Deadline(subjectID: subject.id, title: "", kind: .abgabe,
-                                                       due: Calendar.current.date(byAdding: .day, value: 1, to: store.now) ?? store.now)
-                        }
+                        editingDeadline = Deadline(subjectID: subject.id, title: "", kind: .abgabe,
+                                                   due: Calendar.current.date(byAdding: .day, value: 1, to: store.now) ?? store.now)
                     } label: { Image(systemName: "plus") }
-                    .accessibilityLabel(part == .notizen ? "Notiz anlegen" : "Termin anlegen")
+                    .accessibilityLabel("Termin anlegen")
                 }
             }
         }
+        .modifier(NoteImportModifier(subject: subject, request: $importRequest, now: store.now))
         .sheet(item: $editingNote) { NoteEditor(note: $0) }
         .sheet(item: $editingDeadline) { EditDeadlineView(deadline: $0) }
     }
@@ -193,7 +205,7 @@ struct SubjectDetailView: View {
             if notes.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Noch keine Notizen").font(.headline)
-                    Text("Füg Hefteinträge, Zusammenfassungen oder Text aus einem Skript ein. Unter „Fragen“ wird dann genau darin gesucht.")
+                    Text("Schreib Hefteinträge ab, füg Text ein oder hol ihn aus Fotos und PDFs (über +). Unter „Fragen“ wird dann genau darin gesucht.")
                         .font(.subheadline).foregroundStyle(Palette.muted)
                 }
                 .padding(.vertical, 6)
@@ -203,6 +215,9 @@ struct SubjectDetailView: View {
                 Button { editingNote = n } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(n.title.isEmpty ? "Ohne Titel" : n.title).font(.headline).foregroundStyle(Palette.ink)
+                        if let origin = originLabel(n) {
+                            Text(origin).font(.caption).foregroundStyle(Palette.muted)
+                        }
                         Text(n.body).font(.subheadline).foregroundStyle(Palette.muted).lineLimit(2)
                     }
                     .padding(.vertical, 2)
@@ -215,14 +230,45 @@ struct SubjectDetailView: View {
     }
 }
 
+private func originLabel(_ n: Note) -> String? {
+    let pages = (n.pageCount ?? 0) > 1 ? " · \(n.pageCount ?? 0) Seiten" : ""
+    switch n.source {
+    case .pdf: return "Aus PDF" + pages
+    case .photo: return "Aus Foto" + pages
+    case .scan: return "Gescannt" + pages
+    default: return nil
+    }
+}
+
 struct NoteEditor: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State var note: Note
+    private let originalBody: String
+
+    init(note: Note) {
+        _note = State(initialValue: note)
+        originalBody = note.body
+    }
+
+    /// Shown above recognised text: where it came from, and on first import a hint to check it.
+    private var originHint: String? {
+        guard let origin = originLabel(note) else { return nil }
+        guard !store.data.notes.contains(where: { $0.id == note.id }) else { return origin }
+        let kept = note.source == .pdf ? "Die Datei selbst wird nicht gespeichert." : "Die Bilder selbst werden nicht gespeichert."
+        return "\(origin). Erkannter Text, bitte kurz prüfen. \(kept)"
+    }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                if let hint = originHint {
+                    Text(hint)
+                        .font(.footnote)
+                        .foregroundStyle(Palette.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20).padding(.top, 10)
+                }
                 TextField("Titel, z. B. Kettenregel", text: $note.title)
                     .font(.title3.weight(.semibold))
                     .padding(.horizontal, 20).padding(.vertical, 12)
@@ -245,7 +291,12 @@ struct NoteEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Sichern") { store.upsert(note); dismiss() }
+                    Button("Sichern") {
+                        var saved = note
+                        saved.keepPageMapIfLinesUnchanged(from: originalBody)
+                        store.upsert(saved)
+                        dismiss()
+                    }
                         .disabled(note.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }

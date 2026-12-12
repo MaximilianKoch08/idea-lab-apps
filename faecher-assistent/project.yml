@@ -39,6 +39,16 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: Damit du Tafelbilder, Hefte und Arbeitsblätter abfotografieren und als Notiz speichern kannst.
+        NSPhotoLibraryUsageDescription: Damit du Fotos von Heften und Folien als Notiz übernehmen kannst.
+        BGTaskSchedulerPermittedIdentifiers:
+          - de.maxkoch.faecher.refresh
+        UIBackgroundModes:
+          - fetch
+        CFBundleURLTypes:
+          - CFBundleURLName: de.maxkoch.faecher
+            CFBundleURLSchemes:
+              - faecher
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.maxkoch.faecher

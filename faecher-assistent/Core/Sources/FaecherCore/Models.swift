@@ -86,20 +86,49 @@ public struct Deadline: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// Something the student wrote down or pasted for a subject: lesson notes, a summary, a task sheet.
+/// Where a note's text came from.
+public enum NoteSource: String, Codable, Sendable {
+    case typed, photo, scan, pdf
+}
+
+/// Something the student wrote down or pasted for a subject: lesson notes, a summary, a task sheet,
+/// or text recognised from photos and PDFs.
 public struct Note: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var subjectID: UUID
     public var title: String
     public var body: String
     public var addedAt: Date
+    /// nil for notes saved before sources existed (typed).
+    public var source: NoteSource?
+    public var pageCount: Int?
+    /// Page map: index of the first line (of `body` split by newline) of each page. nil when unknown.
+    public var pageStarts: [Int]?
 
-    public init(id: UUID = UUID(), subjectID: UUID, title: String, body: String, addedAt: Date = Date()) {
+    public init(id: UUID = UUID(), subjectID: UUID, title: String, body: String, addedAt: Date = Date(),
+                source: NoteSource? = nil, pageCount: Int? = nil, pageStarts: [Int]? = nil) {
         self.id = id
         self.subjectID = subjectID
         self.title = title
         self.body = body
         self.addedAt = addedAt
+        self.source = source
+        self.pageCount = pageCount
+        self.pageStarts = pageStarts
+    }
+
+    /// The 1-based page that line `line` of the body is on, or nil without a page map.
+    public func page(forLine line: Int) -> Int? {
+        guard let starts = pageStarts, !starts.isEmpty, line >= 0 else { return nil }
+        return (starts.lastIndex { $0 <= line } ?? 0) + 1
+    }
+
+    /// After the student edited the body: the page map stays only while the lines still line up.
+    public mutating func keepPageMapIfLinesUnchanged(from oldBody: String) {
+        guard pageStarts != nil else { return }
+        if body.components(separatedBy: "\n").count != oldBody.components(separatedBy: "\n").count {
+            pageStarts = nil
+        }
     }
 }
 
