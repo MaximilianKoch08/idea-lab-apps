@@ -41,6 +41,12 @@ jobs:
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning: .*\.swift|BUILD (SUCCEEDED|FAILED)" || true
           test -d build/Build/Products/Debug-iphonesimulator/FaecherAssistent.app
+      - name: Check the widget is embedded
+        run: |
+          APPEX=build/Build/Products/Debug-iphonesimulator/FaecherAssistent.app/PlugIns/FaecherWidget.appex
+          test -d "$APPEX"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APPEX/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :NSExtension:NSExtensionPointIdentifier" "$APPEX/Info.plist" | grep -q com.apple.widgetkit-extension
       - name: Screenshots (iPhone and iPad)
         run: |
           set -e
