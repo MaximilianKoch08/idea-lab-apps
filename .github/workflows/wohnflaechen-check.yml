@@ -1,0 +1,102 @@
+name: Wohnflächen-Check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "wohnflaechen-check/**"
+      - ".github/workflows/wohnflaechen-check.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: wohnflaeche-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: wohnflaechen-check
+
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    container: swift:6.0-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Core tests (Swift, Linux)
+        run: cd Core && swift test
+
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project Wohnflaeche.xcodeproj -scheme Wohnflaeche \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning: .*\.swift|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Build/Products/Debug-iphonesimulator/Wohnflaeche.app
+      - name: Screenshots (iPhone and iPad)
+        run: |
+          set -e
+          mkdir -p shots
+          APP=build/Build/Products/Debug-iphonesimulator/Wohnflaeche.app
+          BUNDLE=de.maxkoch.wohnflaeche
+          find_device () {
+            xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          prefix = sys.argv[1]
+          for runtime, devs in json.load(sys.stdin)['devices'].items():
+              if 'iOS' not in runtime: continue
+              for d in devs:
+                  if d['name'].startswith(prefix):
+                      print(d['udid']); sys.exit()
+          " "$1"
+          }
+          shoot () {
+            UDID=$(find_device "$1")
+            [ -n "$UDID" ] || { echo "no simulator for $1"; return 0; }
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl status_bar "$UDID" override --time "16:20" --batteryState charged --batteryLevel 100 --cellularBars 4 || true
+            xcrun simctl install "$UDID" "$APP"
+            for scene in empty flat room report; do
+              xcrun simctl launch "$UDID" "$BUNDLE" -screenshotScene "$scene"
+              sleep 5
+              xcrun simctl io "$UDID" screenshot "shots/$2-$scene.png"
+              xcrun simctl terminate "$UDID" "$BUNDLE" || true
+            done
+            xcrun simctl ui "$UDID" appearance dark || true
+            xcrun simctl launch "$UDID" "$BUNDLE" -screenshotScene flat
+            sleep 5
+            xcrun simctl io "$UDID" screenshot "shots/$2-flat-dark.png"
+            xcrun simctl terminate "$UDID" "$BUNDLE" || true
+            xcrun simctl ui "$UDID" appearance light || true
+            xcrun simctl shutdown "$UDID" || true
+          }
+          shoot "iPhone 16" iphone
+          shoot "iPad Pro 13" ipad
+          ls -la shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wohnflaeche-screenshots
+          path: wohnflaechen-check/shots
+      - name: Build for a device (compiles the RoomPlan scanner, unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project Wohnflaeche.xcodeproj -scheme Wohnflaeche \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build-device CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build-device.log | grep -E "error:|warning: .*\.swift|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build-device/Build/Products/Debug-iphoneos/Wohnflaeche.app
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: wohnflaeche-build-log
+          path: |
+            wohnflaechen-check/build.log
+            wohnflaechen-check/build-device.log

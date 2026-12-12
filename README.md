@@ -1,12 +1,34 @@
-# Idea Lab apps
+# Idea Lab
 
-Native iOS apps (SwiftUI) from Max Koch's Idea Lab. Each app lives in its own folder with a `STATUS.md`
-(what's done, what's next, open decisions) and its own GitHub Actions workflow that builds it on a macOS runner,
-runs the tests and saves simulator screenshots.
+Max Koch's app ideas, one folder per idea. Each folder has a `README.md` describing the idea. Once building starts, it
+also holds the code and a `STATUS.md` (what's done, what's next, decisions waiting for Max), and the app gets its own
+GitHub Actions workflow that builds it on a macOS runner, runs the tests and saves simulator screenshots.
 
-| App | Folder | Status |
-|---|---|---|
-| Fächer-Assistent (#115): deadlines, Moodle/WebUntis import, one assistant per subject | [`faecher-assistent/`](faecher-assistent/) | MVP built; see its STATUS.md |
+The live queue, scores and Max's Build/Park/Kill stamps are on the Idea Lab board; this repo mirrors it.
 
-Building without a Mac: every app has a `project.yml` for [XcodeGen](https://github.com/yonaskolb/XcodeGen) and a
-Swift core package whose tests run on Linux too.
+## Apps being built
+
+| # | App | Folder | Status |
+|---|---|---|---|
+| #115 | Fächer-Assistent: deadlines, Moodle/WebUntis import, notes from photos/PDFs, an assistant per subject (iOS) | [`faecher-assistent/`](faecher-assistent/) | MVP done, builds green. **Waiting on Max:** AI key and budget, name/price, test on his iPhone |
+| #110 | Wohnflächen-Check: scan a flat with LiDAR, living area under the WoFlV, gap to the rental contract, PDF report (iOS) | [`wohnflaechen-check/`](wohnflaechen-check/) | Being built (started 12 Dec 2026) |
+
+## Ideas in the queue (stamped Build, not started)
+
+| # | Idea | Type | Score | Folder |
+|---|---|---|---|---|
+| #112 | Backtest-Glückstest | Web tool | 4.4 | [`backtest-gluckstest/`](backtest-gluckstest/) |
+| #113 | Native-ohne-Mac-Kit | Template + guide | 4.0 | [`native-ohne-mac-kit/`](native-ohne-mac-kit/) |
+| #108 | Vereinsprotokoll offline | iOS app | 3.8 | [`vereinsprotokoll-offline/`](vereinsprotokoll-offline/) |
+| #109 | Spielleiter-App | iOS app | 3.8 | [`spielleiter-app/`](spielleiter-app/) |
+| #114 | Reparatur-Atlas | Website | 3.6 | [`reparatur-atlas/`](reparatur-atlas/) |
+
+## Stopped
+
+- Führerstand (iPhone as a train cab desk for Train Sim World): stopped by Max on 11 Dec 2026. Its code stays in its own
+  repo and is not worked on.
+
+## Building without a Mac
+
+Every app has a `project.yml` for [XcodeGen](https://github.com/yonaskolb/XcodeGen) and a Swift core package whose
+tests run on Linux too. GitHub's macOS runners build the app and take the screenshots.
