@@ -10,6 +10,8 @@ final class Store {
     var isAsking = false
     var importMessage: String?
     var isImporting = false
+    /// Last automatic refresh attempt in this session (not saved): a failure waits before the next try.
+    private var lastAutoRefreshAttempt: Date?
 
     /// Stand-in until Max decides on the AI key and budget. Swap for the real model here.
     let tutor: SubjectTutor = NotesSearchTutor()
@@ -170,8 +172,18 @@ final class Store {
 
     // MARK: Calendar import
 
+    /// Fetches the saved link again on app start and when the app comes back, at most every 6 hours.
+    /// Runs quietly: a failure shows nothing and simply tries again later.
+    func refreshCalendarIfDue() async {
+        guard fixedNow == nil, !isImporting, let link = data.calendarURL,
+              AutoRefresh.isDue(hasLink: true, lastSuccess: data.lastImport, lastAttempt: lastAutoRefreshAttempt, now: now)
+        else { return }
+        lastAutoRefreshAttempt = now
+        await importCalendar(from: link, quietly: true)
+    }
+
     /// Reads an iCal link (Moodle "Kalender exportieren", WebUntis "iCal-Link") and merges it.
-    func importCalendar(from link: String) async {
+    func importCalendar(from link: String, quietly: Bool = false) async {
         var s = link.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.hasPrefix("webcal://") { s = "https://" + s.dropFirst("webcal://".count) }
         guard let url = URL(string: s), url.scheme == "https" || url.scheme == "http" else {
@@ -183,19 +195,20 @@ final class Store {
         do {
             let (body, response) = try await URLSession.shared.data(from: url)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                importMessage = "Der Server antwortet mit Fehler \(http.statusCode). Ist der Link noch gültig?"
+                if !quietly { importMessage = "Der Server antwortet mit Fehler \(http.statusCode). Ist der Link noch gültig?" }
                 return
             }
             data.calendarURL = s
-            importText(String(decoding: body, as: UTF8.self))
+            importText(String(decoding: body, as: UTF8.self), quietly: quietly)
         } catch {
-            importMessage = "Keine Verbindung zum Kalender. Bist du online?"
+            if !quietly { importMessage = "Keine Verbindung zum Kalender. Bist du online?" }
         }
     }
 
-    func importText(_ text: String) {
+    func importText(_ text: String, quietly: Bool = false) {
         let events = ICSParser.parse(text)
         guard !events.isEmpty else {
+            if quietly { return }
             importMessage = "In der Datei stehen keine Termine. Ist es wirklich ein iCal-Export (.ics)?"
             return
         }
@@ -203,6 +216,7 @@ final class Store {
         data.lastImport = now
         save()
         askForRemindersIfNeeded()
+        if quietly { return }
         var parts = ["\(r.added) neu", "\(r.updated) geändert"]
         if r.skippedPast > 0 { parts.append("\(r.skippedPast) vergangene übersprungen") }
         var msg = parts.joined(separator: ", ") + "."

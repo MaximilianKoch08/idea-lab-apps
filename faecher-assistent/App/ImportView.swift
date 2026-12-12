@@ -29,8 +29,15 @@ struct ImportView: View {
                 } header: {
                     Text("Kalender-Link")
                 } footer: {
-                    if let msg = store.importMessage {
-                        Text(msg).foregroundStyle(Palette.ink)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let msg = store.importMessage {
+                            Text(msg).foregroundStyle(Palette.ink)
+                        }
+                        if store.data.calendarURL != nil, let last = store.data.lastImport {
+                            TimelineView(.periodic(from: .now, by: 60)) { _ in
+                                Text("Zuletzt aktualisiert \(AutoRefresh.agoLabel(last, now: store.now, schedule: store.schedule)). Die App holt neue Termine von selbst, höchstens alle 6 Stunden.")
+                            }
+                        }
                     }
                 }
 

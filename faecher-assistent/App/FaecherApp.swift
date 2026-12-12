@@ -34,6 +34,7 @@ struct RootView: View {
     enum Tab: Hashable { case overview, subjects, deadlines }
 
     @Environment(Store.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
     @State var selection: Tab
     let openSubjectChat: Bool
 
@@ -61,6 +62,12 @@ struct RootView: View {
             DeadlinesView()
                 .tabItem { Label("Termine", systemImage: "calendar") }
                 .tag(Tab.deadlines)
+        }
+        .task { await store.refreshCalendarIfDue() }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task { await store.refreshCalendarIfDue() }
+            store.publishWidgetSnapshot()
         }
     }
 }
