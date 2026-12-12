@@ -15,6 +15,12 @@ targets:
       - App
     dependencies:
       - package: FaecherCore
+      - target: FaecherWidget
+    entitlements:
+      path: App/FaecherAssistent.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.de.maxkoch.faecher
     info:
       path: App/Info.plist
       properties:
@@ -42,5 +48,41 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "5.0"
+        DEVELOPMENT_TEAM: ""
+        CODE_SIGN_STYLE: Automatic
+
+  FaecherWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widget
+      - path: App/Theme.swift
+    dependencies:
+      - package: FaecherCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    entitlements:
+      path: Widget/FaecherWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.de.maxkoch.faecher
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Fächer
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleDevelopmentRegion: de
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.maxkoch.faecher.widget
+        PRODUCT_NAME: FaecherWidget
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        SKIP_INSTALL: YES
         DEVELOPMENT_TEAM: ""
         CODE_SIGN_STYLE: Automatic

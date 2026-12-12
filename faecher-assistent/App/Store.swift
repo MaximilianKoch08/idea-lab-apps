@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WidgetKit
 import FaecherCore
 
 @MainActor
@@ -33,11 +34,31 @@ final class Store {
         let url = dir.appendingPathComponent("faecher.json")
         fileURL = url
         data = (try? Data(contentsOf: url)).map(AppData.decode) ?? AppData()
+        publishWidgetSnapshot()
+    }
+
+    /// Writes what the home-screen widget shows into the shared App Group container.
+    /// Without the container (unsigned build, App Group not enabled) the widget says "open the app once".
+    func publishWidgetSnapshot() {
+        guard fileURL != nil,
+              let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: WidgetSnapshot.appGroup)
+        else { return }
+        let snapshot = WidgetSnapshot.make(from: data, now: now, schedule: schedule)
+        let url = dir.appendingPathComponent(WidgetSnapshot.fileName)
+        if let old = try? Data(contentsOf: url), let previous = WidgetSnapshot.decode(old),
+           previous.items == snapshot.items, previous.hasSubjects == snapshot.hasSubjects,
+           previous.hasAnyDeadline == snapshot.hasAnyDeadline {
+            return
+        }
+        // Readable while the phone is locked, so the widget can refresh then.
+        try? snapshot.encoded().write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     func save() {
         guard let fileURL else { return }
         try? data.encoded().write(to: fileURL, options: [.atomic, .completeFileProtection])
+        publishWidgetSnapshot()
         let snapshot = data, at = now
         Task { await Reminders.reschedule(snapshot, now: at) }
     }
