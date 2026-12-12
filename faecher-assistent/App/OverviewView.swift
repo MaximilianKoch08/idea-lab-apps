@@ -83,7 +83,7 @@ struct OverviewView: View {
             Text(openThisWeek == 1 ? "1 Termin diese Woche" : "\(openThisWeek) Termine diese Woche")
             if let e = nextExam {
                 Text("·")
-                Text("\(e.kind.label) \(store.data.subject(e.subjectID)?.short ?? "") \(store.schedule.relativeLabel(for: e.due, now: store.now))")
+                Text([e.kind.label, store.data.subject(e.subjectID)?.name, store.schedule.relativeLabel(for: e.due, now: store.now)].compactMap { $0 }.joined(separator: " "))
             }
         }
         .font(.subheadline)
@@ -101,7 +101,7 @@ struct OverviewView: View {
         }
         SectionHeader(title: "Die nächsten 3 Tage")
         if soon.isEmpty {
-            Text("Nichts fällig. Gut so.")
+            Text("Nichts fällig in den nächsten 3 Tagen.")
                 .font(.subheadline).foregroundStyle(Palette.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14)
@@ -123,20 +123,21 @@ struct OverviewView: View {
     }
 }
 
-/// Right column on iPad: everything open in this and next week, by day group, then a count of what comes later.
+/// Right column on iPad: what is open after the next 3 days (those are in the feed), by week, then a count of the rest.
 private struct UpcomingColumn: View {
     @Environment(Store.self) private var store
 
     var body: some View {
-        let groups = store.schedule.grouped(store.data.deadlines, now: store.now)
+        let afterFeed = store.data.deadlines.filter { store.schedule.dayDistance(from: store.now, to: $0.due) > 3 }
+        let groups = store.schedule.grouped(afterFeed, now: store.now)
             .filter { $0.0 != .overdue }
         let near = groups.filter { $0.0 != .later }
         let laterCount = groups.first { $0.0 == .later }?.1.count ?? 0
 
         VStack(alignment: .leading, spacing: 0) {
             if near.isEmpty {
-                SectionHeader(title: "Diese und nächste Woche")
-                Text("Keine offenen Termine.")
+                SectionHeader(title: "Danach")
+                Text("In den zwei Wochen danach ist nichts offen.")
                     .font(.subheadline).foregroundStyle(Palette.muted)
                     .padding(.horizontal, 4)
             }

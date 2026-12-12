@@ -10,6 +10,8 @@ final class Store {
     var isAsking = false
     var importMessage: String?
     var isImporting = false
+    /// "Beispiel ansehen": sample data in memory only. Nothing is saved, fetched, scheduled or shown in the widget.
+    private(set) var isSample = false
     /// Last automatic refresh attempt in this session (not saved): a failure waits before the next try.
     private var lastAutoRefreshAttempt: Date?
 
@@ -42,7 +44,7 @@ final class Store {
     /// Writes what the home-screen widget shows into the shared App Group container.
     /// Without the container (unsigned build, App Group not enabled) the widget says "open the app once".
     func publishWidgetSnapshot() {
-        guard fileURL != nil,
+        guard fileURL != nil, !isSample,
               let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: WidgetSnapshot.appGroup)
         else { return }
         let snapshot = WidgetSnapshot.make(from: data, now: now, schedule: schedule)
@@ -58,7 +60,7 @@ final class Store {
     }
 
     func save() {
-        guard let fileURL else { return }
+        guard let fileURL, !isSample else { return }
         try? data.encoded().write(to: fileURL, options: [.atomic, .completeFileProtection])
         publishWidgetSnapshot()
         let snapshot = data, at = now
@@ -67,7 +69,7 @@ final class Store {
 
     /// Asked the first time the student has a real deadline (saved or imported), not on first launch.
     func askForRemindersIfNeeded() {
-        guard fixedNow == nil, !data.deadlines.isEmpty else { return }
+        guard fixedNow == nil, !isSample, !data.deadlines.isEmpty else { return }
         let snapshot = data, at = now
         Task {
             await Reminders.requestPermission()
@@ -90,8 +92,17 @@ final class Store {
     }
 
     func loadSample() {
-        data = SampleData.make(now: now)
-        save()
+        var sample = SampleData.make(now: now)
+        sample.calendarURL = nil
+        data = sample
+        isSample = true
+    }
+
+    /// Leaves the example and goes back to what is saved on the device (normally: nothing yet).
+    func endSample() {
+        isSample = false
+        data = fileURL.flatMap { try? Data(contentsOf: $0) }.map(AppData.decode) ?? AppData()
+        importMessage = nil
     }
 
     // MARK: Deadlines
@@ -175,7 +186,7 @@ final class Store {
     /// Fetches the saved link again on app start and when the app comes back, at most every 6 hours.
     /// Runs quietly: a failure shows nothing and simply tries again later.
     func refreshCalendarIfDue() async {
-        guard fixedNow == nil, !isImporting, let link = data.calendarURL,
+        guard fixedNow == nil, !isSample, !isImporting, let link = data.calendarURL,
               AutoRefresh.isDue(hasLink: true, lastSuccess: data.lastImport, lastAttempt: lastAutoRefreshAttempt, now: now)
         else { return }
         lastAutoRefreshAttempt = now
@@ -199,26 +210,32 @@ final class Store {
                 return
             }
             data.calendarURL = s
-            importText(String(decoding: body, as: UTF8.self), quietly: quietly)
+            importText(String(decoding: body, as: UTF8.self), quietly: quietly, wholeFeed: true)
         } catch {
             if !quietly { importMessage = "Keine Verbindung zum Kalender. Bist du online?" }
         }
     }
 
-    func importText(_ text: String, quietly: Bool = false) {
+    /// `wholeFeed`: the text is the complete feed of the saved link, so deadlines missing from it were cancelled.
+    func importText(_ text: String, quietly: Bool = false, wholeFeed: Bool = false) {
         let events = ICSParser.parse(text)
         guard !events.isEmpty else {
             if quietly { return }
             importMessage = "In der Datei stehen keine Termine. Ist es wirklich ein iCal-Export (.ics)?"
             return
         }
-        let r = CalendarImporter().merge(events, into: &data.deadlines, subjects: data.subjects, now: now)
+        let r = CalendarImporter().merge(events, into: &data.deadlines, subjects: data.subjects, now: now,
+                                             removeMissing: wholeFeed)
         data.lastImport = now
         save()
         askForRemindersIfNeeded()
         if quietly { return }
         var parts = ["\(r.added) neu", "\(r.updated) geändert"]
+        if r.removed > 0 { parts.append("\(r.removed) entfernt, weil nicht mehr im Kalender") }
         if r.skippedPast > 0 { parts.append("\(r.skippedPast) vergangene übersprungen") }
+        if r.skippedLessons > 0 {
+            parts.append(r.skippedLessons == 1 ? "1 Unterrichtsstunde ausgelassen" : "\(r.skippedLessons) Unterrichtsstunden ausgelassen")
+        }
         var msg = parts.joined(separator: ", ") + "."
         if r.unmatched > 0 { msg += " \(r.unmatched) ohne Fach: tipp sie an, um ein Fach zu wählen." }
         importMessage = msg

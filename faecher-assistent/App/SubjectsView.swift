@@ -5,6 +5,7 @@ struct SubjectsView: View {
     @Environment(Store.self) private var store
     @State private var showAdd = false
     @State private var path: [UUID] = []
+    @State private var pendingDelete: Subject?
     let openFirstChat: Bool
 
     var body: some View {
@@ -23,12 +24,23 @@ struct SubjectsView: View {
                         .listRowBackground(Palette.card)
                 }
                 .onDelete { idx in
-                    for i in idx { store.removeSubject(store.data.subjects[i].id) }
+                    pendingDelete = idx.first.map { store.data.subjects[$0] }
                 }
             }
             .scrollContentBackground(.hidden)
             .background(Palette.paper)
             .navigationTitle("Fächer")
+            .confirmationDialog(pendingDelete.map { "\($0.name) löschen?" } ?? "",
+                                isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                                titleVisibility: .visible, presenting: pendingDelete) { s in
+                Button("Fach löschen", role: .destructive) {
+                    store.removeSubject(s.id)
+                    pendingDelete = nil
+                }
+                Button("Abbrechen", role: .cancel) { pendingDelete = nil }
+            } message: { s in
+                Text(deleteSummary(s))
+            }
             .navigationDestination(for: UUID.self) { id in
                 if let s = store.data.subject(id) { SubjectDetailView(subject: s) }
             }
@@ -43,6 +55,21 @@ struct SubjectsView: View {
                 if openFirstChat, path.isEmpty, let first = store.data.subjects.first { path = [first.id] }
             }
         }
+    }
+
+    /// Says exactly what goes and what stays.
+    private func deleteSummary(_ s: Subject) -> String {
+        let notes = store.data.notes.filter { $0.subjectID == s.id }.count
+        let chat = store.data.messages.contains { $0.subjectID == s.id }
+        let deadlines = store.data.deadlines.filter { $0.subjectID == s.id }.count
+        var gone: [String] = []
+        if notes > 0 { gone.append(notes == 1 ? "1 Notiz" : "\(notes) Notizen") }
+        if chat { gone.append("den Fragen-Verlauf") }
+        var text = gone.isEmpty ? "Löscht nur das Fach." : "Löscht " + gone.joined(separator: " und ") + "."
+        if deadlines > 0 {
+            text += deadlines == 1 ? " 1 Termin bleibt, dann ohne Fach." : " \(deadlines) Termine bleiben, dann ohne Fach."
+        }
+        return text
     }
 }
 
@@ -59,7 +86,7 @@ private struct SubjectRow: View {
                 Text(subject.name).font(.headline).foregroundStyle(Palette.ink)
                 Group {
                     if let next = open.first {
-                        Text("\(next.kind.label) \(store.schedule.relativeLabel(for: next.due, now: store.now)): \(next.title)")
+                        Text(nextLine(next))
                             .foregroundStyle(store.schedule.isOverdue(next, now: store.now) ? Palette.alert : Palette.muted)
                     } else {
                         Text("Nichts offen").foregroundStyle(Palette.muted)
@@ -77,6 +104,18 @@ private struct SubjectRow: View {
             .accessibilityElement(children: .combine)
         }
         .padding(.vertical, 4)
+    }
+
+    /// "Klausur in 5 Tagen: Analysis", or "In 4 Tagen: Referat Effi Briest" when the title already says the kind.
+    private func nextLine(_ d: Deadline) -> String {
+        let overdue = store.schedule.isOverdue(d, now: store.now)
+        let when = overdue ? store.schedule.overdueLabel(for: d, now: store.now)
+                           : store.schedule.relativeLabel(for: d.due, now: store.now)
+        if d.title.lowercased().contains(d.kind.label.lowercased()) {
+            let capitalized = String(when.prefix(1)).uppercased() + String(when.dropFirst())
+            return "\(capitalized): \(d.title)"
+        }
+        return "\(d.kind.label) \(when): \(d.title)"
     }
 }
 

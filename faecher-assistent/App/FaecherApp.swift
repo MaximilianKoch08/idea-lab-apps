@@ -52,6 +52,19 @@ struct RootView: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            if store.isSample { SampleBar() }
+            tabs
+        }
+        .task { await store.refreshCalendarIfDue() }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task { await store.refreshCalendarIfDue() }
+            store.publishWidgetSnapshot()
+        }
+    }
+
+    private var tabs: some View {
         TabView(selection: $selection) {
             OverviewView()
                 .tabItem { Label("Übersicht", systemImage: "house") }
@@ -63,11 +76,28 @@ struct RootView: View {
                 .tabItem { Label("Termine", systemImage: "calendar") }
                 .tag(Tab.deadlines)
         }
-        .task { await store.refreshCalendarIfDue() }
-        .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
-            Task { await store.refreshCalendarIfDue() }
-            store.publishWidgetSnapshot()
+    }
+}
+
+/// Shown while the example is open: it lives only in memory, and one tap goes back to the empty start.
+private struct SampleBar: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text("Beispieldaten. Nichts davon wird gespeichert.")
+                .font(.footnote)
+                .foregroundStyle(Palette.muted)
+                .lineLimit(2)
+            Spacer(minLength: 8)
+            Button("Beispiel beenden") { store.endSample() }
+                .font(.footnote.weight(.semibold))
+                .buttonStyle(.bordered)
+                .controlSize(.small)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Palette.card)
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.rule).frame(height: 0.5) }
     }
 }
