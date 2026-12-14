@@ -25,7 +25,7 @@ struct FaecherApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(initialTab: RootView.tab(for: scene), openSubjectChat: scene == "chat",
+            RootView(initialTab: RootView.tab(for: scene), openSubjectPart: RootView.subjectPart(for: scene),
                      showImportPreview: scene == "noteimport")
                 .environment(store)
                 .tint(Palette.accent)
@@ -42,14 +42,15 @@ struct RootView: View {
     @Environment(Store.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @State var selection: Tab
-    let openSubjectChat: Bool
+    /// Screenshot scenes "chat" and "grades": the first subject opens on that part.
+    let openSubjectPart: SubjectDetailView.Part?
     /// Screenshot scene: the check-before-saving sheet after a PDF import, with sample recognised text.
     let showImportPreview: Bool
     @State private var previewDraft: Note?
 
-    init(initialTab: Tab, openSubjectChat: Bool, showImportPreview: Bool = false) {
+    init(initialTab: Tab, openSubjectPart: SubjectDetailView.Part?, showImportPreview: Bool = false) {
         _selection = State(initialValue: initialTab)
-        self.openSubjectChat = openSubjectChat
+        self.openSubjectPart = openSubjectPart
         self.showImportPreview = showImportPreview
     }
 
@@ -67,9 +68,17 @@ struct RootView: View {
 
     static func tab(for scene: String?) -> Tab {
         switch scene {
-        case "subjects", "chat", "noteimport": return .subjects
+        case "subjects", "chat", "grades", "noteimport": return .subjects
         case "deadlines": return .deadlines
         default: return .overview
+        }
+    }
+
+    static func subjectPart(for scene: String?) -> SubjectDetailView.Part? {
+        switch scene {
+        case "chat": return .fragen
+        case "grades": return .noten
+        default: return nil
         }
     }
 
@@ -90,6 +99,11 @@ struct RootView: View {
             store.reloadIfNeeded()
         }
         .sheet(item: $previewDraft) { NoteEditor(note: $0) }
+        .alert("Gespeicherte Daten", isPresented: loadProblemShown) {
+            Button("OK", role: .cancel) { store.loadProblem = nil }
+        } message: {
+            Text(store.loadProblem ?? "")
+        }
         .onAppear { if showImportPreview { previewDraft = samplePreview() } }
         .onOpenURL { url in
             guard let id = DeepLink.deadlineID(from: url) else { return }
@@ -106,12 +120,16 @@ struct RootView: View {
         }
     }
 
+    private var loadProblemShown: Binding<Bool> {
+        Binding(get: { store.loadProblem != nil }, set: { if !$0 { store.loadProblem = nil } })
+    }
+
     private var tabs: some View {
         TabView(selection: $selection) {
             OverviewView()
                 .tabItem { Label("Übersicht", systemImage: "house") }
                 .tag(Tab.overview)
-            SubjectsView(openFirstChat: openSubjectChat)
+            SubjectsView(openFirstPart: openSubjectPart)
                 .tabItem { Label("Fächer", systemImage: "books.vertical") }
                 .tag(Tab.subjects)
             DeadlinesView()

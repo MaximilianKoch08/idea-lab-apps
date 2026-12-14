@@ -20,10 +20,12 @@ public struct AppData: Codable, Equatable, Sendable {
     public var lastImport: Date?
     public var lastSeenFeed: Date?
     public var allowance: DailyAllowance
+    /// Oberstufe points. Missing in files saved before grades existed.
+    public var grades: [Grade]
 
     public init(subjects: [Subject] = [], deadlines: [Deadline] = [], notes: [Note] = [], messages: [ChatMessage] = [],
                 calendarURL: String? = nil, lastImport: Date? = nil, lastSeenFeed: Date? = nil,
-                allowance: DailyAllowance = DailyAllowance()) {
+                allowance: DailyAllowance = DailyAllowance(), grades: [Grade] = []) {
         self.subjects = subjects
         self.deadlines = deadlines
         self.notes = notes
@@ -32,6 +34,30 @@ public struct AppData: Codable, Equatable, Sendable {
         self.lastImport = lastImport
         self.lastSeenFeed = lastSeenFeed
         self.allowance = allowance
+        self.grades = grades
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case subjects, deadlines, notes, messages, calendarURL, lastImport, lastSeenFeed, allowance, grades
+    }
+
+    /// Tolerant where it is safe: one damaged deadline, note, message or grade is skipped instead of costing the
+    /// whole file, and lists or settings that are missing (older files) start empty. Only a file that is not an
+    /// app-data object at all, or whose subjects cannot be read, fails; the store then keeps a copy (see `decode`).
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        subjects = try c.decode([Subject].self, forKey: .subjects)
+        func lossy<T: Decodable>(_ key: CodingKeys) throws -> [T] {
+            try c.decodeIfPresent([Lossy<T>].self, forKey: key)?.compactMap(\.value) ?? []
+        }
+        deadlines = try lossy(.deadlines)
+        notes = try lossy(.notes)
+        messages = try lossy(.messages)
+        grades = try lossy(.grades)
+        calendarURL = try? c.decodeIfPresent(String.self, forKey: .calendarURL)
+        lastImport = try? c.decodeIfPresent(Date.self, forKey: .lastImport)
+        lastSeenFeed = try? c.decodeIfPresent(Date.self, forKey: .lastSeenFeed)
+        allowance = (try? c.decodeIfPresent(DailyAllowance.self, forKey: .allowance)) ?? DailyAllowance()
     }
 
     public func subject(_ id: UUID?) -> Subject? {
@@ -44,16 +70,32 @@ public struct AppData: Codable, Equatable, Sendable {
         subjects.removeAll { $0.id == id }
         notes.removeAll { $0.subjectID == id }
         messages.removeAll { $0.subjectID == id }
+        grades.removeAll { $0.subjectID == id }
         for i in deadlines.indices where deadlines[i].subjectID == id { deadlines[i].subjectID = nil }
     }
 
-    public static func decode(_ data: Data) -> AppData {
-        (try? JSONDecoder().decode(AppData.self, from: data)) ?? AppData()
+    /// Throws when the file cannot be read as app data. Never turn that into empty data silently: the caller
+    /// must keep the file (see `unreadableCopyName`) before anything is saved over it.
+    public static func decode(_ data: Data) throws -> AppData {
+        try JSONDecoder().decode(AppData.self, from: data)
+    }
+
+    /// Name for the copy of a saved file that could not be read: "faecher-unreadable-20261214-223015.json".
+    public static func unreadableCopyName(at date: Date, calendar: Calendar = Schedule.germanCalendar()) -> String {
+        let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        func two(_ n: Int?) -> String { Schedule.two(n ?? 0) }
+        return "faecher-unreadable-\(c.year ?? 0)\(two(c.month))\(two(c.day))-\(two(c.hour))\(two(c.minute))\(two(c.second)).json"
     }
 
     public func encoded() -> Data {
         (try? JSONEncoder().encode(self)) ?? Data()
     }
+}
+
+/// Decodes an element or nothing, so one bad entry in an array does not fail the array.
+struct Lossy<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }
 
 public enum FeedBuilder {

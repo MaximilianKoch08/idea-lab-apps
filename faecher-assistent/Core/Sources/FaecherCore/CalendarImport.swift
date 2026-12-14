@@ -195,15 +195,36 @@ public struct CalendarImporter: Sendable {
             let hay = text.lowercased()
             let words = Set(hay.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
             var best: (Subject, Int)? = nil
+            let tokens = CalendarImporter.tokens(hay)
             for s in subjects {
                 for k in CalendarImporter.keywords(for: s) where k.count >= minLength {
-                    let hit = k.contains(" ") ? hay.contains(k) : words.contains(k)
+                    // A plain word must be a whole word. A keyword with spaces or punctuation ("mathe lk",
+                    // "q1-m-lk-alb", a remembered course name) must appear as the same run of words.
+                    let parts = CalendarImporter.tokens(k)
+                    if parts.joined().count < minLength { continue }
+                    let hit = parts.count == 1 ? words.contains(parts[0]) : CalendarImporter.containsRun(tokens, parts)
                     if hit, k.count > (best?.1 ?? 0) { best = (s, k.count) }
                 }
             }
             if let b = best { return b.0 }
         }
         return nil
+    }
+
+    static func tokens(_ text: String) -> [String] {
+        text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+    }
+
+    static func containsRun(_ hay: [String], _ run: [String]) -> Bool {
+        guard !run.isEmpty, run.count <= hay.count else { return false }
+        for start in 0...(hay.count - run.count) where Array(hay[start..<start + run.count]) == run { return true }
+        return false
+    }
+
+    /// The course an event is filed under: Moodle puts the course short name into CATEGORIES (the first one
+    /// counts; commas would break the alias list). nil when absent.
+    public static func course(of e: CalendarEvent) -> String? {
+        e.categories.lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
     }
 
     /// Timetable lessons: a series (RRULE), or a title that comes back on the same weekday and time in another week,
@@ -262,17 +283,113 @@ public struct CalendarImporter: Sendable {
                 d.title = e.summary
                 d.due = e.start
                 d.allDay = e.allDay
+                if let c = CalendarImporter.course(of: e) { d.course = c }
                 if d.subjectID == nil { d.subjectID = subject?.id }
                 if d.subjectID == nil && !d.done { r.unmatched += 1 }
                 deadlines[i] = d
                 if changed { r.updated += 1 }
             } else {
                 deadlines.append(Deadline(subjectID: subject?.id, title: e.summary, kind: kind, due: e.start,
-                                          allDay: e.allDay, source: .calendar, externalID: e.uid, addedAt: now))
+                                          allDay: e.allDay, source: .calendar, externalID: e.uid, addedAt: now,
+                                          course: CalendarImporter.course(of: e)))
                 r.added += 1
                 if subject == nil { r.unmatched += 1 }
             }
         }
         return r
+    }
+}
+
+extension AppData {
+    /// Words that name no course: school-wide notices, year groups, course levels. Never learned as an alias.
+    static let courseStopWords: Set<String> = [
+        "erinnerung", "info", "infos", "information", "hinweis", "wichtig", "achtung", "neu", "neues", "vertretung",
+        "entfall", "entfällt", "ausfall", "termin", "termine", "schule", "schulleitung", "sekretariat", "allgemein",
+        "aktuell", "e1", "e2", "ef", "q1", "q2", "q3", "q4", "q11", "q12", "q21", "q22", "j1", "j2", "lk", "gk",
+        "jahrgang", "jgst", "stufe", "oberstufe", "klasse", "kurs", "alle", "abi", "abitur",
+    ]
+
+    /// True when the name could be a specific course: at least 3 characters, not a stop word, not a year group
+    /// ("Jahrgang 11", "Stufe Q1"), and not made only of stop words and numbers ("Q1-LK").
+    static func isCourseLike(_ name: String) -> Bool {
+        let lower = name.lowercased().trimmingCharacters(in: .whitespaces)
+        guard lower.count >= 3, !courseStopWords.contains(lower),
+              !lower.hasPrefix("jahrgang"), !lower.hasPrefix("stufe") else { return false }
+        let tokens = CalendarImporter.tokens(lower)
+        return tokens.contains { !courseStopWords.contains($0) && !$0.allSatisfy(\.isNumber) }
+    }
+
+    /// The name to remember for an imported deadline that matched no subject: its course (Moodle category), or
+    /// else a course code in front of the title ("M-LK1: Abgabe Blatt 5" → "M-LK1"; it needs a digit or a hyphen,
+    /// so "Erinnerung: …" or "Info: …" never count). nil when nothing would identify the course again.
+    public static func courseHint(for d: Deadline) -> String? {
+        guard d.source == .calendar else { return nil }
+        if let c = d.course?.trimmingCharacters(in: .whitespaces), !c.isEmpty {
+            return c.count <= 40 && !c.contains(",") && isCourseLike(c) ? c : nil
+        }
+        for separator in [":", " – ", " - "] {
+            guard let r = d.title.range(of: separator) else { continue }
+            let head = d.title[..<r.lowerBound].trimmingCharacters(in: .whitespaces)
+            // A code, not a sentence: short, one word, a letter and a digit or hyphen, no kind of deadline.
+            if (3...20).contains(head.count), !head.contains(" "), head.contains(where: \.isLetter),
+               head.contains(where: { $0.isNumber || $0 == "-" }), isCourseLike(head),
+               DeadlineKind.guess(from: head) == .sonstiges {
+                return head
+            }
+            return nil
+        }
+        return nil
+    }
+
+    /// Indices of other open imports without a subject that remembering `hint` would assign as well.
+    func sameCourseIndices(as index: Int, hint: String) -> [Int] {
+        let run = CalendarImporter.tokens(hint)
+        return deadlines.indices.filter { j in
+            guard j != index, deadlines[j].subjectID == nil, !deadlines[j].done, deadlines[j].source == .calendar else { return false }
+            let sameCourse = AppData.courseHint(for: deadlines[j]).map { $0.caseInsensitiveCompare(hint) == .orderedSame } ?? false
+            return sameCourse || CalendarImporter.containsRun(CalendarImporter.tokens(deadlines[j].title), run)
+        }
+    }
+
+    /// How many other open imports "Für künftige Importe merken" would also assign for this deadline.
+    public func alsoAssignedCount(for deadlineID: UUID) -> Int {
+        guard let i = deadlines.firstIndex(where: { $0.id == deadlineID }), let hint = AppData.courseHint(for: deadlines[i]) else { return 0 }
+        return sameCourseIndices(as: i, hint: hint).count
+    }
+
+    /// Assigns a deadline to a subject. With `rememberCourse`, the deadline's course name (see `courseHint`)
+    /// becomes an alias of the subject, so future imports match it, and other open imports without a subject
+    /// from the same course are assigned right away. Returns how many other deadlines were assigned too.
+    ///
+    /// Undo: when a deadline whose choice added an alias is assigned again (another subject or none), that alias
+    /// is removed from the earlier subject and the deadlines it pulled along go back to "ohne Fach".
+    @discardableResult
+    public mutating func assign(_ deadlineID: UUID, to subjectID: UUID?, rememberCourse: Bool) -> Int {
+        guard let i = deadlines.firstIndex(where: { $0.id == deadlineID }) else { return 0 }
+        let previous = deadlines[i].subjectID
+        if previous != subjectID {
+            if let alias = deadlines[i].learnedAlias, let previous,
+               let si = subjects.firstIndex(where: { $0.id == previous }) {
+                subjects[si].aliases.removeAll { $0.caseInsensitiveCompare(alias) == .orderedSame }
+            }
+            for j in deadlines.indices where deadlines[j].assignedAlongWith == deadlineID {
+                if deadlines[j].subjectID == previous { deadlines[j].subjectID = nil }
+                deadlines[j].assignedAlongWith = nil
+            }
+            deadlines[i].learnedAlias = nil
+        }
+        deadlines[i].subjectID = subjectID
+        guard rememberCourse, let subjectID, let si = subjects.firstIndex(where: { $0.id == subjectID }),
+              let hint = AppData.courseHint(for: deadlines[i]), hint.count >= 3 else { return 0 }
+        if !subjects[si].aliases.contains(where: { $0.caseInsensitiveCompare(hint) == .orderedSame }) {
+            subjects[si].aliases.append(hint)
+            deadlines[i].learnedAlias = hint
+        }
+        let others = sameCourseIndices(as: i, hint: hint)
+        for j in others {
+            deadlines[j].subjectID = subjectID
+            deadlines[j].assignedAlongWith = deadlineID
+        }
+        return others.count
     }
 }

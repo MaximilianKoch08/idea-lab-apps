@@ -20,6 +20,8 @@ final class Store {
     /// background launch before the first unlock). Until it is read, nothing is saved, published or rescheduled,
     /// so an empty stand-in can never overwrite the student's data, widget or reminders.
     private(set) var isLoaded = true
+    /// Set when the saved file could not be read as app data. Shown once as an alert on the root view.
+    var loadProblem: String?
 
     /// Stand-in until Max decides on the AI key and budget. Swap for the real model here.
     let tutor: SubjectTutor = NotesSearchTutor()
@@ -55,10 +57,30 @@ final class Store {
             data = AppData()
             isLoaded = true
         } else if let raw = try? Data(contentsOf: fileURL) {
-            data = AppData.decode(raw)
-            isLoaded = true
-            // Older builds wrote with complete protection; rewrite once so background runs can read it.
-            try? raw.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            if let decoded = try? AppData.decode(raw) {
+                data = decoded
+                isLoaded = true
+                // Older builds wrote with complete protection; rewrite once so background runs can read it.
+                try? raw.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            } else {
+                // Damaged or from a newer build: keep a copy before anything can be saved over it.
+                let copyName = AppData.unreadableCopyName(at: Date())
+                let copyURL = fileURL.deletingLastPathComponent().appendingPathComponent(copyName)
+                do {
+                    try raw.write(to: copyURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                    data = AppData()
+                    isLoaded = true
+                    loadProblem = "Deine gespeicherten Daten ließen sich nicht lesen. Eine Kopie liegt in der App als „\(copyName)“. Die App startet leer."
+                } catch {
+                    // Without a copy nothing may be saved: stay unloaded (no save, widget or reminders).
+                    data = AppData()
+                    isLoaded = false
+                    if loadProblem == nil {
+                        loadProblem = "Deine gespeicherten Daten ließen sich nicht lesen, und es konnte keine Kopie angelegt werden. Bis das klappt, wird nichts gespeichert."
+                    }
+                    return
+                }
+            }
         } else {
             isLoaded = false
             return
@@ -86,8 +108,10 @@ final class Store {
 
     func save() {
         guard let fileURL, !isSample, isLoaded else { return }
+        let encoded = data.encoded()
+        guard !encoded.isEmpty else { return }
         // Readable after the first unlock, so background refresh can read it while the phone is locked.
-        try? data.encoded().write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try? encoded.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         publishWidgetSnapshot()
         let snapshot = data, at = now
         Task { await Reminders.reschedule(snapshot, now: at) }
@@ -165,6 +189,34 @@ final class Store {
 
     func deadlines(for subject: UUID) -> [Deadline] {
         data.deadlines.filter { $0.subjectID == subject }
+    }
+
+    /// Puts an unmatched import into a subject. With `remember`, its course name becomes an alias of the subject
+    /// and other open imports from the same course follow. Returns how many others were assigned too.
+    @discardableResult
+    func assign(_ id: UUID, to subjectID: UUID?, remember: Bool) -> Int {
+        let others = data.assign(id, to: subjectID, rememberCourse: remember)
+        save()
+        return others
+    }
+
+    // MARK: Grades
+
+    func upsert(_ g: Grade) {
+        guard data.upsertGrade(g) else { return }
+        save()
+    }
+
+    func deleteGrade(_ id: UUID) {
+        data.removeGrade(id)
+        save()
+    }
+
+    /// How Klausuren weigh against mündlich and sonstige in the subject's Halbjahr average.
+    func setWeighting(_ subjectID: UUID, _ weighting: GradeWeighting) {
+        guard let i = data.subjects.firstIndex(where: { $0.id == subjectID }) else { return }
+        data.subjects[i].writtenWeight = weighting.writtenShare
+        save()
     }
 
     // MARK: Notes

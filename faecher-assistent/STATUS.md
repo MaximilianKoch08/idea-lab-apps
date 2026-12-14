@@ -103,6 +103,62 @@ and a "Was ist neu" feed. Plan: the app pays for the AI; free with a daily limit
   - **Edit a subject**: tap the subject's name at the top of its page to rename it or edit its "andere Namen im
     Kalender" (a short code made from the old name follows the new one).
 
+- 14 Dec 2026 (run 5). **Not compiled on a Mac**: GitHub Actions is blocked by a billing problem, so neither
+  the app build nor the screenshots ran. The core was built and tested on Linux (Swift 6.0.3, 84 tests green
+  after the critic fixes below,
+  `cd Core && swift test`). The SwiftUI code was written for iOS 17 APIs but has not been through Xcode yet:
+  the first green Actions run is still owed.
+  - **Noten** (grades), fully offline. Core `Grades.swift`: `Grade` (points 0–15, clamped on init, on edit and
+    when decoding; kind Klausur / Mündlich / Sonstige; optional title; date; `Halbjahr` E1, E2, Q1.1–Q2.2;
+    unknown values decode to a fallback instead of failing). `AppData.grades` decodes tolerantly: old files
+    without grades load, and one broken grade is skipped instead of costing the whole file. Halbjahr average per
+    subject: Klausuren and mündlich + sonstige averaged separately, weighted per subject (`Subject.writtenWeight`,
+    default 50 %), only one side present → that side alone; rounded from .5 upwards (7.5 → 8); points → Note
+    (15/14/13 = 1+/1/1-, 12/11/10 = 2+/2/2-, …, 0 = 6). Overall Halbjahr average = mean of the subjects'
+    rounded points. Current Halbjahr = the one of the newest grade (without grades: Aug–Jan Q1.1, Feb–Jul Q1.2).
+    Deleting a subject deletes its grades (the confirmation says so).
+  - App: subject page has a fourth part "Noten": Halbjahr menu, the average (points big, "Punkte · Note 2-",
+    "Schnitt 9,5 · Klausuren 9 · Mündlich/Sonstige 10"), the grades (points big, title, kind, date, Note),
+    swipe to delete, tap to edit, "Note eintragen" sheet (+ in the toolbar or in the empty state) with a 0–15
+    wheel and the Note shown live, kind, title, date, Halbjahr; Gewichtung stepper (10 % steps) per subject.
+    Fächer list: "Schnitt Q1.1 … aus N Fächern" row on top and each subject's Halbjahr points (or "–").
+  - **"Für künftige Importe merken"** when assigning an unmatched import: imports now keep the event's course
+    (Moodle CATEGORIES, `Deadline.course`; older imports get it on the next refresh), or a code in front of the
+    title ("M-LK1: …"). With the toggle on (default), the course becomes an alias of the chosen subject and other
+    open unmatched imports from that course follow at once ("„SK-Q1-Hen“ gemerkt. 1 weiterer Termin …").
+    Matching now treats aliases with punctuation or spaces as a run of words: a course like "Q1-Sem-Hen" matches
+    (before, such aliases could never match), and "Mathe LK" now also matches "Mathe-LK".
+  - Sample data less staged: an old Hausaufgabe overdue for days, homework ticked off early next to open ones,
+    an unmatched Seminarkurs import, longer real titles, Moodle course names; uneven grades in Mathe (9, 12, 7,
+    11), Deutsch, Englisch, Bio for Q1.1 and three E2 grades in Mathe.
+  - Screenshot scene `grades` (Mathe LK on "Noten") added to the workflow's scene loop.
+
+- 14 Dec 2026 (run 5, critic fixes; also not compiled on a Mac):
+  - **Data wipe closed**: `AppData.decode` now throws instead of returning empty data. On a file that can't be
+    read as app data the store first writes a copy `faecher-unreadable-<yyyyMMdd-HHmmss>.json` next to
+    `faecher.json`, then starts empty and shows an alert ("Gespeicherte Daten"). If the copy fails, nothing is
+    saved, published or rescheduled (`isLoaded` stays false) and the alert says so. Deadlines, notes, messages and
+    grades decode per element (one bad entry is skipped); missing lists and settings load empty. `save()` never
+    writes an empty encoding.
+  - **"Merken" narrowed**: a title prefix only counts with ≥3 characters and a digit or hyphen ("M-LK1"); a stop
+    list (Erinnerung, Info, Hinweis, Vertretung, Entfall, Termin, Q1, E2, EF, LK, GK, Jahrgang, …) and names made
+    only of stop words and numbers ("Q1-LK") are never learned; Moodle categories like "Jahrgang 12" or "Stufe
+    Q1" neither. The toggle is **off** by default; its footer says per course what it would do ("Merkt „M-LK1“
+    und ordnet auch 3 weitere offene Termine daraus zu."). Undo: the deadline stores the alias it added
+    (`learnedAlias`) and the ones pulled along store `assignedAlongWith`; choosing another subject or "Fach
+    wählen" again removes that alias and puts those deadlines back to "ohne Fach". Typed aliases are never removed.
+  - Current Halbjahr = the **highest** Halbjahr with grades (an old E2 grade entered today doesn't move it back).
+    A new grade in an earlier Halbjahr gets a date inside it (the newest date there, else half a year back per
+    step); switching the Halbjahr in the entry sheet moves the date the same way.
+  - Weighting: Picker with presets 1:1, 2:1, 1:2, 3:1, 1:3, nur Klausuren, nur mündlich, stored as a share
+    (`Subject.writtenWeight: Double?`, 0…1; values above 1 are read as percent so the 50/60 a test build could
+    have written still load).
+  - Sample data consistently Hessen (no GFS/Seminarkurs: "Präsentation Neurobiologie", unmatched import
+    "Planspiel Bundestag" from course "Q1-PoWi-GK-Hen"); grade dates computed from the start of the current
+    half of the school year (Aug 1 / Feb 1), so dates and Halbjahr agree in every month (tested for all 12).
+  - Entry sheet: "Speichern"; a new grade starts from the points and kind entered last in that subject.
+  - Note: Hessen itself names the Q-phase Q1–Q4; the app keeps Q1.1–Q2.2 for now (see Next).
+
 ## Critic verdict (run 3, before fixes)
 "It looks good and mostly works, but one hidden bug can quietly erase a student's data in the background, and the
 'assistant' people would pay for is still just a search box." Fixed: the data-loss bug, OCR progress/cancel/memory,
@@ -122,13 +178,22 @@ Of the critic's open points, widget, automatic refresh and iPad layout are done 
 first-launch card is a stock "3 steps + 2 buttons" pattern.
 
 ## Next (builder can do)
-- Grades tracker per subject (Oberstufe points 0–15, average per Halbjahr): the critic's top "would feel it" gap,
-  fully offline, no decision needed.
-- Assigning an unmatched event: offer "für künftige Importe merken" (add the event's course name as an alias).
-- Sample data reads a bit staged (perfect badges); make it messier.
+- **First: get a green Actions run** once billing is fixed. Run 5's SwiftUI (GradesView.swift, the Noten part
+  in SubjectsView.swift, the toggle in DeadlinesView.swift, scene plumbing in FaecherApp.swift) has never been
+  compiled. Then look at the `grades` screenshots on iPhone and iPad (4-segment picker width on iPhone SE,
+  wheel picker height in the sheet).
+- Grades follow-ups:
+  - Bundesland scheme choice for the Halbjahr names: Hessen Q1–Q4, NRW EF + Q1.1–Q2.2, BW J1/J2, Bayern 12/13
+    (today the app has E1, E2, Q1.1–Q2.2 for everyone).
+  - Per-grade weight factor (e.g. one Klausur counting double, a Test counting half).
+  - Abi-Schnitt estimate (Block I from the Q-phase points, needs the Land's rules) and Unterkurs warnings
+    (under 5 points; how many are allowed).
+  - A schema version field in `faecher.json`, so an older build never reads (and then saves over) a newer file.
+  - A grade badge on the Übersicht, grades in the assistant's answers ("Wie stehe ich in Mathe?").
 - Test on a real device: OCR quality on handwriting and slides, document camera, background refresh actually
   firing (iOS decides when; check with Xcode's "Simulate Background Fetch"), widget taps.
 - Notes: keep a thumbnail of the source page so a citation can show the slide; split very long PDFs.
+- Timetable view and sharing with classmates (critic's other "would feel it" gaps).
 - Real AI tutor that answers from the notes and cites them (blocked on the key/budget decision below).
 - Verify the Moodle / WebUntis menu wording in the import help (written from memory).
 

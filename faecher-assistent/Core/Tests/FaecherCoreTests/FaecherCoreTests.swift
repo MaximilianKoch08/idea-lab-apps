@@ -282,8 +282,10 @@ final class FeedTests: XCTestCase {
 
     func testRoundTripAndDamagedData() {
         let data = SampleData.make(now: now)
-        XCTAssertEqual(AppData.decode(data.encoded()), data)
-        XCTAssertEqual(AppData.decode(Data("{kaputt".utf8)), AppData())
+        XCTAssertEqual(try AppData.decode(data.encoded()), data)
+        // A damaged file throws instead of silently becoming empty data (the store keeps a copy first).
+        XCTAssertThrowsError(try AppData.decode(Data("{kaputt".utf8)))
+        XCTAssertThrowsError(try AppData.decode(Data()))
     }
 
     func testRemoveSubjectKeepsDeadlines() {

@@ -117,10 +117,50 @@ struct UnassignedView: View {
     @Environment(\.dismiss) private var dismiss
     /// Fixed when the sheet opens, so a row stays visible (with its choice) after assigning.
     @State private var ids: [UUID] = []
+    /// "Für künftige Importe merken": the event's course name becomes an alias of the chosen subject.
+    @State private var remember = false
+    /// After remembering: "Dazu 2 weitere Termine aus SK-Q1-Hen."
+    @State private var lastNote: String?
+
+    private var anyCourse: Bool {
+        ids.contains { id in store.data.deadlines.first { $0.id == id }.flatMap(AppData.courseHint(for:)) != nil }
+    }
+
+    /// One line per course still without a subject: "Ordnet auch 3 weitere offene Termine aus „M-LK1“ zu."
+    private var preview: String {
+        var seen = Set<String>()
+        var lines: [String] = []
+        for id in ids {
+            guard let d = store.data.deadlines.first(where: { $0.id == id }), d.subjectID == nil,
+                  let hint = AppData.courseHint(for: d), seen.insert(hint.lowercased()).inserted else { continue }
+            let n = store.data.alsoAssignedCount(for: d.id)
+            if n == 0 {
+                lines.append("Merkt „\(hint)“ beim gewählten Fach.")
+            } else {
+                let what = n == 1 ? "1 weiteren offenen Termin" : "\(n) weitere offene Termine"
+                lines.append("Merkt „\(hint)“ und ordnet auch \(what) daraus zu.")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private var toggleFooter: String {
+        if let lastNote { return lastNote }
+        let intro = "Der Kursname aus dem Kalender wird beim Fach gespeichert, künftige Importe daraus landen von selbst dort. Wählst du danach ein anderes Fach, wird er wieder vergessen."
+        let p = preview
+        return p.isEmpty ? intro : intro + "\n" + p
+    }
 
     var body: some View {
         NavigationStack {
             List {
+                if anyCourse {
+                    Section {
+                        Toggle("Für künftige Importe merken", isOn: $remember)
+                    } footer: {
+                        Text(toggleFooter)
+                    }
+                }
                 Section {
                     ForEach(ids, id: \.self) { id in
                         if let d = store.data.deadlines.first(where: { $0.id == id }) {
@@ -146,13 +186,22 @@ struct UnassignedView: View {
         let binding = Binding<UUID?>(
             get: { store.data.deadlines.first { $0.id == d.id }?.subjectID },
             set: { newValue in
-                var changed = d
-                changed.subjectID = newValue
-                store.upsert(changed)
+                let course = AppData.courseHint(for: d)
+                let others = store.assign(d.id, to: newValue, remember: remember)
+                lastNote = nil
+                if remember, newValue != nil, let course {
+                    lastNote = others == 0 ? "„\(course)“ gemerkt."
+                        : others == 1 ? "„\(course)“ gemerkt. 1 weiterer Termin daraus ist jetzt auch zugeordnet."
+                        : "„\(course)“ gemerkt. \(others) weitere Termine daraus sind jetzt auch zugeordnet."
+                }
             })
+        let course = AppData.courseHint(for: d)
         return VStack(alignment: .leading, spacing: 4) {
             Text(d.title).font(.body).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
+            if let course {
+                Text(course).font(.footnote.weight(.medium)).foregroundStyle(Palette.muted).lineLimit(1)
+            }
             HStack {
                 Text("\(d.kind.label) · \(store.schedule.shortDate(d))")
                     .font(.footnote).monospacedDigit().foregroundStyle(Palette.muted)

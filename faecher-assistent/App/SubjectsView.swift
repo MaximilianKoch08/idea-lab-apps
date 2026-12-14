@@ -6,7 +6,8 @@ struct SubjectsView: View {
     @State private var showAdd = false
     @State private var path: [UUID] = []
     @State private var pendingDelete: Subject?
-    let openFirstChat: Bool
+    /// Screenshot scenes: open the first subject on this part.
+    let openFirstPart: SubjectDetailView.Part?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -19,8 +20,16 @@ struct SubjectsView: View {
                     }
                     .listRowBackground(Color.clear)
                 }
+                let halbjahr = GradeBook.currentHalbjahr(store.data)
+                let overall = halbjahr.flatMap { GradeBook.overall(store.data, halbjahr: $0) }
+                if let halbjahr, let overall {
+                    OverallRow(halbjahr: halbjahr, average: overall)
+                        .listRowBackground(Palette.card)
+                }
                 ForEach(store.data.subjects) { s in
-                    NavigationLink(value: s.id) { SubjectRow(subject: s) }
+                    NavigationLink(value: s.id) {
+                        SubjectRow(subject: s, halbjahr: overall == nil ? nil : halbjahr)
+                    }
                         .listRowBackground(Palette.card)
                 }
                 .onDelete { idx in
@@ -42,7 +51,9 @@ struct SubjectsView: View {
                 Text(deleteSummary(s))
             }
             .navigationDestination(for: UUID.self) { id in
-                if let s = store.data.subject(id) { SubjectDetailView(subject: s) }
+                if let s = store.data.subject(id) {
+                    SubjectDetailView(subject: s, initialPart: id == store.data.subjects.first?.id ? (openFirstPart ?? .fragen) : .fragen)
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -52,7 +63,7 @@ struct SubjectsView: View {
             }
             .sheet(isPresented: $showAdd) { AddSubjectView() }
             .onAppear {
-                if openFirstChat, path.isEmpty, let first = store.data.subjects.first { path = [first.id] }
+                if openFirstPart != nil, path.isEmpty, let first = store.data.subjects.first { path = [first.id] }
             }
         }
     }
@@ -62,10 +73,13 @@ struct SubjectsView: View {
         let notes = store.data.notes.filter { $0.subjectID == s.id }.count
         let chat = store.data.messages.contains { $0.subjectID == s.id }
         let deadlines = store.data.deadlines.filter { $0.subjectID == s.id }.count
+        let grades = store.data.grades.filter { $0.subjectID == s.id }.count
         var gone: [String] = []
         if notes > 0 { gone.append(notes == 1 ? "1 Notiz" : "\(notes) Notizen") }
+        if grades > 0 { gone.append(grades == 1 ? "1 Note" : "\(grades) Noten") }
         if chat { gone.append("den Fragen-Verlauf") }
-        var text = gone.isEmpty ? "Löscht nur das Fach." : "Löscht " + gone.joined(separator: " und ") + "."
+        let list = gone.count > 1 ? gone.dropLast().joined(separator: ", ") + " und " + gone.last! : gone.first ?? ""
+        var text = gone.isEmpty ? "Löscht nur das Fach." : "Löscht " + list + "."
         if deadlines > 0 {
             text += deadlines == 1 ? " 1 Termin bleibt, dann ohne Fach." : " \(deadlines) Termine bleiben, dann ohne Fach."
         }
@@ -73,9 +87,35 @@ struct SubjectsView: View {
     }
 }
 
+/// "Q1.1 · alle Fächer": the mean of the subjects' Halbjahr points.
+private struct OverallRow: View {
+    let halbjahr: Halbjahr
+    let average: GradeAverage
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Schnitt \(halbjahr.label)").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text(average.count == 1 ? "aus 1 Fach mit Noten" : "aus \(average.count) Fächern mit Noten")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(GradeScale.format(average.exact))
+                    .font(.title2.weight(.bold)).monospacedDigit().foregroundStyle(Palette.ink)
+                Text("Punkte").font(.caption2).foregroundStyle(Palette.muted)
+            }
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct SubjectRow: View {
     @Environment(Store.self) private var store
     let subject: Subject
+    /// Set when any subject has grades: then every row shows its average for this Halbjahr (or a dash).
+    let halbjahr: Halbjahr?
 
     var body: some View {
         let open = store.deadlines(for: subject.id).filter { !$0.done }.sorted { $0.due < $1.due }
@@ -96,6 +136,22 @@ private struct SubjectRow: View {
                 .lineLimit(1)
             }
             Spacer(minLength: 4)
+            if let halbjahr {
+                let average = GradeBook.average(store.data, subject: subject, halbjahr: halbjahr)
+                let pointsText: String = average.map { String($0.points) } ?? "–"
+                let spoken: String = average.map { "Schnitt \(halbjahr.label): \($0.points) Punkte, Note \($0.note)" }
+                    ?? "Noch keine Noten in \(halbjahr.label)"
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(pointsText)
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(average == nil ? Palette.muted : Palette.ink)
+                    Text("Punkte").font(.caption2).foregroundStyle(Palette.muted)
+                }
+                .frame(minWidth: 40, alignment: .trailing)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken)
+            }
             VStack(alignment: .trailing, spacing: 2) {
                 Text("\(open.count) offen").font(.subheadline.weight(.semibold))
                     .foregroundStyle(open.isEmpty ? Palette.muted : Palette.ink)
@@ -120,15 +176,28 @@ private struct SubjectRow: View {
 }
 
 struct SubjectDetailView: View {
-    enum Part: String, CaseIterable { case fragen = "Fragen", termine = "Termine", notizen = "Notizen" }
+    enum Part: String, CaseIterable { case fragen = "Fragen", termine = "Termine", notizen = "Notizen", noten = "Noten" }
 
     @Environment(Store.self) private var store
     let subject: Subject
-    @State private var part: Part = .fragen
+    @State private var part: Part
+    /// nil until the student picks one: then the current Halbjahr (from the newest grade, or the date) is shown.
+    @State private var pickedHalbjahr: Halbjahr?
+    @State private var editingGrade: Grade?
     @State private var editingNote: Note?
     @State private var editingDeadline: Deadline?
     @State private var importRequest: NoteImportKind?
     @State private var editingSubject = false
+
+    init(subject: Subject, initialPart: Part = .fragen) {
+        self.subject = subject
+        _part = State(initialValue: initialPart)
+    }
+
+    private var halbjahr: Binding<Halbjahr> {
+        Binding(get: { pickedHalbjahr ?? GradeBook.suggestedHalbjahr(store.data, now: store.now) },
+                set: { pickedHalbjahr = $0 })
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -142,6 +211,7 @@ struct SubjectDetailView: View {
             case .fragen: ChatView(subject: subject)
             case .termine: termine
             case .notizen: notizen
+            case .noten: GradesView(subject: subject, halbjahr: halbjahr, editing: $editingGrade)
             }
         }
         .background(Palette.paper)
@@ -173,6 +243,14 @@ struct SubjectDetailView: View {
                     } label: { Image(systemName: "plus") }
                     .accessibilityLabel("Notiz hinzufügen")
                 }
+            } else if part == .noten {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        editingGrade = GradeBook.newGrade(for: subject.id, halbjahr: halbjahr.wrappedValue,
+                                                          in: store.data, now: store.now)
+                    } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Note eintragen")
+                }
             } else if part == .termine {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -186,6 +264,9 @@ struct SubjectDetailView: View {
         .modifier(NoteImportModifier(subject: subject, request: $importRequest, now: store.now))
         .sheet(item: $editingNote) { NoteEditor(note: $0) }
         .sheet(item: $editingDeadline) { EditDeadlineView(deadline: $0) }
+        .sheet(item: $editingGrade) { g in
+            GradeEditor(grade: g, isNew: !store.data.grades.contains { $0.id == g.id })
+        }
         .sheet(isPresented: $editingSubject) {
             EditSubjectView(subject: store.data.subjects.first { $0.id == subject.id } ?? subject)
         }

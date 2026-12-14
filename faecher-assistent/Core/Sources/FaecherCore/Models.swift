@@ -10,13 +10,18 @@ public struct Subject: Codable, Hashable, Identifiable, Sendable {
     public var colorIndex: Int
     /// Extra words that identify this subject in imported calendars ("Mathematik", "MA-LK").
     public var aliases: [String]
+    /// Share of Klausuren in the Halbjahr average, 0...1 (see `GradeWeighting`). nil = 1:1 (saved before grades
+    /// existed, or never changed). Values above 1 are read as percent.
+    public var writtenWeight: Double?
 
-    public init(id: UUID = UUID(), name: String, short: String = "", colorIndex: Int = 0, aliases: [String] = []) {
+    public init(id: UUID = UUID(), name: String, short: String = "", colorIndex: Int = 0, aliases: [String] = [],
+                writtenWeight: Double? = nil) {
         self.id = id
         self.name = name
         self.short = short.isEmpty ? Subject.makeShort(name) : short
         self.colorIndex = colorIndex
         self.aliases = aliases
+        self.writtenWeight = writtenWeight
     }
 
     /// "Mathe LK" → "MA", "Deutsch" → "DE", "Analysis I" → "AN".
@@ -69,10 +74,18 @@ public struct Deadline: Codable, Hashable, Identifiable, Sendable {
     /// The calendar event's UID, used to update instead of duplicate on re-import.
     public var externalID: String?
     public var addedAt: Date
+    /// For imports: the course the calendar files the event under (Moodle's CATEGORIES, e.g. "Q1-M-LK-Alb").
+    /// nil for manual entries and for imports saved before this existed (filled in on the next import).
+    public var course: String?
+    /// The alias that "Für künftige Importe merken" added to the subject when this deadline was assigned, so a
+    /// change of mind can take it back. nil otherwise.
+    public var learnedAlias: String?
+    /// Set on deadlines that were assigned together with another one (its id) through a remembered course.
+    public var assignedAlongWith: UUID?
 
     public init(id: UUID = UUID(), subjectID: UUID?, title: String, kind: DeadlineKind, due: Date,
                 allDay: Bool = false, done: Bool = false, source: DeadlineSource = .manual,
-                externalID: String? = nil, addedAt: Date = Date()) {
+                externalID: String? = nil, addedAt: Date = Date(), course: String? = nil) {
         self.id = id
         self.subjectID = subjectID
         self.title = title
@@ -83,6 +96,7 @@ public struct Deadline: Codable, Hashable, Identifiable, Sendable {
         self.source = source
         self.externalID = externalID
         self.addedAt = addedAt
+        self.course = course
     }
 }
 
