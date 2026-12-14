@@ -49,7 +49,7 @@ to the area in the rental contract, and a PDF report. Rent increases and Betrieb
     78 m², measured 68,39 m² (67,18–69,60), −12,3 %: "Mehr als 10 % weniger als im Vertrag". The brief said ~71 m²,
     but 71 vs 78 is only −9 %, so the sample is smaller to show the >10 % case honestly.
 
-- 14 Dec 2026 (run 2, CI green: run 49259131188, compiled first try): fixes from an independent review. Not compiled locally (no Swift toolchain here); CI decides.
+- 14 Dec 2026 (run 2, CI green: run 49259131188, compiled first try): fixes from an independent review. Not compiled locally (no Swift toolchain here).
   - "Stattdessen von Hand messen" no longer inflates non-rectangular scans: `PolygonMath.rectangle(from:)` converts
     directly only when the outline is a rectangle within 2 cm; otherwise a dialog states the change
     ("Als Rechteck 6,00 × 4,50 m = 27,00 m² statt 26,01 m² (+0,99 m²) …") and converts only on confirmation.
@@ -76,8 +76,8 @@ to the area in the rental contract, and a PDF report. Rent increases and Betrieb
     throw, overpayment numbers, wording, Aufmaß rows.
 
 ## Next (builder can do)
-- Check CI after run 2 (first compile of the new code) and the screenshots: flat page with the money box, PDF
-  with the Aufmaß grid and wall letters, side labels in the room sketch.
+- Run 2 checked: CI green, screenshots fine (money box, Aufmaß grid, side labels clear of the outline).
+- Second critic pass on the paid case: II. BV mode (pre-2004 contracts) is the biggest missing piece for tenants.
 - MeasureBar labels can collide on narrow ranges.
 - Edit a scanned outline: move a corner (switching to rectangles exists and now asks before enlarging).
 - Short walls (under ~34 pt in the sketch) have a letter in the Aufmaß but no label on the sketch; consider a
