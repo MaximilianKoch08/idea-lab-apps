@@ -198,6 +198,10 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
 - Verify the Moodle / WebUntis menu wording in the import help (written from memory).
 
 ## Open decisions for Max
+- **GitHub Actions is blocked (since 14 Dec, 12:34)**: "recent account payments have failed or your spending limit
+  needs to be increased". Fix it under GitHub → Settings → Billing, make idea-lab-apps public (Actions free), or wait
+  for the monthly reset. Until then run 5's grades screens are not compiled or screenshotted. Same issue as
+  Wohnflächen-Check.
 - **Signing the widget**: the widget reads its data through the App Group `group.de.maxkoch.faecher`. When you sign
   with your Apple developer account, Xcode's automatic signing registers the App Group and the widget's bundle id
   (`de.maxkoch.faecher.widget`) by itself. CI builds unsigned, where the group container does not exist, so there
