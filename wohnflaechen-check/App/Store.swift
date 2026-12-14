@@ -8,6 +8,12 @@ final class Store {
     var data: AppData
     /// "Beispiel ansehen": the sample flat in memory only; nothing is saved.
     private(set) var isSample = false
+    /// Set when the stored file could not be read; shown once as an alert, then cleared.
+    var loadProblem: String? = nil
+    /// Set when saving failed; shown as an alert, then cleared.
+    var saveProblem: String? = nil
+    /// True when a damaged file could not be moved aside: then nothing is written, so it is not overwritten.
+    private var savingBlocked = false
     /// Fixed moment for screenshots.
     let fixedNow: Date?
     private let fileURL: URL?
@@ -20,11 +26,10 @@ final class Store {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("wohnflaeche.json")
         fileURL = url
-        if let raw = try? Data(contentsOf: url) {
-            data = AppData.decode(raw)
-        } else {
-            data = AppData()
-        }
+        let loaded = Store.load(from: url)
+        data = loaded.data
+        loadProblem = loaded.problem
+        savingBlocked = loaded.blockSaving
     }
 
     /// Memory-only store (screenshots).
@@ -34,9 +39,42 @@ final class Store {
         fileURL = nil
     }
 
+    /// Reads the file. A file that exists but cannot be read is moved aside (never overwritten) and reported.
+    private static func load(from url: URL) -> (data: AppData, problem: String?, blockSaving: Bool) {
+        guard FileManager.default.fileExists(atPath: url.path) else { return (AppData(), nil, false) }
+        do {
+            let raw = try Data(contentsOf: url)
+            let decoded = try AppData.decode(raw)
+            return (decoded, nil, false)
+        } catch {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyyMMdd-HHmmss"
+            let name = "wohnflaeche-damaged-\(formatter.string(from: Date())).json"
+            let target = url.deletingLastPathComponent().appendingPathComponent(name)
+            do {
+                try FileManager.default.moveItem(at: url, to: target)
+                return (AppData(), "Deine gespeicherten Wohnungen konnten nicht gelesen werden. "
+                    + "Eine Kopie liegt als \(name) im App-Ordner.", false)
+            } catch {
+                return (AppData(), "Deine gespeicherten Wohnungen konnten nicht gelesen werden, und die Datei ließ "
+                    + "sich nicht beiseitelegen. Damit sie nicht überschrieben wird, speichert die App vorerst nichts.", true)
+            }
+        }
+    }
+
     func save() {
         guard let fileURL, !isSample else { return }
-        try? data.encoded().write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        guard !savingBlocked else {
+            saveProblem = "Nicht gespeichert: Die alte Datei konnte nicht gelesen werden und wird nicht überschrieben."
+            return
+        }
+        do {
+            try data.encoded().write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            saveProblem = "Speichern hat nicht geklappt (\(error.localizedDescription)). "
+                + "Die letzte Änderung ist nur bis zum Schließen der App da."
+        }
     }
 
     // MARK: Flats
@@ -44,10 +82,10 @@ final class Store {
     func flat(_ id: UUID) -> Flat? { data.flats.first { $0.id == id } }
 
     @discardableResult
-    func addFlat(name: String, address: String = "", contractArea: Double?) -> UUID {
+    func addFlat(name: String, address: String = "", contractArea: Double?, coldRent: Double? = nil) -> UUID {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let flat = Flat(name: trimmed.isEmpty ? "Meine Wohnung" : trimmed, address: address,
-                        contractArea: contractArea, createdAt: now)
+                        contractArea: contractArea, coldRent: coldRent, createdAt: now)
         data.flats.append(flat)
         save()
         return flat.id
@@ -91,10 +129,13 @@ final class Store {
 
     func endSample() {
         isSample = false
-        if let fileURL, let raw = try? Data(contentsOf: fileURL) {
-            data = AppData.decode(raw)
-        } else {
+        guard let fileURL else {
             data = AppData()
+            return
         }
+        let loaded = Store.load(from: fileURL)
+        data = loaded.data
+        if let problem = loaded.problem { loadProblem = problem }
+        savingBlocked = savingBlocked || loaded.blockSaving
     }
 }

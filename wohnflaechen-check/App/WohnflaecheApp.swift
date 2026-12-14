@@ -66,8 +66,26 @@ struct RootView: View {
                         }
                     }
             }
+            .alert("Gespeicherte Daten", isPresented: loadProblemShown) {
+                Button("OK", role: .cancel) { store.loadProblem = nil }
+            } message: {
+                Text(store.loadProblem ?? "")
+            }
         }
         .background(Palette.paper)
+        .alert("Nicht gespeichert", isPresented: saveProblemShown) {
+            Button("OK", role: .cancel) { store.saveProblem = nil }
+        } message: {
+            Text(store.saveProblem ?? "")
+        }
+    }
+
+    private var loadProblemShown: Binding<Bool> {
+        Binding(get: { store.loadProblem != nil }, set: { if !$0 { store.loadProblem = nil } })
+    }
+
+    private var saveProblemShown: Binding<Bool> {
+        Binding(get: { store.saveProblem != nil }, set: { if !$0 { store.saveProblem = nil } })
     }
 }
 

@@ -43,6 +43,9 @@ public enum Format {
 
     public static func length(_ v: Double) -> String { number(v) + " m" }
 
+    /// "63,54 €"; with `decimals: 0` "2.287 €".
+    public static func euro(_ v: Double, decimals: Int = 2) -> String { number(v, decimals: decimals) + " €" }
+
     public static func percent(_ v: Double, decimals: Int = 1) -> String { number(v, decimals: decimals) + " %" }
 
     public static func signedPercent(_ v: Double, decimals: Int = 1) -> String {

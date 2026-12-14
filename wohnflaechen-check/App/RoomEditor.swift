@@ -44,11 +44,16 @@ struct RoomEditor: View {
     let flatID: UUID
     let isNew: Bool
     @State private var draft: Room
+    /// Ceiling height as the scan delivered it; the editor asks to check it when it is below 2 m.
+    private let scannedHeight: Double?
+    /// Set while the "convert to a rectangle" dialog is open: the note with the area change.
+    @State private var boxNote: String?
 
     init(flatID: UUID, room: Room, isNew: Bool) {
         self.flatID = flatID
         self.isNew = isNew
         _draft = State(initialValue: room)
+        scannedHeight = room.source == .scan ? room.ceilingHeight : nil
     }
 
     private var result: RoomResult { WoFlV.evaluate(draft) }
@@ -99,6 +104,19 @@ struct RoomEditor: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            .confirmationDialog("Als Rechteck von Hand messen?",
+                                isPresented: Binding(get: { boxNote != nil }, set: { if !$0 { boxNote = nil } }),
+                                titleVisibility: .visible) {
+                Button("In Rechteck umwandeln") {
+                    if case .polygon(let pts) = draft.shape {
+                        useRectangles([PolygonMath.boundingRectangle(pts)])
+                    }
+                    boxNote = nil
+                }
+                Button("Gescannten Umriss behalten", role: .cancel) { boxNote = nil }
+            } message: {
+                Text(boxNote ?? "")
+            }
             .navigationTitle(isNew ? "Neuer Raum" : draft.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -135,7 +153,7 @@ struct RoomEditor: View {
         switch draft.shape {
         case .polygon(let pts):
             Section("Grundfläche") {
-                FloorSketch(shape: draft.shape, slopes: draft.slopes)
+                FloorSketch(shape: draft.shape, slopes: draft.slopes, centered: true)
                     .frame(height: 200)
                     .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                 LabeledContent {
@@ -144,9 +162,13 @@ struct RoomEditor: View {
                     Text(draft.source == .scan ? "Gescannt" : "Umriss")
                 }
                 Button("Stattdessen von Hand messen") {
-                    let size = draft.shape.boundingSize
-                    draft.shape = .rectangles([RectPiece(length: Format.round(size.width), width: Format.round(size.height))])
-                    draft.source = .manual
+                    if let piece = PolygonMath.rectangle(from: pts) {
+                        // A real rectangle: same area, nothing to ask.
+                        useRectangles([piece])
+                    } else {
+                        // The bounding box would be bigger than the room: say by how much first.
+                        boxNote = Wording.rectangleConversion(from: pts)
+                    }
                 }
             }
         case .rectangles:
@@ -175,6 +197,11 @@ struct RoomEditor: View {
         }
     }
 
+    private func useRectangles(_ pieces: [RectPiece]) {
+        draft.shape = .rectangles(pieces)
+        draft.source = .manual
+    }
+
     /// Bindings into the rectangles of the draft's shape.
     private var rectangleBindings: [Binding<RectPiece>] {
         guard case .rectangles(let pieces) = draft.shape else { return [] }
@@ -197,6 +224,12 @@ struct RoomEditor: View {
     private var heightSection: some View {
         Section {
             NumberField("Raumhöhe", optional: $draft.ceilingHeight)
+            if let scanned = scannedHeight, draft.ceilingHeight == scanned, let hint = Wording.lowScannedHeight(scanned) {
+                Text(hint)
+                    .font(.footnote)
+                    .foregroundStyle(Palette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach($draft.slopes) { $slope in
                 VStack(spacing: 6) {
                     NumberField("Wandlänge", value: $slope.wallLength)

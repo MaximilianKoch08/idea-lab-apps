@@ -67,6 +67,23 @@ public struct FlatResult: Equatable {
     /// (total − contract) / contract × 100.
     public let percent: Double?
     public let verdict: Verdict
+    /// Rent possibly paid too much; only when the flat is more than 10 % smaller and the Kaltmiete is known.
+    public let overpayment: Overpayment?
+}
+
+/// Kaltmiete possibly paid too much because the flat is more than 10 % smaller than the contract says
+/// (BGH VIII ZR 295/03: the rent is reduced in proportion to the shortfall). Information, not a claim.
+public struct Overpayment: Equatable {
+    /// Monthly Kaltmiete from the contract, in €.
+    public let coldRent: Double
+    /// coldRent × (contract − top of the measured range) / contract, rounded to cents. The headline figure.
+    public let monthlyConservative: Double
+    /// The same with the measured total instead of the top of the range, rounded to cents.
+    public let monthlyMeasured: Double
+    /// monthlyConservative × 36, rounded to cents.
+    public let threeYearsConservative: Double
+
+    public static let months = 36
 }
 
 /// Wohnflächenverordnung (WoFlV, 2004) as the app applies it. Assumptions are written next to each rule.
@@ -189,12 +206,25 @@ public enum WoFlV {
         let low = Format.round(total - tol), high = Format.round(total + tol)
         guard let c = flat.contractArea, c > 0 else {
             return FlatResult(rooms: rooms, total: total, tolerance: tol, low: low, high: high, contractArea: nil,
-                              difference: nil, percent: nil, verdict: .noContract)
+                              difference: nil, percent: nil, verdict: .noContract, overpayment: nil)
         }
         let diff = Format.round(total - c)
         let pct = (total - c) / c * 100
+        let v = verdict(total: total, low: low, high: high, contract: c)
+        let over = v == .moreThanTenPercentSmaller
+            ? overpayment(coldRent: flat.coldRent, contract: c, total: total, high: high) : nil
         return FlatResult(rooms: rooms, total: total, tolerance: tol, low: low, high: high, contractArea: c,
-                          difference: diff, percent: pct, verdict: verdict(total: total, low: low, high: high, contract: c))
+                          difference: diff, percent: pct, verdict: v, overpayment: over)
+    }
+
+    /// Rent reduction in proportion to the missing area. Nil without a (positive) Kaltmiete.
+    /// Callers only use it when the verdict is "more than 10 % smaller".
+    public static func overpayment(coldRent: Double?, contract c: Double, total: Double, high: Double) -> Overpayment? {
+        guard let rent = coldRent, rent > 0, c > 0, high < c else { return nil }
+        let conservative = Format.round(rent * (c - high) / c)
+        let measured = Format.round(rent * (c - total) / c)
+        return Overpayment(coldRent: rent, monthlyConservative: conservative, monthlyMeasured: measured,
+                           threeYearsConservative: Format.round(conservative * Double(Overpayment.months)))
     }
 
     /// BGH: a deviation of more than 10 % counts. "More than" is strict: exactly 10 % is not enough.

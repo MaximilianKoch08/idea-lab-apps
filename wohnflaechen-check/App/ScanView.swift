@@ -47,8 +47,9 @@ enum ScanConverter {
             }
             polygon = PolygonMath.fromSegments(segments)
         }
-        let heights = captured.walls.map { Double($0.dimensions.y) }.sorted()
-        let height: Double? = heights.isEmpty ? nil : Format.round(heights[heights.count / 2])
+        // The highest wall, not the median: in an attic the low knee walls would otherwise halve the room.
+        // The room editor asks to check a scanned height below 2 m.
+        let height: Double? = captured.walls.map { Double($0.dimensions.y) }.max().map { Format.round($0) }
         return ScanResult(polygon: polygon.count >= 3 ? PolygonMath.aligned(polygon) : [], ceilingHeight: height)
     }
 }

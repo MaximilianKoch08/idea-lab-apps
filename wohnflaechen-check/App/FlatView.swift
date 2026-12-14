@@ -122,7 +122,7 @@ struct FlatView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
-                    Button("Name, Adresse, Vertrag") { editingFlat = true }
+                    Button("Name, Adresse, Vertrag, Miete") { editingFlat = true }
                     Button("Wohnung löschen", role: .destructive) { confirmDelete = true }
                 } label: {
                     Label("Mehr", systemImage: "ellipsis.circle")
@@ -187,6 +187,14 @@ struct FlatView: View {
                     Text(r.verdict.title)
                         .font(Typo.heading)
                         .foregroundStyle(r.verdict.isWarning ? Palette.warning : Palette.ink)
+                    if let o = r.overpayment {
+                        OverpaymentBox(overpayment: o)
+                            .padding(.vertical, 4)
+                    } else if r.verdict == .moreThanTenPercentSmaller && flat.coldRent == nil {
+                        Button("Kaltmiete eintragen: Wie viel zu viel gezahlt?") { editingFlat = true }
+                            .font(.callout.weight(.semibold))
+                            .padding(.vertical, 2)
+                    }
                     Text(r.verdict.explanation(r))
                         .font(.callout)
                         .foregroundStyle(Palette.ink)
@@ -227,6 +235,50 @@ struct FlatView: View {
             }
         }
         .padding(.top, 14)
+    }
+}
+
+/// Possibly overpaid Kaltmiete, conservative figure first. Information, not a claim.
+private struct OverpaymentBox: View {
+    let overpayment: Overpayment
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Möglicherweise zu viel gezahlte Kaltmiete")
+                .font(.caption.weight(.semibold))
+                .tracking(0.6)
+                .textCase(.uppercase)
+                .foregroundStyle(Palette.muted)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("mindestens").foregroundStyle(Palette.muted)
+                Text(Format.euro(overpayment.monthlyConservative))
+                    .font(Typo.figure(28))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.warning)
+                Text("im Monat").foregroundStyle(Palette.muted)
+            }
+            .font(.callout)
+            Text(details)
+                .font(.footnote)
+                .foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(Overpayment.caveat)
+                .font(.footnote)
+                .foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Palette.rule, lineWidth: 0.5))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var details: String {
+        let o = overpayment
+        return "Bis zu \(Format.euro(o.threeYearsConservative, decimals: 0)) für die letzten drei Jahre. Gerechnet mit "
+            + "\(Format.euro(o.coldRent)) Kaltmiete und der Obergrenze der Messgenauigkeit; mit der gemessenen Fläche "
+            + "wären es \(Format.euro(o.monthlyMeasured)) im Monat."
     }
 }
 

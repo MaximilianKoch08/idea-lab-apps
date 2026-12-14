@@ -2,6 +2,7 @@ import Foundation
 
 /// Wording for the result. Written as information, never as legal advice, and neutral (no "du"/"Sie")
 /// so the same text works in the app and in the PDF a tenant may hand on.
+/// Exception: `Overpayment.sentence` and `caveat` speak to the tenant in the app; the PDF uses `reportSentence`.
 public extension Verdict {
     var title: String {
         switch self {
@@ -47,7 +48,45 @@ public extension Verdict {
     }
 }
 
+public extension Overpayment {
+    /// "mindestens 63,54 € im Monat"
+    var monthlyText: String { "mindestens \(Format.euro(monthlyConservative)) im Monat" }
+    /// "bis zu 2.287 € für die letzten drei Jahre"
+    var threeYearsText: String { "bis zu \(Format.euro(threeYearsConservative, decimals: 0)) für die letzten drei Jahre" }
+
+    /// For the app, addressed to the tenant.
+    var sentence: String {
+        "Möglicherweise zu viel gezahlte Kaltmiete: \(monthlyText), \(threeYearsText). " + Self.caveat
+    }
+
+    static let caveat = "Ob und wie viel du zurückfordern kannst, hängt von Vertrag und Verjährung ab – keine Rechtsberatung."
+
+    /// For the PDF, which may be handed to the landlord: neutral like the other report texts.
+    var reportSentence: String {
+        "Möglicherweise zu viel gezahlte Kaltmiete: \(monthlyText), \(threeYearsText) "
+            + "(bei \(Format.euro(coldRent)) Kaltmiete im Monat, gerechnet mit der Obergrenze der Messgenauigkeit). "
+            + "Ob und in welcher Höhe eine Rückforderung möglich ist, hängt von Vertrag und Verjährung ab – keine Rechtsberatung."
+    }
+}
+
 public enum Wording {
+    /// Shown before a scanned outline that is not a rectangle is replaced by its bounding box.
+    /// "Als Rechteck 6,00 × 4,50 m = 27,00 m² statt 26,01 m² (+0,99 m²). Danach Länge und Breite von Hand anpassen."
+    public static func rectangleConversion(from polygon: [Point]) -> String {
+        let box = PolygonMath.boundingRectangle(polygon)
+        let before = Format.round(PolygonMath.area(polygon))
+        let after = Format.round(box.area)
+        return "Als Rechteck \(Format.number(box.length)) × \(Format.number(box.width)) m = \(Format.area(after)) "
+            + "statt \(Format.area(before)) (\(Format.signedArea(after - before))). Danach Länge und Breite von Hand anpassen."
+    }
+
+    /// Hint under the height field when the scanned ceiling is low. Nil from 2 m up.
+    public static func lowScannedHeight(_ h: Double) -> String? {
+        if h >= WoFlV.fullHeight { return nil }
+        let effect = h >= WoFlV.halfHeight ? "unter 2 m zählt der Raum nur zur Hälfte" : "unter 1 m zählt der Raum gar nicht"
+        return "Vom Scan: \(Format.length(h)). Bitte nachmessen – \(effect)."
+    }
+
     public static let disclaimer = "Keine Rechtsberatung. Diese Berechnung ist eine Information nach bestem Wissen "
         + "auf Grundlage der Wohnflächenverordnung (WoFlV). Sie ersetzt kein Aufmaß durch Sachverständige und keine "
         + "Beratung durch einen Mieterverein oder eine Anwältin bzw. einen Anwalt."

@@ -106,4 +106,57 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(aligned.map(\.x).max()!, 4, accuracy: 1e-9)
         XCTAssertEqual(aligned.map(\.y).max()!, 3, accuracy: 1e-9)
     }
+
+    // MARK: Rectangle from a scanned outline
+
+    func testRectangleFromRectangularPolygon() throws {
+        let r = try XCTUnwrap(PolygonMath.rectangle(from: rect))
+        XCTAssertEqual(r.length, 4)
+        XCTAssertEqual(r.width, 3)
+    }
+
+    func testRectangleToleratesScanNoiseAndRotation() throws {
+        // Corners off by up to 1 cm, a point in the middle of a wall, rotated and shifted like a scan.
+        let noisy = [Point(0, 0), Point(2.0, 0.004), Point(4.01, 0), Point(4.0, 3.01), Point(-0.005, 2.995)]
+        let a = -1.1
+        let rotated = noisy.map { Point($0.x * cos(a) - $0.y * sin(a) + 3, $0.x * sin(a) + $0.y * cos(a) + 7) }
+        let r = try XCTUnwrap(PolygonMath.rectangle(from: rotated))
+        XCTAssertEqual(r.length, 4.0, accuracy: 0.03)
+        XCTAssertEqual(r.width, 3.0, accuracy: 0.03)
+        XCTAssertEqual(r.area, PolygonMath.area(noisy), accuracy: 0.15)
+    }
+
+    func testLShapeIsNotARectangle() {
+        let l = [Point(0, 0), Point(6, 0), Point(6, 3.4), Point(5.1, 3.4), Point(5.1, 4.5), Point(0, 4.5)]
+        XCTAssertNil(PolygonMath.rectangle(from: l))
+        // A 5 cm step is still an L, not noise.
+        let step = [Point(0, 0), Point(4, 0), Point(4, 2.95), Point(3, 2.95), Point(3, 3), Point(0, 3)]
+        XCTAssertNil(PolygonMath.rectangle(from: step))
+        // Slanted wall and triangle.
+        XCTAssertNil(PolygonMath.rectangle(from: [Point(0, 0), Point(4, 0), Point(4, 3), Point(0.5, 3)]))
+        XCTAssertNil(PolygonMath.rectangle(from: [Point(0, 0), Point(4, 0), Point(0, 3)]))
+    }
+
+    func testBoundingRectangleOfLShape() {
+        let l = [Point(0, 0), Point(6, 0), Point(6, 3.4), Point(5.1, 3.4), Point(5.1, 4.5), Point(0, 4.5)]
+        let box = PolygonMath.boundingRectangle(l)
+        XCTAssertEqual(box.length, 6)
+        XCTAssertEqual(box.width, 4.5)
+        XCTAssertEqual(box.area, 27, accuracy: 1e-9)
+        XCTAssertEqual(PolygonMath.area(l), 26.01, accuracy: 1e-9)
+    }
+
+    func testWallLetters() {
+        XCTAssertEqual(FloorShape.wallLetter(0), "a")
+        XCTAssertEqual(FloorShape.wallLetter(25), "z")
+        XCTAssertEqual(FloorShape.wallLetter(26), "w27")
+        let rects = FloorShape.rectangles([RectPiece(length: 4, width: 2), RectPiece(length: 0, width: 0), RectPiece(length: 1, width: 1.5)])
+        XCTAssertEqual(rects.walls.map(\.label), ["a: Länge 1", "b: Breite 1", "c: Länge 2", "d: Breite 2"])
+        XCTAssertEqual(rects.wallLetter(ring: 1, edge: 0), "c")
+        XCTAssertEqual(rects.wallLetter(ring: 1, edge: 3), "d")
+        let poly = FloorShape.polygon(rect)
+        XCTAssertEqual(poly.walls.map(\.letter), ["a", "b", "c", "d"])
+        XCTAssertEqual(poly.walls.map(\.length).reduce(0, +), 14, accuracy: 1e-9)
+        XCTAssertEqual(poly.wallLetter(ring: 0, edge: 2), "c")
+    }
 }

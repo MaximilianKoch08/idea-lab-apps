@@ -15,7 +15,7 @@ to the area in the rental contract, and a PDF report. Rent increases and Betrieb
 - 12 Dec 2026 (run 1): MVP.
   - Core `WohnflaecheCore` (Linux-testable, 45 tests green locally with Swift 6.0.3):
     - Models: flat (name, address, contract area), room (kind, floor as polygon or rectangles, scan/manual, ceiling
-      height, slopes, deductions, niches, "hochwertig" for outdoor), JSON storage (damaged file → empty).
+      height, slopes, deductions, niches, "hochwertig" for outdoor), JSON storage (damaged file → empty; changed in run 2).
     - Geometry: shoelace area, cleaning (duplicate/collinear points), outline from wall segments in any order and
       direction (scan fallback), picking the floor plane from 3D corners, aligning the longest wall horizontally,
       point-in-polygon.
@@ -35,7 +35,7 @@ to the area in the rental contract, and a PDF report. Rent increases and Betrieb
     PDF". Room page: plan sketch with wall lengths and shaded slope strips, line-by-line calculation. Room editor
     (Form): kind grouped by WoFlV category, rectangles (L-shape), height, slopes, deductions, niches, live result.
   - Scanner: RoomPlan `RoomCaptureView` (full screen, "Fertig"/"Abbrechen"), floor from `CapturedRoom.floors`
-    polygon corners, else from the walls; ceiling height = median wall height; then the room editor opens to pick the
+    polygon corners, else from the walls; ceiling height = median wall height (run 2: highest wall); then the room editor opens to pick the
     kind and add slopes. Only where `RoomCaptureSession.isSupported`; elsewhere an honest note and manual entry.
   - PDF: A4 via `UIGraphicsPDFRenderer` (summary, verdict, room table, one block per room with sketch, assumptions,
     disclaimer, page footer), previewed with PDFKit, shared with `ShareLink`.
@@ -49,9 +49,41 @@ to the area in the rental contract, and a PDF report. Rent increases and Betrieb
     78 m², measured 68,39 m² (67,18–69,60), −12,3 %: "Mehr als 10 % weniger als im Vertrag". The brief said ~71 m²,
     but 71 vs 78 is only −9 %, so the sample is smaller to show the >10 % case honestly.
 
+- 14 Dec 2026 (run 2): fixes from an independent review. Not compiled locally (no Swift toolchain here); CI decides.
+  - "Stattdessen von Hand messen" no longer inflates non-rectangular scans: `PolygonMath.rectangle(from:)` converts
+    directly only when the outline is a rectangle within 2 cm; otherwise a dialog states the change
+    ("Als Rechteck 6,00 × 4,50 m = 27,00 m² statt 26,01 m² (+0,99 m²) …") and converts only on confirmation.
+  - Scan ceiling height = highest wall (was the median, which halved attic rooms with knee walls). Below 2 m the
+    room editor shows "Vom Scan: 1,85 m. Bitte nachmessen – …" under the height field.
+  - No more silent data loss: tolerant `init(from:)` for Room, Flat, AppData, Deduction (missing fields get
+    defaults); `AppData.decode` throws. A file that exists but cannot be read is moved aside to
+    `wohnflaeche-damaged-<yyyyMMdd-HHmmss>.json` (same folder) and an alert says so; if it cannot be moved, the app
+    stops saving instead of overwriting it. Save errors show an alert (`Store.loadProblem` / `saveProblem`).
+  - Money: `Flat.coldRent` (Kaltmiete, edited with the contract area). When the flat is more than 10 % smaller
+    even at the top of the range: "mindestens X € im Monat" (rent × (contract − top of range) / contract),
+    "bis zu Y € für die letzten drei Jahre" (× 36), the figure with the measured total as a secondary line, and
+    "Ob und wie viel du zurückfordern kannst, hängt von Vertrag und Verjährung ab – keine Rechtsberatung." Shown in
+    a box under the verdict title on the flat page (so it is in the flat screenshot) and in the PDF summary
+    (neutral wording there, plus "Kaltmiete laut Vertrag"). Sample flat: 590 € → 63,54 €/Monat, 2.287 € in 3 Jahren.
+  - PDF checkable by a landlord: per room "Gemessen: LiDAR-Scan mit RoomPlan / von Hand", an "Aufmaß" grid with
+    every wall (letters a, b, c … also written on the sketch next to the lengths; rectangles as "a: Länge",
+    "b: Breite"), ceiling height and slope depths. Header: "Aufmaß vom …" and "Gemessen von: ______". Range line
+    shortened ("Spanne: 67,18 bis 69,60 m² (±1,21 m²)" with non-breaking spaces) and the left column widened.
+    Page breaks inside a room no longer pull the cursor back to the previous page's sketch.
+  - Sketch labels on side walls sit outside the line by half their measured width + 4 pt. Room page: sketch
+    centred and capped at 520 pt (iPad); editor sketch centred too.
+  - Core tests added: rectangle detection, bounding box, wall letters, tolerant/old-JSON decoding, damaged files
+    throw, overpayment numbers, wording, Aufmaß rows.
+
 ## Next (builder can do)
-- Check the first CI run's screenshots and fix layout issues (MeasureBar labels can collide on narrow ranges).
-- Edit a scanned outline: move a corner, or switch to rectangles (the latter exists).
+- Check CI after run 2 (first compile of the new code) and the screenshots: flat page with the money box, PDF
+  with the Aufmaß grid and wall letters, side labels in the room sketch.
+- MeasureBar labels can collide on narrow ranges.
+- Edit a scanned outline: move a corner (switching to rectangles exists and now asks before enlarging).
+- Short walls (under ~34 pt in the sketch) have a letter in the Aufmaß but no label on the sketch; consider a
+  small leader line or listing them as "nicht beschriftet".
+- The damaged-file copy lives in Application Support, which users cannot open; consider `UIFileSharingEnabled`
+  or an "Exportieren" button so "im App-Ordner" is reachable.
 - Several floors / maisonette: group rooms by floor in the report.
 - Export the room list as CSV for the Mieterverein.
 - A short "Wie messe ich eine Dachschräge?" explainer with a drawing.

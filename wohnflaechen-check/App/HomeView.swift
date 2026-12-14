@@ -206,6 +206,7 @@ struct FlatEditor: View {
     @State private var name: String
     @State private var address: String
     @State private var contract: Double?
+    @State private var coldRent: Double?
 
     init(flat: Flat?, onCreate: @escaping (UUID) -> Void = { _ in }) {
         self.flat = flat
@@ -213,6 +214,7 @@ struct FlatEditor: View {
         _name = State(initialValue: flat?.name ?? "")
         _address = State(initialValue: flat?.address ?? "")
         _contract = State(initialValue: flat?.contractArea)
+        _coldRent = State(initialValue: flat?.coldRent)
     }
 
     var body: some View {
@@ -227,6 +229,12 @@ struct FlatEditor: View {
                 } footer: {
                     Text("Steht meist in § 1 des Mietvertrags. Leer lassen, wenn dort keine Fläche steht.")
                 }
+                Section {
+                    NumberField("Kaltmiete im Monat", optional: $coldRent, unit: "€")
+                } footer: {
+                    Text("Miete ohne Nebenkosten. Freiwillig: Ist die Wohnung mehr als 10 % kleiner als im Vertrag, "
+                        + "zeigt die App, wie viel Miete möglicherweise zu viel gezahlt wurde.")
+                }
             }
             .navigationTitle(flat == nil ? "Neue Wohnung" : "Wohnung")
             .navigationBarTitleDisplayMode(.inline)
@@ -238,11 +246,12 @@ struct FlatEditor: View {
                             f.name = name.trimmingCharacters(in: .whitespaces).isEmpty ? f.name : name.trimmingCharacters(in: .whitespaces)
                             f.address = address.trimmingCharacters(in: .whitespaces)
                             f.contractArea = contract
+                            f.coldRent = coldRent
                             store.updateFlat(f)
                             dismiss()
                         } else {
                             let id = store.addFlat(name: name, address: address.trimmingCharacters(in: .whitespaces),
-                                                   contractArea: contract)
+                                                   contractArea: contract, coldRent: coldRent)
                             dismiss()
                             onCreate(id)
                         }

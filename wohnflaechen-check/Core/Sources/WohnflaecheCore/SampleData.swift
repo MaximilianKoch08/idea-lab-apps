@@ -1,7 +1,7 @@
 import Foundation
 
 /// A realistic attic flat for the example and the screenshots: the contract says 78 m², the sloped
-/// bedroom and the balcony pull the real Wohnfläche well below that.
+/// bedroom and the balcony pull the real Wohnfläche well below that. Kaltmiete 590 € (about 7,56 €/m² on paper).
 public enum SampleData {
     public static func flat(now: Date = Date()) -> Flat {
         let wohnzimmer = Room(
@@ -28,6 +28,7 @@ public enum SampleData {
                         shape: .rectangles([RectPiece(length: 4.80, width: 1.25), RectPiece(length: 1.40, width: 1.50)]))
         let balkon = Room(name: "Balkon", kind: .balkon, shape: .rectangles([RectPiece(length: 3.60, width: 1.40)]))
         return Flat(name: "Dachgeschoss Lindenstraße", address: "Lindenstraße 14, 04177 Leipzig", contractArea: 78,
+                    coldRent: 590,
                     rooms: [wohnzimmer, schlafzimmer, kueche, bad, flur, balkon], createdAt: now)
     }
 }

@@ -27,13 +27,23 @@ public struct ReportSection: Equatable {
     /// Floor sketch to draw next to the section (room details).
     public let shape: FloorShape?
     public let slopes: [Slope]
+    /// How the room was measured, e.g. "Gemessen: LiDAR-Scan mit RoomPlan".
+    public let method: String?
+    /// Aufmaß: every wall length, labelled with the letter on the sketch ("Wand a", "4,20 m").
+    public let walls: [ReportRow]
+    /// Further measurements a reader can check: ceiling height, slope depths.
+    public let measurements: [ReportRow]
 
-    public init(title: String, rows: [ReportRow] = [], paragraphs: [String] = [], shape: FloorShape? = nil, slopes: [Slope] = []) {
+    public init(title: String, rows: [ReportRow] = [], paragraphs: [String] = [], shape: FloorShape? = nil,
+                slopes: [Slope] = [], method: String? = nil, walls: [ReportRow] = [], measurements: [ReportRow] = []) {
         self.title = title
         self.rows = rows
         self.paragraphs = paragraphs
         self.shape = shape
         self.slopes = slopes
+        self.method = method
+        self.walls = walls
+        self.measurements = measurements
     }
 }
 
@@ -43,6 +53,10 @@ public struct Report: Equatable {
     public let flatName: String
     public let address: String
     public let dateLine: String
+    /// "Aufmaß vom 12.12.2026"
+    public let measuredLine: String
+    /// "Gemessen von: ______" for a signature on the printout.
+    public let signatureLine: String
     public let totalLabel: String
     public let totalValue: String
     public let rangeLine: String
@@ -51,6 +65,10 @@ public struct Report: Equatable {
     public let verdictTitle: String
     public let verdictText: String
     public let isWarning: Bool
+    /// "Kaltmiete laut Vertrag: 590,00 € im Monat", when entered.
+    public let rentLine: String?
+    /// Possibly overpaid rent; only when the flat is more than 10 % smaller and the Kaltmiete is known.
+    public let moneyLine: String?
     public let sections: [ReportSection]
     public let disclaimer: String
 }
@@ -75,15 +93,22 @@ public enum ReportBuilder {
                 return ReportRow(label: line.label, detail: line.detail, value: value, isMuted: !line.applied)
             }
             rows.append(ReportRow(label: "Angerechnet", share: Format.share(rr.share), value: Format.area(rr.counted), isTotal: true))
-            var paragraphs: [String] = []
-            if let h = room.ceilingHeight, h >= WoFlV.fullHeight {
-                paragraphs.append("Raumhöhe \(Format.length(h)).")
+            let walls = room.shape.walls.map { ReportRow(label: $0.label, value: Format.length($0.length)) }
+            var measurements: [ReportRow] = []
+            if let h = room.ceilingHeight {
+                measurements.append(ReportRow(label: "Raumhöhe", value: Format.length(h)))
             }
-            for s in room.slopes {
-                paragraphs.append("Dachschräge entlang \(Format.length(s.wallLength)) Wand: unter 2 m Höhe auf "
-                    + "\(Format.length(s.depthUnder2m)) Tiefe, davon unter 1 m auf \(Format.length(min(s.depthUnder1m, s.depthUnder2m))).")
+            let numbered = room.slopes.count > 1
+            for (j, s) in room.slopes.enumerated() {
+                let name = numbered ? "Dachschräge \(j + 1)" : "Dachschräge"
+                measurements.append(ReportRow(label: "\(name): Wandlänge", value: Format.length(s.wallLength)))
+                measurements.append(ReportRow(label: "\(name): Tiefe unter 2 m Höhe", value: Format.length(s.depthUnder2m)))
+                measurements.append(ReportRow(label: "\(name): davon unter 1 m Höhe",
+                                              value: Format.length(min(s.depthUnder1m, s.depthUnder2m))))
             }
-            sections.append(ReportSection(title: rr.name, rows: rows, paragraphs: paragraphs, shape: room.shape, slopes: room.slopes))
+            let method = room.source == .scan ? "Gemessen: LiDAR-Scan mit RoomPlan" : "Gemessen: von Hand"
+            sections.append(ReportSection(title: rr.name, rows: rows, shape: room.shape, slopes: room.slopes,
+                                          method: method, walls: walls, measurements: measurements))
         }
 
         sections.append(ReportSection(title: "So wurde gerechnet", paragraphs: Wording.assumptions))
@@ -93,14 +118,20 @@ public enum ReportBuilder {
             guard let d = r.difference, let p = r.percent else { return nil }
             return "Abweichung: \(Format.signedArea(d)) (\(Format.signedPercent(p)))"
         }()
-        let range = "Spanne mit Messgenauigkeit: \(Format.number(r.low)) bis \(Format.area(r.high)) (±\(Format.area(r.tolerance)))"
+        // Short enough for the summary column; no break between a figure and its unit.
+        let range = "Spanne: \(Format.number(r.low)) bis \(Format.area(r.high)) (±\(Format.area(r.tolerance)))"
+            .replacingOccurrences(of: " m²", with: "\u{00A0}m²")
+        let rentLine = flat.coldRent.flatMap { $0 > 0 ? "Kaltmiete laut Vertrag: \(Format.euro($0)) im Monat" : nil }
 
         return Report(title: "Wohnflächenberechnung nach WoFlV",
                       flatName: flat.name, address: flat.address,
                       dateLine: "Erstellt am \(Format.date(now)) mit Wohnflächen-Check",
+                      measuredLine: "Aufmaß vom \(Format.date(now))",
+                      signatureLine: "Gemessen von: ________________________________",
                       totalLabel: "Wohnfläche", totalValue: Format.area(r.total), rangeLine: range,
                       contractLine: contractLine, deviationLine: deviationLine,
                       verdictTitle: r.verdict.title, verdictText: r.verdict.explanation(r), isWarning: r.verdict.isWarning,
+                      rentLine: rentLine, moneyLine: r.overpayment?.reportSentence,
                       sections: sections, disclaimer: Wording.disclaimer)
     }
 

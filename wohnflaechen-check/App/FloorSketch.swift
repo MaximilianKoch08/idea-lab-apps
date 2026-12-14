@@ -16,7 +16,12 @@ struct SketchLayout {
     let bandsUnder1m: [CGRect]
     let labels: [Label]
 
-    init(shape: FloorShape, slopes: [Slope], in rect: CGRect, padding: CGFloat, withLabels: Bool) {
+    /// - Parameters:
+    ///   - centered: centre the drawing horizontally (room page, editor); otherwise left-aligned (PDF, list).
+    ///   - letters: prefix each length with the wall's letter ("a 4,20"), matching the report's Aufmaß.
+    ///   - labelSize: measured size of a label's text in points, so labels sit just outside the wall.
+    init(shape: FloorShape, slopes: [Slope], in rect: CGRect, padding: CGFloat, withLabels: Bool,
+         centered: Bool = false, letters: Bool = false, labelSize: (String) -> CGSize = { _ in CGSize(width: 24, height: 12) }) {
         let outlines = shape.outlines
         let all = outlines.flatMap { $0 }
         let minX = all.map(\.x).min() ?? 0, minY = all.map(\.y).min() ?? 0
@@ -25,8 +30,8 @@ struct SketchLayout {
         let w = max(size.width, 0.01), h = max(size.height, 0.01)
         let scale = max(0, min(inner.width / CGFloat(w), inner.height / CGFloat(h)))
         let drawnW = CGFloat(w) * scale, drawnH = CGFloat(h) * scale
-        // Left-aligned horizontally like the rest of the layout, centred vertically.
-        let origin = CGPoint(x: inner.minX, y: inner.midY - drawnH / 2)
+        // Left-aligned horizontally like the rest of the layout (or centred), centred vertically.
+        let origin = CGPoint(x: centered ? inner.midX - drawnW / 2 : inner.minX, y: inner.midY - drawnH / 2)
 
         func map(_ p: Point) -> CGPoint {
             CGPoint(x: origin.x + CGFloat(p.x - minX) * scale, y: origin.y + CGFloat(p.y - minY) * scale)
@@ -67,21 +72,28 @@ struct SketchLayout {
 
         var labels: [Label] = []
         if withLabels && scale > 0 {
-            let offset = 11 / scale // metres that make about 11 points
-            for ring in outlines {
-                for (a, b) in PolygonMath.edges(ring) {
+            for (ringIndex, ring) in outlines.enumerated() {
+                for (edgeIndex, (a, b)) in PolygonMath.edges(ring).enumerated() {
                     let length = a.distance(to: b)
                     guard length >= 0.5, CGFloat(length) * scale >= 34 else { continue }
+                    let lengthText = Format.number(length)
+                    let letter = letters ? shape.wallLetter(ring: ringIndex, edge: edgeIndex) : ""
+                    let text = letter.isEmpty ? lengthText : "\(letter) \(lengthText)"
                     let mid = Point((a.x + b.x) / 2, (a.y + b.y) / 2)
                     var nx = -(b.y - a.y) / length, ny = (b.x - a.x) / length
-                    var probe = Point(mid.x + nx * Double(offset), mid.y + ny * Double(offset))
+                    // Move the label's centre out by half its extent across the wall plus 4 points, so a
+                    // label on a side wall clears the line however wide it is.
+                    let labelBox = labelSize(text)
+                    let points = abs(nx) * Double(labelBox.width) / 2 + abs(ny) * Double(labelBox.height) / 2 + 4
+                    let offset = points / Double(scale)
+                    var probe = Point(mid.x + nx * offset, mid.y + ny * offset)
                     if PolygonMath.contains(ring, probe) {
                         nx = -nx; ny = -ny
-                        probe = Point(mid.x + nx * Double(offset), mid.y + ny * Double(offset))
+                        probe = Point(mid.x + nx * offset, mid.y + ny * offset)
                     }
                     // An edge shared with another rectangle is inside the room: no label.
                     if outlines.contains(where: { $0 != ring && PolygonMath.contains($0, probe) }) { continue }
-                    labels.append(Label(text: Format.number(length), point: map(probe)))
+                    labels.append(Label(text: text, point: map(probe)))
                 }
             }
         }
@@ -95,11 +107,18 @@ struct FloorSketch: View {
     var slopes: [Slope] = []
     var showLabels = true
     var lineWidth: CGFloat = 1.4
+    var centered = false
+
+    private func labelText(_ s: String) -> Text {
+        Text(s).font(.system(size: 10).monospacedDigit()).foregroundStyle(Palette.muted)
+    }
 
     var body: some View {
         Canvas { ctx, size in
             let layout = SketchLayout(shape: shape, slopes: slopes, in: CGRect(origin: .zero, size: size),
-                                      padding: showLabels ? 26 : lineWidth + 1, withLabels: showLabels)
+                                      padding: showLabels ? 30 : lineWidth + 1, withLabels: showLabels,
+                                      centered: centered,
+                                      labelSize: { ctx.resolve(labelText($0)).measure(in: size) })
             let outline = Path(layout.outline)
             ctx.fill(outline, with: .color(Palette.card))
             if !layout.bandsUnder2m.isEmpty {
@@ -111,8 +130,7 @@ struct FloorSketch: View {
             }
             ctx.stroke(outline, with: .color(Palette.ink), style: StrokeStyle(lineWidth: lineWidth, lineJoin: .miter))
             for label in layout.labels {
-                ctx.draw(Text(label.text).font(.system(size: 10).monospacedDigit()).foregroundStyle(Palette.muted),
-                         at: label.point)
+                ctx.draw(labelText(label.text), at: label.point)
             }
         }
         .accessibilityHidden(true)

@@ -105,38 +105,50 @@ private final class PDFWriter {
         line(text(r.title.uppercased(), font(8, .semibold), muted), after: 4)
         line(text(r.flatName, font(22, .semibold, serif: true), ink), after: 2)
         if !r.address.isEmpty { line(text(r.address, font(10.5), ink), after: 2) }
-        line(text(r.dateLine, font(8.5), muted), after: 16)
+        line(text(r.dateLine, font(8.5), muted), after: 10)
+        // For a printout a landlord can check and the person who measured can sign.
+        line(text(r.measuredLine, font(10), ink), after: 6)
+        line(text(r.signatureLine, font(10), ink), after: 16)
         hRule(ink, lineWidth: 0.8)
         y += 14
 
-        // Summary: total on the left, contract and deviation on the right.
-        let colW = width / 2 - 10
+        // Summary: total on the left (a little wider, for the range line), contract and deviation on the right.
+        let leftW = width * 0.52
+        let rightW = width - leftW - 16
         let top = y
         var left: CGFloat = 0
-        left += put(text(r.totalLabel.uppercased() + " NACH WOFLV", font(8, .semibold), muted), x: margin, top: top, w: colW) + 2
-        left += put(text(r.totalValue, font(30, .regular, serif: true), ink), x: margin, top: top + left, w: colW) + 2
-        left += put(text(r.rangeLine, font(8.5), muted), x: margin, top: top + left, w: colW)
+        left += put(text(r.totalLabel.uppercased() + " NACH WOFLV", font(8, .semibold), muted), x: margin, top: top, w: leftW) + 2
+        left += put(text(r.totalValue, font(30, .regular, serif: true), ink), x: margin, top: top + left, w: leftW) + 2
+        left += put(text(r.rangeLine, font(8.5), muted), x: margin, top: top + left, w: leftW)
         var right: CGFloat = 14
-        let rx = margin + width / 2 + 10
+        let rx = margin + leftW + 16
         if let c = r.contractLine {
-            right += put(text(c, font(11), ink), x: rx, top: top + right, w: colW) + 4
+            right += put(text(c, font(11), ink), x: rx, top: top + right, w: rightW) + 4
         }
         if let d = r.deviationLine {
-            right += put(text(d, font(11, .semibold), r.isWarning ? warning : ink), x: rx, top: top + right, w: colW)
+            right += put(text(d, font(11, .semibold), r.isWarning ? warning : ink), x: rx, top: top + right, w: rightW) + 4
+        }
+        if let rent = r.rentLine {
+            right += put(text(rent, font(9), muted), x: rx, top: top + right, w: rightW)
         }
         y = top + max(left, right) + 16
 
         // Verdict with a coloured bar.
         let vTitle = text(r.verdictTitle, font(12, .semibold), r.isWarning ? warning : ink)
         let vText = text(r.verdictText, font(9.5), ink)
-        let vH = height(vTitle, width - 14) + 4 + height(vText, width - 14)
+        let vMoney = r.moneyLine.map { text($0, font(9.5, .semibold), ink) }
+        var vH = height(vTitle, width - 14) + 4 + height(vText, width - 14)
+        if let vMoney { vH += 6 + height(vMoney, width - 14) }
         ensure(vH)
         let c = ctx.cgContext
         c.setFillColor((r.isWarning ? warning : accent).cgColor)
         c.fill(CGRect(x: margin, y: y, width: 3, height: vH))
         var vy = y
         vy += put(vTitle, x: margin + 14, top: vy, w: width - 14) + 4
-        put(vText, x: margin + 14, top: vy, w: width - 14)
+        vy += put(vText, x: margin + 14, top: vy, w: width - 14)
+        if let vMoney {
+            put(vMoney, x: margin + 14, top: vy + 6, w: width - 14)
+        }
         y += vH + 24
 
         for section in r.sections {
@@ -177,26 +189,82 @@ private final class PDFWriter {
     }
 
     private func roomSection(_ s: ReportSection, shape: FloorShape) {
-        let sketchW: CGFloat = 150, sketchH: CGFloat = 120
+        let sketchW: CGFloat = 160, sketchH: CGFloat = 130
         let tableX = margin + sketchW + 16
         let tableW = width - sketchW - 16
         let rowsH = tableHeight(s.rows, w: tableW)
         let titleH = height(text(s.title, font(13, .semibold, serif: true), ink), width) + 6
-        ensure(titleH + max(sketchH, rowsH))
+        let methodH = s.method.map { height(text($0, font(8.5), muted), width) + 4 } ?? 0
+        let wallLines = s.walls.count > 4 ? (s.walls.count + 1) / 2 : s.walls.count
+        let surveyH: CGFloat = (s.walls.isEmpty && s.measurements.isEmpty) ? 0
+            : 6 + 14 + CGFloat(wallLines + s.measurements.count) * 14 + 8
+        // Keep a room on one page when it fits on one; never ask for more than a page (that would leave a blank one).
+        ensure(min(titleH + methodH + max(sketchH, rowsH + surveyH), bottom - margin - 1))
         sectionTitle(s.title)
+        if let m = s.method {
+            y -= 2
+            line(text(m, font(8.5), muted), after: 4)
+        }
         let top = y
+        let startPage = page
         drawSketch(shape, slopes: s.slopes, in: CGRect(x: margin, y: top, width: sketchW, height: sketchH))
         table(s.rows, x: tableX, w: tableW)
-        y = max(y, top + sketchH)
-        if !s.slopes.isEmpty {
-            let key = text("Hell: Decke 1 bis 2 m hoch (zählt halb). Dunkel: unter 1 m (zählt nicht).", font(7.5), muted)
-            put(key, x: margin, top: top + sketchH + 2, w: sketchW)
-            y = max(y, top + sketchH + 2 + height(key, sketchW))
+        // Aufmaß: the measurements behind the numbers, with the wall letters from the sketch.
+        if !s.walls.isEmpty || !s.measurements.isEmpty {
+            y += 6
+            let head = text("AUFMASS", font(7.5, .semibold), muted)
+            ensure(height(head, tableW) + 14)
+            y += put(head, x: tableX, top: y, w: tableW) + 3
+            measureGrid(s.walls, x: tableX, w: tableW, columns: s.walls.count > 4 ? 2 : 1)
+            measureGrid(s.measurements, x: tableX, w: tableW, columns: 1)
+        }
+        // Only line up with the sketch when no page break came in between.
+        if page == startPage {
+            y = max(y, top + sketchH)
+            if !s.slopes.isEmpty {
+                let key = text("Hell: Decke 1 bis 2 m hoch (zählt halb). Dunkel: unter 1 m (zählt nicht).", font(7.5), muted)
+                put(key, x: margin, top: top + sketchH + 2, w: sketchW)
+                y = max(y, top + sketchH + 2 + height(key, sketchW))
+            }
         }
         for p in s.paragraphs {
             line(text(p, font(8.5), muted), indent: sketchW + 16, after: 2)
         }
         y += 20
+    }
+
+    /// Compact label/value rows, filled column by column.
+    private func measureGrid(_ rows: [ReportRow], x: CGFloat, w: CGFloat, columns: Int) {
+        guard !rows.isEmpty else { return }
+        let cols = max(1, columns)
+        let gap: CGFloat = 14
+        let colW = (w - gap * CGFloat(cols - 1)) / CGFloat(cols)
+        let valueW: CGFloat = 52
+        let rowH: CGFloat = 14
+        let perColumn = (rows.count + cols - 1) / cols
+        var start = 0
+        while start < perColumn {
+            // Rows that share a line across the columns are drawn together, so a page break keeps them aligned.
+            ensure(rowH)
+            for col in 0..<cols {
+                let i = col * perColumn + start
+                guard i < rows.count else { continue }
+                let cx = x + CGFloat(col) * (colW + gap)
+                let row = rows[i]
+                put(text(row.label, font(8.5), ink), x: cx, top: y + 2, w: colW - valueW)
+                put(text(row.value, UIFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .regular), ink, align: .right),
+                    x: cx + colW - valueW, top: y + 2, w: valueW)
+                let c = ctx.cgContext
+                c.setStrokeColor(rule.cgColor)
+                c.setLineWidth(0.4)
+                c.move(to: CGPoint(x: cx, y: y + rowH))
+                c.addLine(to: CGPoint(x: cx + colW, y: y + rowH))
+                c.strokePath()
+            }
+            y += rowH
+            start += 1
+        }
+        y += 4
     }
 
     // MARK: Table
@@ -251,7 +319,9 @@ private final class PDFWriter {
     // MARK: Sketch
 
     private func drawSketch(_ shape: FloorShape, slopes: [Slope], in rect: CGRect) {
-        let layout = SketchLayout(shape: shape, slopes: slopes, in: rect, padding: 16, withLabels: true)
+        let labelFont = font(7)
+        let layout = SketchLayout(shape: shape, slopes: slopes, in: rect, padding: 26, withLabels: true,
+                                  letters: true, labelSize: { self.text($0, labelFont, self.muted).size() })
         let c = ctx.cgContext
         c.saveGState()
         c.addPath(layout.outline)
@@ -267,7 +337,7 @@ private final class PDFWriter {
         c.setLineJoin(.miter)
         c.strokePath()
         for label in layout.labels {
-            let a = text(label.text, font(7), muted)
+            let a = text(label.text, labelFont, muted)
             let size = a.size()
             a.draw(at: CGPoint(x: label.point.x - size.width / 2, y: label.point.y - size.height / 2))
         }

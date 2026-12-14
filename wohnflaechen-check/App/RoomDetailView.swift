@@ -56,11 +56,14 @@ struct RoomDetailView: View {
                 .padding(.top, 8)
 
                 Card {
-                    VStack(alignment: .leading, spacing: 10) {
-                        FloorSketch(shape: room.shape, slopes: room.slopes)
+                    VStack(alignment: .center, spacing: 10) {
+                        // Centred and capped, so on iPad the plan does not hug the left edge of a wide card.
+                        FloorSketch(shape: room.shape, slopes: room.slopes, centered: true)
+                            .frame(maxWidth: 520)
                             .frame(height: 260)
                         if !room.slopes.isEmpty { SlopeLegend() }
                     }
+                    .frame(maxWidth: .infinity)
                     .padding(12)
                 }
                 .padding(.top, 16)

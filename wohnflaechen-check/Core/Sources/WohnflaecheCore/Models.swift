@@ -151,6 +151,19 @@ public struct Deduction: Codable, Equatable, Identifiable {
         self.height = height
         self.steps = steps
     }
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, area, height, steps
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        kind = try c.decode(Kind.self, forKey: .kind)
+        area = try c.decodeIfPresent(Double.self, forKey: .area) ?? 0
+        height = try c.decodeIfPresent(Double.self, forKey: .height)
+        steps = try c.decodeIfPresent(Int.self, forKey: .steps) ?? 0
+    }
 }
 
 /// A niche in a wall. Only window and open wall niches reaching the floor and deeper than 13 cm add to the floor
@@ -213,6 +226,25 @@ public struct Room: Codable, Equatable, Identifiable {
         self.niches = niches
         self.highQualityOutdoor = highQualityOutdoor
     }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, kind, shape, source, ceilingHeight, slopes, deductions, niches, highQualityOutdoor
+    }
+
+    /// Tolerant: fields added later (or missing) get their defaults. Kind and shape are required.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Raum"
+        kind = try c.decode(RoomKind.self, forKey: .kind)
+        shape = try c.decode(FloorShape.self, forKey: .shape)
+        source = try c.decodeIfPresent(MeasureSource.self, forKey: .source) ?? .manual
+        ceilingHeight = try c.decodeIfPresent(Double.self, forKey: .ceilingHeight)
+        slopes = try c.decodeIfPresent([Slope].self, forKey: .slopes) ?? []
+        deductions = try c.decodeIfPresent([Deduction].self, forKey: .deductions) ?? []
+        niches = try c.decodeIfPresent([Niche].self, forKey: .niches) ?? []
+        highQualityOutdoor = try c.decodeIfPresent(Bool.self, forKey: .highQualityOutdoor) ?? false
+    }
 }
 
 public struct Flat: Codable, Equatable, Identifiable {
@@ -221,17 +253,36 @@ public struct Flat: Codable, Equatable, Identifiable {
     public var address: String
     /// Wohnfläche written in the rental contract, in m².
     public var contractArea: Double?
+    /// Monthly Kaltmiete (rent without Nebenkosten) in €, for the possible overpayment.
+    public var coldRent: Double?
     public var rooms: [Room]
     public var createdAt: Date
 
     public init(id: UUID = UUID(), name: String, address: String = "", contractArea: Double? = nil,
-                rooms: [Room] = [], createdAt: Date = Date()) {
+                coldRent: Double? = nil, rooms: [Room] = [], createdAt: Date = Date()) {
         self.id = id
         self.name = name
         self.address = address
         self.contractArea = contractArea
+        self.coldRent = coldRent
         self.rooms = rooms
         self.createdAt = createdAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, address, contractArea, coldRent, rooms, createdAt
+    }
+
+    /// Tolerant: files written before a field existed still load.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Meine Wohnung"
+        address = try c.decodeIfPresent(String.self, forKey: .address) ?? ""
+        contractArea = try c.decodeIfPresent(Double.self, forKey: .contractArea)
+        coldRent = try c.decodeIfPresent(Double.self, forKey: .coldRent)
+        rooms = try c.decodeIfPresent([Room].self, forKey: .rooms) ?? []
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
     }
 }
 
@@ -245,14 +296,25 @@ public struct AppData: Codable, Equatable {
         self.flats = flats
     }
 
+    enum CodingKeys: String, CodingKey {
+        case version, flats
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        flats = try c.decodeIfPresent([Flat].self, forKey: .flats) ?? []
+    }
+
     public func encoded() throws -> Data {
         let enc = JSONEncoder()
         enc.outputFormatting = [.sortedKeys]
         return try enc.encode(self)
     }
 
-    /// A damaged or unknown file gives empty data instead of a crash.
-    public static func decode(_ data: Data) -> AppData {
-        (try? JSONDecoder().decode(AppData.self, from: data)) ?? AppData()
+    /// Reads the stored file. Missing fields get defaults; a file that is not our JSON at all throws,
+    /// so the caller can keep it aside instead of overwriting it.
+    public static func decode(_ data: Data) throws -> AppData {
+        try JSONDecoder().decode(AppData.self, from: data)
     }
 }

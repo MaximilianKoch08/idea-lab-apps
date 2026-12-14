@@ -194,4 +194,89 @@ public enum PolygonMath {
     }
 
     private static func snapZero(_ v: Double) -> Double { abs(v) < 1e-9 ? 0 : v }
+
+    /// The polygon as one rectangle, but only when it really is one: after aligning its longest wall, it has
+    /// four corners, each within `tolerance` metres (about 2 cm) of a corner of its bounding box.
+    /// Nil for L-shapes, slanted walls and anything else, so a room is never silently enlarged.
+    public static func rectangle(from input: [Point], tolerance: Double = 0.02) -> RectPiece? {
+        guard input.count >= 4 else { return nil }
+        let pts = cleaned(aligned(input), minDistance: tolerance, tolerance: tolerance)
+        guard pts.count == 4,
+              let maxX = pts.map(\.x).max(), let maxY = pts.map(\.y).max(),
+              let minX = pts.map(\.x).min(), let minY = pts.map(\.y).min() else { return nil }
+        var corners = Set<Int>()
+        for p in pts {
+            let atMinX = abs(p.x - minX) <= tolerance, atMaxX = abs(p.x - maxX) <= tolerance
+            let atMinY = abs(p.y - minY) <= tolerance, atMaxY = abs(p.y - maxY) <= tolerance
+            guard atMinX != atMaxX, atMinY != atMaxY else { return nil }
+            corners.insert((atMaxX ? 1 : 0) + (atMaxY ? 2 : 0))
+        }
+        guard corners.count == 4 else { return nil }
+        let w = maxX - minX, h = maxY - minY
+        guard w > tolerance, h > tolerance else { return nil }
+        return RectPiece(length: Format.round(w), width: Format.round(h))
+    }
+
+    /// The bounding box of the aligned polygon as one rectangle (rounded to centimetres). Bigger than the room
+    /// unless the room is a rectangle; the app asks before using it.
+    public static func boundingRectangle(_ input: [Point]) -> RectPiece {
+        let pts = input.count >= 3 ? aligned(input) : input
+        let w = (pts.map(\.x).max() ?? 0) - (pts.map(\.x).min() ?? 0)
+        let h = (pts.map(\.y).max() ?? 0) - (pts.map(\.y).min() ?? 0)
+        return RectPiece(length: Format.round(w), width: Format.round(h))
+    }
+}
+
+/// One measured wall (or side of a hand-measured rectangle) for the report's "Aufmaß".
+public struct WallMeasure: Equatable {
+    /// "a", "b", "c" … as written on the sketch.
+    public let letter: String
+    /// "Wand a", or "a: Länge" for a rectangle.
+    public let label: String
+    public let length: Double
+
+    public init(letter: String, label: String, length: Double) {
+        self.letter = letter
+        self.label = label
+        self.length = length
+    }
+}
+
+public extension FloorShape {
+    /// "a" … "z", then "w27", "w28" … for very detailed scans.
+    static func wallLetter(_ index: Int) -> String {
+        guard index >= 0 else { return "" }
+        if index < 26, let scalar = UnicodeScalar(97 + index) { return String(Character(scalar)) }
+        return "w\(index + 1)"
+    }
+
+    /// Every wall of a polygon (in the order of `outlines`), or length and width of every rectangle.
+    var walls: [WallMeasure] {
+        switch self {
+        case .polygon:
+            guard let ring = outlines.first else { return [] }
+            return PolygonMath.edges(ring).enumerated().map { i, e in
+                let letter = Self.wallLetter(i)
+                return WallMeasure(letter: letter, label: "Wand \(letter)", length: e.0.distance(to: e.1))
+            }
+        case .rectangles(let pieces):
+            let used = pieces.filter { $0.area > 0 }
+            var result: [WallMeasure] = []
+            for (i, p) in used.enumerated() {
+                let suffix = used.count > 1 ? " \(i + 1)" : ""
+                let l = Self.wallLetter(2 * i), w = Self.wallLetter(2 * i + 1)
+                result.append(WallMeasure(letter: l, label: "\(l): Länge\(suffix)", length: p.length))
+                result.append(WallMeasure(letter: w, label: "\(w): Breite\(suffix)", length: p.width))
+            }
+            return result
+        }
+    }
+
+    /// The letter of edge `edge` of `outlines[ring]`, matching `walls`.
+    func wallLetter(ring: Int, edge: Int) -> String {
+        switch self {
+        case .polygon: return ring == 0 ? Self.wallLetter(edge) : ""
+        case .rectangles: return Self.wallLetter(2 * ring + edge % 2)
+        }
+    }
 }
