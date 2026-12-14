@@ -16,7 +16,10 @@ struct WohnflaecheApp: App {
             var cal = Calendar(identifier: .gregorian)
             cal.timeZone = TimeZone(identifier: "Europe/Berlin") ?? .current
             let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 12, hour: 16, minute: 20)) ?? Date()
-            let data = scene == "empty" ? AppData() : AppData(flats: [SampleData.flat(now: now)])
+            var sample = SampleData.flat(now: now)
+            // "flatbv": the same flat calculated under the II. BV (contract before 2004).
+            if scene == "flatbv" { sample.method = .zweiteBV }
+            let data = scene == "empty" ? AppData() : AppData(flats: [sample])
             _store = State(initialValue: Store(memory: data, fixedNow: now))
         } else {
             _store = State(initialValue: Store())
@@ -44,7 +47,7 @@ struct RootView: View {
     static func path(for scene: String?, data: AppData) -> [Route] {
         guard let flat = data.flats.first else { return [] }
         switch scene {
-        case "flat": return [.flat(flat.id)]
+        case "flat", "flatbv": return [.flat(flat.id)]
         case "room":
             let room = flat.rooms.first { !$0.slopes.isEmpty } ?? flat.rooms.first
             return room.map { [.flat(flat.id), .room(flat: flat.id, room: $0.id)] } ?? [.flat(flat.id)]

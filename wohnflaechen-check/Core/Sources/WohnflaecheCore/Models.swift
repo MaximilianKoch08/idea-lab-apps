@@ -62,7 +62,17 @@ public enum RoomKind: String, Codable, CaseIterable, Identifiable {
 
     /// Share of the (height-weighted) floor that counts. Balconies and the like: 25 %, or 50 % when the user
     /// says they are of high quality (WoFlV allows "höchstens jedoch zur Hälfte").
-    public func factor(highQualityOutdoor: Bool) -> Double {
+    /// Under the II. BV (§ 44 Abs. 1 Nr. 2, Abs. 2): every closed Wintergarten or Schwimmbad counts half, heated
+    /// or not, and balconies, loggias, roof gardens and covered terraces "bis zur Hälfte"; the app takes half,
+    /// as is usual in practice.
+    public func factor(highQualityOutdoor: Bool, method: AreaMethod = .woflv) -> Double {
+        if method == .zweiteBV {
+            switch group {
+            case .innen: return 1
+            case .geschlossen, .aussen: return 0.5
+            case .zubehoer: return 0
+            }
+        }
         switch group {
         case .innen: return 1
         case .geschlossen:
@@ -84,6 +94,26 @@ public enum RoomKind: String, Codable, CaseIterable, Identifiable {
         ]
         return table.first { n.contains($0.0) }?.1 ?? .wohnraum
     }
+}
+
+/// Which rules the area is calculated by. The WoFlV applies since 1 Jan 2004; for rental contracts signed
+/// before, the area was often calculated under the Zweite Berechnungsverordnung (II. BV, §§ 42–44).
+public enum AreaMethod: String, Codable, CaseIterable, Identifiable {
+    case woflv, zweiteBV
+
+    public var id: String { rawValue }
+
+    /// "WoFlV", "II. BV"
+    public var short: String { self == .woflv ? "WoFlV" : "II. BV" }
+
+    public var label: String {
+        self == .woflv ? "Wohnflächenverordnung (WoFlV)" : "Zweite Berechnungsverordnung (II. BV)"
+    }
+
+    /// For the picker: which contracts it is usually used for.
+    public var pickerLabel: String { self == .woflv ? "WoFlV – Vertrag ab 2004" : "II. BV – Vertrag bis 2003" }
+
+    public var other: AreaMethod { self == .woflv ? .zweiteBV : .woflv }
 }
 
 public enum MeasureSource: String, Codable {
@@ -255,22 +285,25 @@ public struct Flat: Codable, Equatable, Identifiable {
     public var contractArea: Double?
     /// Monthly Kaltmiete (rent without Nebenkosten) in €, for the possible overpayment.
     public var coldRent: Double?
+    /// Rules for the calculation; WoFlV unless the user picks the II. BV for an older contract.
+    public var method: AreaMethod
     public var rooms: [Room]
     public var createdAt: Date
 
     public init(id: UUID = UUID(), name: String, address: String = "", contractArea: Double? = nil,
-                coldRent: Double? = nil, rooms: [Room] = [], createdAt: Date = Date()) {
+                coldRent: Double? = nil, method: AreaMethod = .woflv, rooms: [Room] = [], createdAt: Date = Date()) {
         self.id = id
         self.name = name
         self.address = address
         self.contractArea = contractArea
         self.coldRent = coldRent
+        self.method = method
         self.rooms = rooms
         self.createdAt = createdAt
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, address, contractArea, coldRent, rooms, createdAt
+        case id, name, address, contractArea, coldRent, method, rooms, createdAt
     }
 
     /// Tolerant: files written before a field existed still load.
@@ -281,6 +314,7 @@ public struct Flat: Codable, Equatable, Identifiable {
         address = try c.decodeIfPresent(String.self, forKey: .address) ?? ""
         contractArea = try c.decodeIfPresent(Double.self, forKey: .contractArea)
         coldRent = try c.decodeIfPresent(Double.self, forKey: .coldRent)
+        method = (try? c.decodeIfPresent(AreaMethod.self, forKey: .method)) ?? .woflv
         rooms = try c.decodeIfPresent([Room].self, forKey: .rooms) ?? []
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
     }

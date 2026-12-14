@@ -87,9 +87,55 @@ public enum Wording {
         return "Vom Scan: \(Format.length(h)). Bitte nachmessen – \(effect)."
     }
 
-    public static let disclaimer = "Keine Rechtsberatung. Diese Berechnung ist eine Information nach bestem Wissen "
-        + "auf Grundlage der Wohnflächenverordnung (WoFlV). Sie ersetzt kein Aufmaß durch Sachverständige und keine "
-        + "Beratung durch einen Mieterverein oder eine Anwältin bzw. einen Anwalt."
+    public static let disclaimer = disclaimer(for: .woflv)
+
+    public static func disclaimer(for method: AreaMethod) -> String {
+        "Keine Rechtsberatung. Diese Berechnung ist eine Information nach bestem Wissen auf Grundlage der "
+            + "\(method == .woflv ? "Wohnflächenverordnung (WoFlV)" : "Zweiten Berechnungsverordnung (II. BV)"). "
+            + "Sie ersetzt kein Aufmaß durch Sachverständige und keine Beratung durch einen Mieterverein oder eine "
+            + "Anwältin bzw. einen Anwalt."
+    }
+
+    /// Under the total: what the other method gives, so a tenant with an older contract sees the difference.
+    /// "Nach II. BV: 70,12 m² (+1,73 m²) – oft bei Mietverträgen bis 2003." Nil when both give the same.
+    public static func otherMethodLine(_ r: FlatResult) -> String? {
+        let diff = Format.round(r.otherMethodTotal - r.total)
+        guard abs(diff) >= 0.01 else { return nil }
+        let figure = "Nach \(r.method.other.short): \(Format.area(r.otherMethodTotal)) (\(Format.signedArea(diff)))"
+        return r.method == .woflv ? figure + " – oft bei Mietverträgen bis 2003." : figure + " – für Verträge ab 2004."
+    }
+
+    /// Footer under the method picker.
+    public static let methodFooter = "Seit 2004 gilt die Wohnflächenverordnung. Bei älteren Mietverträgen wurde die "
+        + "Fläche oft nach der II. Berechnungsverordnung berechnet: Balkone und Loggien zählen dort meist zur "
+        + "Hälfte statt zu einem Viertel, Wintergärten immer zur Hälfte. Welche Regel gilt, hängt vom Vertrag ab."
+
+    public static func assumptions(for method: AreaMethod) -> [String] {
+        method == .woflv ? assumptions : assumptionsZweiteBV
+    }
+
+    /// The II. BV (§§ 42–44) as the app applies it.
+    public static let assumptionsZweiteBV: [String] = [
+        "Berechnet nach der Zweiten Berechnungsverordnung (II. BV, §§ 42 bis 44), deren Flächenregeln bis Ende 2003 galten. Bei "
+            + "Mietverträgen aus dieser Zeit wurde die Fläche oft so berechnet; welche Regel gilt, hängt vom Vertrag ab.",
+        "Gemessen wird zwischen den fertigen Wandoberflächen (Fertigmaße, § 43 Abs. 2). Ein Scan erfasst die sichtbaren Wände; "
+            + "der Abzug von 3 % für Rohbaumaße (§ 43 Abs. 3) entfällt deshalb.",
+        "Lichte Höhe ab 2 m zählt voll, von 1 m bis unter 2 m zur Hälfte, unter 1 m gar nicht (§ 44 Abs. 1).",
+        "Schornsteine, Pfeiler, Säulen und Mauervorsprünge werden abgezogen, wenn sie durch die ganze Raumhöhe gehen "
+            + "und mehr als 0,1 m² Grundfläche haben; Treppen mit mehr als drei Steigungen samt Absatz ebenfalls "
+            + "(§ 43 Abs. 4).",
+        "Fenster- und offene Wandnischen zählen mit, wenn sie bis zum Boden reichen und tiefer als 13 cm sind; "
+            + "Türnischen zählen nicht (§ 43 Abs. 5 Nr. 1). Erker und Wandschränke ab 0,5 m² sowie Flächen unter Treppen ab "
+            + "2 m Höhe gehören dazu (§ 43 Abs. 5 Nr. 2 und 3); sie werden als Teil des Raums mitgemessen.",
+        "Balkone, Loggien, Dachgärten und gedeckte Freisitze zählen bis zur Hälfte (§ 44 Abs. 2); die App rechnet mit "
+            + "der Hälfte, wie es üblich ist, auch für Terrassen. Ob offene Terrassen mitzählen, ist strittig; mit einem "
+            + "Viertel ergibt sich die Fläche wie nach WoFlV. Wintergärten und Schwimmbäder zählen zur Hälfte, auch wenn sie beheizbar "
+            + "sind (§ 44 Abs. 1 Nr. 2).",
+        "Keller, Waschküchen, Heizungsräume, Garagen und Dachböden zählen nicht (§ 42 Abs. 4). Der mögliche Abzug "
+            + "von bis zu 10 % bei Einfamilienhäusern (§ 44 Abs. 3) wird nicht angewandt.",
+        "Messgenauigkeit: ±2 % für gescannte, ±1 % für von Hand gemessene Räume. Daraus ergibt sich die Spanne.",
+        "Jeder Raum wird auf zwei Nachkommastellen gerundet; die Gesamtfläche ist die Summe der gerundeten Werte.",
+    ]
 
     /// The rules as the app applies them, for the report and the info screen.
     public static let assumptions: [String] = [

@@ -35,7 +35,7 @@ struct RoomDetailView: View {
     }
 
     private func content(_ room: Room) -> some View {
-        let r = WoFlV.evaluate(room)
+        let r = WoFlV.evaluate(room, method: store.flat(flatID)?.method ?? .woflv)
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("\(room.kind.label) · \(room.source == .scan ? "gescannt" : "von Hand gemessen")")

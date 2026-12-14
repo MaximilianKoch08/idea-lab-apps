@@ -82,10 +82,11 @@ final class Store {
     func flat(_ id: UUID) -> Flat? { data.flats.first { $0.id == id } }
 
     @discardableResult
-    func addFlat(name: String, address: String = "", contractArea: Double?, coldRent: Double? = nil) -> UUID {
+    func addFlat(name: String, address: String = "", contractArea: Double?, coldRent: Double? = nil,
+                 method: AreaMethod = .woflv) -> UUID {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let flat = Flat(name: trimmed.isEmpty ? "Meine Wohnung" : trimmed, address: address,
-                        contractArea: contractArea, coldRent: coldRent, createdAt: now)
+                        contractArea: contractArea, coldRent: coldRent, method: method, createdAt: now)
         data.flats.append(flat)
         save()
         return flat.id

@@ -82,7 +82,7 @@ public enum ReportBuilder {
             return ReportRow(label: rr.name, detail: "\(room.kind.label) · \(room.source.label) · Grundfläche \(Format.area(rr.grossArea))",
                              share: Format.share(rr.share), value: Format.area(rr.counted), isMuted: rr.counted == 0)
         }
-        overview.append(ReportRow(label: "Wohnfläche nach WoFlV", share: "", value: Format.area(r.total), isTotal: true))
+        overview.append(ReportRow(label: "Wohnfläche nach \(r.method.short)", share: "", value: Format.area(r.total), isTotal: true))
 
         var sections = [ReportSection(title: "Räume", rows: overview)]
 
@@ -111,7 +111,8 @@ public enum ReportBuilder {
                                           method: method, walls: walls, measurements: measurements))
         }
 
-        sections.append(ReportSection(title: "So wurde gerechnet", paragraphs: Wording.assumptions))
+        sections.append(ReportSection(title: "So wurde gerechnet", paragraphs: (Wording.otherMethodLine(r).map { ["Zum Vergleich: \($0)"] } ?? [])
+                                          + Wording.assumptions(for: r.method)))
 
         let contractLine = r.contractArea.map { "Laut Mietvertrag: \(Format.area($0))" }
         let deviationLine: String? = {
@@ -123,7 +124,7 @@ public enum ReportBuilder {
             .replacingOccurrences(of: " m²", with: "\u{00A0}m²")
         let rentLine = flat.coldRent.flatMap { $0 > 0 ? "Kaltmiete laut Vertrag: \(Format.euro($0)) im Monat" : nil }
 
-        return Report(title: "Wohnflächenberechnung nach WoFlV",
+        return Report(title: "Wohnflächenberechnung nach \(r.method.short)",
                       flatName: flat.name, address: flat.address,
                       dateLine: "Erstellt am \(Format.date(now)) mit Wohnflächen-Check",
                       measuredLine: "Aufmaß vom \(Format.date(now))",
@@ -132,7 +133,7 @@ public enum ReportBuilder {
                       contractLine: contractLine, deviationLine: deviationLine,
                       verdictTitle: r.verdict.title, verdictText: r.verdict.explanation(r), isWarning: r.verdict.isWarning,
                       rentLine: rentLine, moneyLine: r.overpayment?.reportSentence,
-                      sections: sections, disclaimer: Wording.disclaimer)
+                      sections: sections, disclaimer: Wording.disclaimer(for: r.method))
     }
 
     /// File name without spaces or umlauts, e.g. "Wohnflaeche-Dachgeschoss-Lindenstrasse.pdf".

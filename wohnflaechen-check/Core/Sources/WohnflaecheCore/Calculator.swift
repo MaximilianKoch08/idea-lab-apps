@@ -67,6 +67,10 @@ public struct FlatResult: Equatable {
     /// (total − contract) / contract × 100.
     public let percent: Double?
     public let verdict: Verdict
+    /// The rules this result was calculated by.
+    public let method: AreaMethod
+    /// The total under the other method (II. BV for a WoFlV result and the other way round), for comparison.
+    public let otherMethodTotal: Double
     /// Rent possibly paid too much; only when the flat is more than 10 % smaller and the Kaltmiete is known.
     public let overpayment: Overpayment?
 }
@@ -102,7 +106,9 @@ public enum WoFlV {
     /// §3 Abs. 3 Nr. 1–2: chimneys, pillars, columns and wall linings over 1,50 m high and over 0,1 m²
     /// are not counted; stairs with more than three steps (and their landings) are not counted.
     /// Returns nil when the item is subtracted, else the reason it is not.
-    public static func reasonNotDeducted(_ d: Deduction) -> String? {
+    /// II. BV § 43 Abs. 3: only when they run through the full room height (and are over 0,1 m²).
+    /// `roomHeight` is the room's clear height; nil means a normal ceiling, taken as 2 m for this check.
+    public static func reasonNotDeducted(_ d: Deduction, method: AreaMethod = .woflv, roomHeight: Double? = nil) -> String? {
         switch d.kind {
         case .treppe:
             return d.steps > 3 ? nil : "höchstens 3 Stufen, zählt mit"
@@ -110,8 +116,14 @@ public enum WoFlV {
             return nil
         case .schornstein, .pfeiler, .vormauerung:
             if d.area <= 0.1 { return "höchstens 0,1 m², zählt mit" }
-            if let h = d.height, h <= 1.5 { return "nicht höher als 1,50 m, zählt mit" }
-            return nil
+            guard let h = d.height else { return nil }
+            switch method {
+            case .woflv:
+                return h <= 1.5 ? "nicht höher als 1,50 m, zählt mit" : nil
+            case .zweiteBV:
+                // 5 cm leeway for measuring; a pillar 2,45 m high in a 2,50 m room is floor to ceiling.
+                return h < (roomHeight ?? fullHeight) - 0.05 ? "nicht raumhoch, zählt mit (II. BV)" : nil
+            }
         }
     }
 
@@ -123,14 +135,14 @@ public enum WoFlV {
         return nil
     }
 
-    public static func evaluate(_ room: Room) -> RoomResult {
+    public static func evaluate(_ room: Room, method: AreaMethod = .woflv) -> RoomResult {
         var lines: [BreakdownLine] = []
         let gross = room.shape.area
         lines.append(BreakdownLine(label: "Grundfläche", detail: shapeDetail(room), amount: gross))
 
         var deducted = 0.0
         for d in room.deductions {
-            if let reason = reasonNotDeducted(d) {
+            if let reason = reasonNotDeducted(d, method: method, roomHeight: room.ceilingHeight) {
                 lines.append(BreakdownLine(label: d.kind.label, detail: "\(Format.area(d.area)), \(reason)", amount: 0, applied: false))
             } else {
                 deducted += d.area
@@ -173,12 +185,13 @@ public enum WoFlV {
         }
         let heightWeighted = full * hf + between * betweenFactor
 
-        let kf = room.kind.factor(highQualityOutdoor: room.highQualityOutdoor)
+        let kf = room.kind.factor(highQualityOutdoor: room.highQualityOutdoor, method: method)
         if kf < 1 {
             let detail: String
-            switch room.kind.group {
-            case .aussen: detail = kf == 0.5 ? "zur Hälfte (hochwertig)" : "zu einem Viertel"
-            case .geschlossen: detail = "nicht beheizbar, zur Hälfte"
+            switch (room.kind.group, method) {
+            case (.aussen, .zweiteBV), (.geschlossen, .zweiteBV): detail = "zur Hälfte (II. BV)"
+            case (.aussen, .woflv): detail = kf == 0.5 ? "zur Hälfte (hochwertig)" : "zu einem Viertel"
+            case (.geschlossen, .woflv): detail = "nicht beheizbar, zur Hälfte"
             default: detail = "Zubehörraum, zählt nicht"
             }
             lines.append(BreakdownLine(label: room.kind.label, detail: detail, amount: -heightWeighted * (1 - kf)))
@@ -199,14 +212,20 @@ public enum WoFlV {
         }
     }
 
+    /// Sum of the rounded room values under one method.
+    static func total(_ rooms: [RoomResult]) -> Double { Format.round(rooms.reduce(0) { $0 + $1.counted }) }
+
     public static func evaluate(_ flat: Flat) -> FlatResult {
-        let rooms = flat.rooms.map(evaluate)
-        let total = Format.round(rooms.reduce(0) { $0 + $1.counted })
+        let method = flat.method
+        let rooms = flat.rooms.map { evaluate($0, method: method) }
+        let total = Self.total(rooms)
+        let other = Self.total(flat.rooms.map { evaluate($0, method: method.other) })
         let tol = Format.round(rooms.reduce(0) { $0 + $1.tolerance })
         let low = Format.round(total - tol), high = Format.round(total + tol)
         guard let c = flat.contractArea, c > 0 else {
             return FlatResult(rooms: rooms, total: total, tolerance: tol, low: low, high: high, contractArea: nil,
-                              difference: nil, percent: nil, verdict: .noContract, overpayment: nil)
+                              difference: nil, percent: nil, verdict: .noContract, method: method,
+                              otherMethodTotal: other, overpayment: nil)
         }
         let diff = Format.round(total - c)
         let pct = (total - c) / c * 100
@@ -214,7 +233,8 @@ public enum WoFlV {
         let over = v == .moreThanTenPercentSmaller
             ? overpayment(coldRent: flat.coldRent, contract: c, total: total, high: high) : nil
         return FlatResult(rooms: rooms, total: total, tolerance: tol, low: low, high: high, contractArea: c,
-                          difference: diff, percent: pct, verdict: v, overpayment: over)
+                          difference: diff, percent: pct, verdict: v, method: method,
+                          otherMethodTotal: other, overpayment: over)
     }
 
     /// Rent reduction in proportion to the missing area. Nil without a (positive) Kaltmiete.

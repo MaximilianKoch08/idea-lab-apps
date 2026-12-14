@@ -75,9 +75,37 @@ to the area in the rental contract, and a PDF report. Rent increases and Betrieb
   - Core tests added: rectangle detection, bounding box, wall letters, tolerant/old-JSON decoding, damaged files
     throw, overpayment numbers, wording, Aufmaß rows.
 
+- 14 Dec 2026 (run 3): **II. BV mode** for contracts signed before 2004. Core tests green locally (67, Swift 6.0.3 on
+  Linux, installed in the builder's workspace). **The app itself was NOT built:** GitHub refuses to start every job
+  since 14 Dec 12:34 ("recent account payments have failed or your spending limit needs to be increased"); see open
+  decisions. The last green app build is run 49259131188 (before this change).
+  - `AreaMethod` (`woflv`, `zweiteBV`) on `Flat.method`, stored; old or unknown values load as WoFlV.
+  - II. BV rules (§§ 42–44): heights as WoFlV; every Wintergarten/Schwimmbad half (heated or not); balcony, loggia,
+    Dachgarten, terrace half ("bis zur Hälfte"; "hochwertig" toggle hidden); chimneys/pillars/Vormauerungen deducted
+    only if floor to ceiling (height empty, or within 5 cm of the room height; unknown height → 2 m) and > 0,1 m²;
+    niches and stairs as before. Citations checked: § 43 Abs. 2 Fertigmaße, Abs. 3 Rohbau −3 % (not used), Abs. 4
+    deductions, Abs. 5 niches/Erker/Wandschränke; § 44 Abs. 3 (Einfamilienhaus −10 %) not applied; open terraces
+    flagged as disputed.
+  - `FlatResult.method` and `otherMethodTotal`; flat page header "Wohnfläche nach II. BV" and a tappable line
+    "Nach II. BV: 69,65 m² (+1,26 m²) – oft bei Mietverträgen bis 2003. Ändern ›" that opens the flat sheet.
+  - Flat sheet: picker "Berechnung nach" (WoFlV – Vertrag ab 2004 / II. BV – Vertrag bis 2003) with an explaining
+    footer; menu item renamed "Name, Adresse, Vertrag, Berechnung". Room editor and room page use the flat's method
+    (footers per method).
+  - PDF: title, total label, rules section and disclaimer per method; first paragraph of the rules compares with
+    the other method.
+  - Sample flat under II. BV: 69,65 m² vs 78 m² → "Knapp an der 10-%-Grenze" (WoFlV: 68,39 → more than 10 %).
+    That is why the mode matters: the method can flip the verdict.
+  - New screenshot scene `flatbv` (in the workflow).
+  - Critic (fresh, code-only since CI is blocked): rules basically sound; fixed citations, terrace wording, the
+    deduction footer, discoverability. Left for later: see Next.
+
 ## Next (builder can do)
-- Run 2 checked: CI green, screenshots fine (money box, Aufmaß grid, side labels clear of the outline).
-- Second critic pass on the paid case: II. BV mode (pre-2004 contracts) is the biggest missing piece for tenants.
+- FIRST: once GitHub Actions runs again, check the app build of run 3 (II. BV code never compiled on a Mac) and
+  upload the new screenshots (`flatbv`).
+- II. BV: chimney under a sloped ceiling is compared with the highest wall; a "geht bis zur Decke" toggle on the
+  deduction would be exact. Ask "Mietvertrag vor 2004 unterschrieben?" on the first-launch card.
+- II. BV wording: the BGH generally takes the rules in force when the contract was signed unless agreed otherwise;
+  verify the citation before writing it into the footer.
 - MeasureBar labels can collide on narrow ranges.
 - Edit a scanned outline: move a corner (switching to rectangles exists and now asks before enlarging).
 - Short walls (under ~34 pt in the sketch) have a letter in the Aufmaß but no label on the sketch; consider a
@@ -90,6 +118,12 @@ to the area in the rental contract, and a PDF report. Rent increases and Betrieb
 - Optional: II. Berechnungsverordnung (contracts before 2004) as a second method.
 
 ## Open decisions for Max
+- **GitHub Actions is blocked (since 14 Dec, 12:34)**: GitHub says "recent account payments have failed or your
+  spending limit needs to be increased". The repo is private, and macOS minutes count 10×, so the free 2,000
+  minutes a month (about 200 macOS minutes) run out fast. Options: (a) fix the payment / raise the spending
+  limit in GitHub → Settings → Billing (costs money, roughly $0.06–0.08 per macOS minute, one app build ≈ 15–20
+  min); (b) make idea-lab-apps public (Actions minutes are free for public repos, but your code becomes visible);
+  (c) wait for the monthly reset. Until then no app is built, screenshotted or sent to TestFlight.
 - **Release**: App Store under your account? Needs a privacy policy URL (the app collects nothing, so a short page
   saying so is enough) and the App Privacy form "Data Not Collected".
 - **Price**: €9.99 per PDF report (in-app purchase, the measuring stays free), or a one-time unlock? Per report fits

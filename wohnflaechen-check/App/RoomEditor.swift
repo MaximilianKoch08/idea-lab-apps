@@ -56,7 +56,10 @@ struct RoomEditor: View {
         scannedHeight = room.source == .scan ? room.ceilingHeight : nil
     }
 
-    private var result: RoomResult { WoFlV.evaluate(draft) }
+    /// The flat's rules (WoFlV or II. BV), so the live result matches the flat page.
+    private var method: AreaMethod { store.flat(flatID)?.method ?? .woflv }
+
+    private var result: RoomResult { WoFlV.evaluate(draft, method: method) }
 
     private var canSave: Bool {
         !draft.name.trimmingCharacters(in: .whitespaces).isEmpty && draft.shape.area > 0
@@ -77,7 +80,8 @@ struct RoomEditor: View {
                             }
                         }
                     }
-                    if draft.kind.group == .aussen {
+                    // "Hochwertig" only matters under the WoFlV; the II. BV counts half either way.
+                    if draft.kind.group == .aussen && method == .woflv {
                         Toggle("Hochwertig ausgeführt", isOn: $draft.highQualityOutdoor)
                     }
                 } footer: {
@@ -136,13 +140,19 @@ struct RoomEditor: View {
     private var kindFooter: String {
         switch draft.kind.group {
         case .innen: return "Zählt voll, soweit die Decke mindestens 2 m hoch ist."
+        case .geschlossen where method == .zweiteBV:
+            return "Nach II. BV zählt ein Wintergarten oder Schwimmbad immer zur Hälfte."
+        case .aussen where method == .zweiteBV:
+            return "Nach II. BV zählt die Fläche bis zur Hälfte; die App rechnet mit der Hälfte, wie es üblich ist."
         case .geschlossen:
             return draft.kind.factor(highQualityOutdoor: false) < 1 ? "Nicht beheizbar: zählt zur Hälfte." : "Beheizbar: zählt voll."
         case .aussen:
             return draft.highQualityOutdoor
                 ? "Zählt zur Hälfte. Das ist die Obergrenze der WoFlV, etwa bei großer, geschützter Fläche in guter Lage."
                 : "Zählt in der Regel zu einem Viertel."
-        case .zubehoer: return "Gehört nicht zur Wohnfläche (§ 2 Abs. 3 WoFlV) und zählt mit 0 %."
+        case .zubehoer:
+            return method == .woflv ? "Gehört nicht zur Wohnfläche (§ 2 Abs. 3 WoFlV) und zählt mit 0 %."
+                : "Gehört nicht zur Wohnfläche (§ 42 Abs. 4 II. BV) und zählt mit 0 %."
         }
     }
 
@@ -266,7 +276,7 @@ struct RoomEditor: View {
                     } else if d.kind != .sonstiges {
                         NumberField("Höhe (leer = bis zur Decke)", optional: $d.height)
                     }
-                    if let reason = WoFlV.reasonNotDeducted(d) {
+                    if let reason = WoFlV.reasonNotDeducted(d, method: method, roomHeight: draft.ceilingHeight) {
                         Text("Wird nicht abgezogen: \(reason).")
                             .font(.footnote)
                             .foregroundStyle(Palette.muted)
@@ -280,8 +290,11 @@ struct RoomEditor: View {
         } header: {
             Text("Abzüge")
         } footer: {
-            Text("Abgezogen werden Schornsteine, Pfeiler und Vormauerungen über 1,50 m Höhe und über 0,1 m² sowie "
-                + "Treppen mit mehr als drei Stufen.")
+            Text(method == .woflv
+                ? "Abgezogen werden Schornsteine, Pfeiler und Vormauerungen über 1,50 m Höhe und über 0,1 m² sowie "
+                    + "Treppen mit mehr als drei Stufen."
+                : "Nach II. BV abgezogen werden Schornsteine, Pfeiler und Mauervorsprünge, die bis zur Decke gehen "
+                    + "und über 0,1 m² haben, sowie Treppen mit mehr als drei Stufen. Unter einer Schräge: Höhe leer lassen.")
         }
     }
 

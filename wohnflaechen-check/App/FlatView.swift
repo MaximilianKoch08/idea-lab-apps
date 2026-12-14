@@ -122,7 +122,7 @@ struct FlatView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
-                    Button("Name, Adresse, Vertrag, Miete") { editingFlat = true }
+                    Button("Name, Adresse, Vertrag, Berechnung") { editingFlat = true }
                     Button("Wohnung löschen", role: .destructive) { confirmDelete = true }
                 } label: {
                     Label("Mehr", systemImage: "ellipsis.circle")
@@ -136,7 +136,7 @@ struct FlatView: View {
             if !flat.address.isEmpty {
                 Text(flat.address).font(.subheadline).foregroundStyle(Palette.muted)
             }
-            Text("Wohnfläche nach WoFlV")
+            Text("Wohnfläche nach \(r.method.short)")
                 .font(.caption.weight(.semibold))
                 .tracking(0.9)
                 .textCase(.uppercase)
@@ -153,6 +153,20 @@ struct FlatView: View {
                 Text("\(Format.number(r.low)) bis \(Format.area(r.high)) mit Messgenauigkeit (±\(Format.area(r.tolerance)))")
                     .font(.footnote)
                     .foregroundStyle(Palette.muted)
+                if let other = Wording.otherMethodLine(r) {
+                    // Tapping opens the flat sheet, where the method is picked.
+                    Button {
+                        editingFlat = true
+                    } label: {
+                        Text(other + " Ändern ›")
+                            .font(.footnote)
+                            .foregroundStyle(Palette.accent)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 2)
+                }
             }
             Button {
                 editingFlat = true
