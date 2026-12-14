@@ -49,7 +49,7 @@ to the area in the rental contract, and a PDF report. Rent increases and Betrieb
     78 m², measured 68,39 m² (67,18–69,60), −12,3 %: "Mehr als 10 % weniger als im Vertrag". The brief said ~71 m²,
     but 71 vs 78 is only −9 %, so the sample is smaller to show the >10 % case honestly.
 
-- 14 Dec 2026 (run 2): fixes from an independent review. Not compiled locally (no Swift toolchain here); CI decides.
+- 14 Dec 2026 (run 2, CI green: run 49259131188, compiled first try): fixes from an independent review. Not compiled locally (no Swift toolchain here); CI decides.
   - "Stattdessen von Hand messen" no longer inflates non-rectangular scans: `PolygonMath.rectangle(from:)` converts
     directly only when the outline is a rectangle within 2 cm; otherwise a dialog states the change
     ("Als Rechteck 6,00 × 4,50 m = 27,00 m² statt 26,01 m² (+0,99 m²) …") and converts only on confirmation.

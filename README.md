@@ -11,7 +11,7 @@ The live queue, scores and Max's Build/Park/Kill stamps are on the Idea Lab boar
 | # | App | Folder | Status |
 |---|---|---|---|
 | #115 | Fächer-Assistent: deadlines, Moodle/WebUntis import, notes from photos/PDFs, an assistant per subject (iOS) | [`faecher-assistent/`](faecher-assistent/) | MVP done, builds green. **Waiting on Max:** AI key and budget, name/price, test on his iPhone |
-| #110 | Wohnflächen-Check: scan a flat with LiDAR, living area under the WoFlV, gap to the rental contract, PDF report (iOS) | [`wohnflaechen-check/`](wohnflaechen-check/) | Being built (started 12 Dec 2026) |
+| #110 | Wohnflächen-Check: scan a flat with LiDAR, living area under the WoFlV, gap to the rental contract, PDF report (iOS) | [`wohnflaechen-check/`](wohnflaechen-check/) | Builds green; critic fixes done 14 Dec (rent at stake, Aufmaß in the PDF). Next: edit scanned corners, II. BV |
 
 ## Ideas in the queue (stamped Build, not started)
 
