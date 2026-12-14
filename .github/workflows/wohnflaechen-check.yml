@@ -6,6 +6,7 @@ on:
     paths:
       - "wohnflaechen-check/**"
       - ".github/workflows/wohnflaechen-check.yml"
+      - ".github/scripts/testflight.sh"
   workflow_dispatch:
 
 concurrency:
@@ -100,3 +101,31 @@ jobs:
           path: |
             wohnflaechen-check/build.log
             wohnflaechen-check/build-device.log
+
+  # Signed build to TestFlight, internal testing only (Max's own devices). Runs after a green build on main.
+  # Sharing with outside testers or the App Store stays Max's decision in App Store Connect.
+  testflight:
+    needs: [core-tests, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Archive, sign and upload to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: ../.github/scripts/testflight.sh Wohnflaeche.xcodeproj Wohnflaeche
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: wohnflaeche-testflight-log
+          path: |
+            wohnflaechen-check/archive.log
+            wohnflaechen-check/export.log
