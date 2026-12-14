@@ -21,11 +21,14 @@ AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH"
 # Every upload needs a new build number: the GitHub run number always goes up.
 BUILD_NUMBER="${GITHUB_RUN_NUMBER:-1}"
 
+# The archive is built unsigned: a signed archive would need a development profile, and that needs a
+# registered device. The export step below signs it for distribution with Apple's cloud signing.
 set -o pipefail
 xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/app.xcarchive" \
   DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-  "${AUTH[@]}" archive 2>&1 | tee archive.log | grep -E "error:|BUILD|ARCHIVE (SUCCEEDED|FAILED)|Signing|provision" || true
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+  archive 2>&1 | tee archive.log | grep -E "error:|BUILD|ARCHIVE (SUCCEEDED|FAILED)|Signing|provision" || true
 test -d "$RUNNER_TEMP/app.xcarchive" || { echo "::error::Archive failed, see archive.log"; exit 1; }
 
 cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
