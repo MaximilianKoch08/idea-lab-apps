@@ -4,3 +4,10 @@ build/
 .build/
 shots/
 xcuserdata/
+
+# Keys and secrets never go into the repo: they live in GitHub Actions secrets.
+.env
+.env.*
+*.p8
+*.p12
+*.mobileprovision
