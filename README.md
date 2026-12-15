@@ -11,6 +11,7 @@ The live queue, scores and Max's Build/Park/Kill stamps are on the Idea Lab boar
 | # | App | Folder | Status |
 |---|---|---|---|
 | #115 | Fächer-Assistent: deadlines, Moodle/WebUntis import, notes from photos/PDFs, an assistant per subject (iOS) | [`faecher-assistent/`](faecher-assistent/) | MVP done. Grades tracker (Oberstufe points, Halbjahr averages) added 14 Dec (core tests green; app build waits for GitHub Actions billing). **Waiting on Max:** Actions billing, AI key and budget, name/price, test on his iPhone |
+| #108 | Vereinsprotokoll: record a club meeting, minutes in the standard German form with quorum and votes, all on the device (iOS) | [`vereinsprotokoll-offline/`](vereinsprotokoll-offline/) | MVP written 15 Dec (core tests green; the app has not been compiled yet, waits for GitHub Actions billing). **Waiting on Max:** name/price, Apple Intelligence iPhone test, TestFlight app record, legal wording check |
 | #110 | Wohnflächen-Check: scan a flat with LiDAR, living area under the WoFlV, gap to the rental contract, PDF report (iOS) | [`wohnflaechen-check/`](wohnflaechen-check/) | II. BV mode for pre-2004 contracts added 14 Dec (core tests green; app build waits for GitHub Actions billing). Next: edit scanned corners |
 
 ## Ideas in the queue (stamped Build, not started)
@@ -19,7 +20,6 @@ The live queue, scores and Max's Build/Park/Kill stamps are on the Idea Lab boar
 |---|---|---|---|---|
 | #112 | Backtest-Glückstest | Web tool | 4.4 | [`backtest-gluckstest/`](backtest-gluckstest/) |
 | #113 | Native-ohne-Mac-Kit | Template + guide | 4.0 | [`native-ohne-mac-kit/`](native-ohne-mac-kit/) |
-| #108 | Vereinsprotokoll offline | iOS app | 3.8 | [`vereinsprotokoll-offline/`](vereinsprotokoll-offline/) |
 | #109 | Spielleiter-App | iOS app | 3.8 | [`spielleiter-app/`](spielleiter-app/) |
 | #114 | Reparatur-Atlas | Website | 3.6 | [`reparatur-atlas/`](reparatur-atlas/) |
 
