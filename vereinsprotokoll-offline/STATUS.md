@@ -107,6 +107,9 @@ iOS 17, iPhone and iPad.
 - Export of all protocols of a year as one PDF for the Vereinsregister / Kassenprüfung.
 
 ## Open decisions for Max
+- **GitHub Actions billing** (blocks every app): no job starts since 14 Dec ("recent account payments have failed or your
+  spending limit needs to be increased"). Fix it under GitHub → Settings → Billing, or make idea-lab-apps public
+  (Actions are free then). Until then this app has never been compiled and has no screenshots.
 - **Name and price**: working title "Vereinsprotokoll". Builder suggests free for the first protocol, then a
   one-time unlock around €19.99 (one club, one person, a few meetings a year; a subscription would feel wrong for a
   Schriftführer). Nothing built for payment yet. Check the name for trademarks.
@@ -120,15 +123,17 @@ iOS 17, iPhone and iPad.
 - **TestFlight app record**: there is no App Store Connect record for `de.maxkoch.vereinsprotokoll`, so the workflow
   has no TestFlight job. Once you create the record, add the same `testflight` job as in wohnflaechen-check.
 - **Legal wording**: the app cites §§ 32, 33, 40 BGB, says abstentions do not count, that a board does not usually
-  change the Satzung, that resolutions of a meeting called improperly are "in der Regel unwirksam" and that the app
+  change the Satzung, that resolutions of a meeting called improperly "können unwirksam sein" and that the app
   "ersetzt keine Rechtsberatung". Please have someone who knows Vereinsrecht (e.g. from a Landessportbund or
   Bezirksverband der Gartenfreunde) read the Prüfhinweise and the settings footers.
 - **Recording consent**: recording a meeting needs the consent of those present (§ 201 StGB). The recording screen
   says "Sagen Sie vor dem Start an, dass aufgenommen wird, und fragen Sie, ob alle einverstanden sind. Wenn jemand
   widerspricht, nehmen Sie nicht auf." A sentence
   in the protocol ("Die Versammlung ist mit der Tonaufnahme einverstanden; sie wird nach Genehmigung des Protokolls
-  gelöscht.") and a "delete audio after signing" button would be better. Your call on wording.
-- **Board quorum default**: now "Nicht festgelegt" until the club enters its rule (the critic's advice); every
-  board meeting shows a Prüfhinweis until then. Alternative: default to the BGB reading (no minimum). Your call.
+  gelöscht.") (the "Aufnahme löschen" button is built). Your call on wording.
 - **Backups**: audio is excluded from iCloud/computer backups (privacy); the protocols themselves are backed up with
   the device like any app data. Fine, or exclude everything?
+
+## Decided by the builder (15 Dec)
+- Board quorum defaults to "Nicht festgelegt" with a Prüfhinweis until the club enters its Satzung rule: safer than
+  stating a rule the Satzung may not have.
