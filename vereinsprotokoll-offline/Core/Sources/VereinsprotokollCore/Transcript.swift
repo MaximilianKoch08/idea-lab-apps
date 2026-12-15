@@ -123,7 +123,11 @@ public enum MeetingAnalysis {
             let id = meeting.agenda[i].id
             let text = excerpts[id] ?? ""
             meeting.agenda[i].transcriptExcerpt = text
-            meeting.agenda[i].drafts = VoteExtractor.extract(from: text).map { $0.draft() }
+            // A vote already confirmed (same kind and count) is not proposed again after a new transcription.
+            let confirmed = meeting.agenda[i].resolutions
+            meeting.agenda[i].drafts = VoteExtractor.extract(from: text).map { $0.draft() }.filter { d in
+                !confirmed.contains { $0.kind == d.kind && $0.votes == d.votes }
+            }
             if summarize, meeting.agenda[i].notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !text.isEmpty {
                 let summary = ExtractiveSummarizer.summarize(text, maxSentences: maxSummarySentences)
                 if !summary.isEmpty {

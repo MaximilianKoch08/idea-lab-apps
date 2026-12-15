@@ -1,0 +1,54 @@
+name: Vereinsprotokoll
+options:
+  bundleIdPrefix: de.maxkoch
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: de
+packages:
+  VereinsprotokollCore:
+    path: Core
+targets:
+  Vereinsprotokoll:
+    type: application
+    platform: iOS
+    sources:
+      - App
+    dependencies:
+      - package: VereinsprotokollCore
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Vereinsprotokoll
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleDevelopmentRegion: de
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: ""
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        ITSAppUsesNonExemptEncryption: false
+        # Recording goes on with the screen locked.
+        UIBackgroundModes:
+          - audio
+        # Recordings and copies of damaged data files are reachable in the Files app ("Auf meinem iPhone").
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSMicrophoneUsageDescription: Die App nimmt Ihre Versammlung auf, damit daraus das Protokoll entsteht. Die Aufnahme bleibt auf diesem Gerät und wird nirgendwohin gesendet.
+        NSSpeechRecognitionUsageDescription: Die Aufnahme wird direkt auf diesem Gerät in Text umgewandelt, ohne Internet und ohne Server. Geht das auf Ihrem Gerät nicht, schreiben Sie die Notizen selbst.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.maxkoch.vereinsprotokoll
+        PRODUCT_NAME: Vereinsprotokoll
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: "5.0"
+        DEVELOPMENT_TEAM: ""
+        CODE_SIGN_STYLE: Automatic

@@ -130,3 +130,15 @@ final class FormatTests: XCTestCase {
         XCTAssertEqual(GermanFormat.fileSafe("Prüfung / Bücher (2026)"), "Pruefung-Buecher-2026")
     }
 }
+
+final class TemplateTests: XCTestCase {
+    func testEveryKindHasANumberedAgendaStartingWithQuorumAndEndingWithVerschiedenes() {
+        for kind in MeetingKind.allCases {
+            let items = AgendaTemplate.items(for: kind)
+            XCTAssertEqual(items.map(\.number), Array(1...items.count), kind.title)
+            XCTAssertTrue(items.first?.title.contains("Beschlussfähigkeit") ?? false, kind.title)
+            XCTAssertEqual(items.last?.title, "Verschiedenes", kind.title)
+        }
+        XCTAssertTrue(AgendaTemplate.titles(for: .jahreshauptversammlung).contains("Entlastung des Vorstands"))
+    }
+}

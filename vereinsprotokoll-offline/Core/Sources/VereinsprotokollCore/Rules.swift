@@ -222,3 +222,30 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 protokollfuehrung: protokollfuehrung, rules: rules(for: kind), createdAt: now)
     }
 }
+
+// MARK: - Agenda templates
+
+/// The usual agenda for each kind of meeting, as a starting point the user edits.
+public enum AgendaTemplate {
+    public static func titles(for kind: MeetingKind) -> [String] {
+        switch kind {
+        case .jahreshauptversammlung:
+            return ["Begrüßung und Feststellung der Beschlussfähigkeit", "Genehmigung des Protokolls der letzten Versammlung",
+                    "Bericht des Vorstands", "Kassenbericht und Bericht der Kassenprüfer", "Entlastung des Vorstands",
+                    "Wahlen", "Anträge", "Verschiedenes"]
+        case .mitgliederversammlung:
+            return ["Begrüßung und Feststellung der Beschlussfähigkeit", "Genehmigung des Protokolls der letzten Versammlung",
+                    "Bericht des Vorstands", "Anträge", "Verschiedenes"]
+        case .ausserordentlicheMitgliederversammlung:
+            return ["Begrüßung und Feststellung der Beschlussfähigkeit", "Anlass der Versammlung", "Beschlussfassung",
+                    "Verschiedenes"]
+        case .vorstandssitzung:
+            return ["Begrüßung und Feststellung der Beschlussfähigkeit", "Protokoll der letzten Sitzung", "Berichte",
+                    "Verschiedenes"]
+        }
+    }
+
+    public static func items(for kind: MeetingKind) -> [AgendaItem] {
+        titles(for: kind).enumerated().map { AgendaItem(number: $0.offset + 1, title: $0.element) }
+    }
+}

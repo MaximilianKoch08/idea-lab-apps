@@ -1,0 +1,99 @@
+name: Vereinsprotokoll
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "vereinsprotokoll-offline/**"
+      - ".github/workflows/vereinsprotokoll-offline.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: vereinsprotokoll-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: vereinsprotokoll-offline
+
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    container: swift:6.0-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Core tests (Swift, Linux)
+        run: cd Core && swift test
+
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode (26+ compiles the Apple Intelligence summary path too)
+        run: |
+          NEWEST=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$NEWEST" ]; then sudo xcode-select -s "$NEWEST"; fi
+          xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project Vereinsprotokoll.xcodeproj -scheme Vereinsprotokoll \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning: .*\.swift|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Build/Products/Debug-iphonesimulator/Vereinsprotokoll.app
+      - name: Screenshots (iPhone and iPad)
+        run: |
+          set -e
+          mkdir -p shots
+          APP=build/Build/Products/Debug-iphonesimulator/Vereinsprotokoll.app
+          BUNDLE=de.maxkoch.vereinsprotokoll
+          # First available simulator whose name starts with one of the given prefixes ("iPhone 16|iPhone 17").
+          find_device () {
+            xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          prefixes = sys.argv[1].split('|')
+          devices = [d for runtime, devs in json.load(sys.stdin)['devices'].items() if 'iOS' in runtime for d in devs]
+          for prefix in prefixes:
+              for d in devices:
+                  if d['name'].startswith(prefix):
+                      print(d['udid']); sys.exit()
+          " "$1"
+          }
+          shoot () {
+            UDID=$(find_device "$1")
+            [ -n "$UDID" ] || { echo "no simulator for $1"; return 0; }
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl status_bar "$UDID" override --time "16:20" --batteryState charged --batteryLevel 100 --cellularBars 4 || true
+            xcrun simctl install "$UDID" "$APP"
+            for scene in empty list recording review protocol settings; do
+              xcrun simctl launch "$UDID" "$BUNDLE" -screenshotScene "$scene"
+              sleep 5
+              xcrun simctl io "$UDID" screenshot "shots/$2-$scene.png"
+              xcrun simctl terminate "$UDID" "$BUNDLE" || true
+            done
+            xcrun simctl ui "$UDID" appearance dark || true
+            xcrun simctl launch "$UDID" "$BUNDLE" -screenshotScene protocol
+            sleep 5
+            xcrun simctl io "$UDID" screenshot "shots/$2-protocol-dark.png"
+            xcrun simctl terminate "$UDID" "$BUNDLE" || true
+            xcrun simctl ui "$UDID" appearance light || true
+            xcrun simctl shutdown "$UDID" || true
+          }
+          shoot "iPhone 16|iPhone 17" iphone
+          shoot "iPad Pro 13" ipad
+          ls -la shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vereinsprotokoll-screenshots
+          path: vereinsprotokoll-offline/shots
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: vereinsprotokoll-build-log
+          path: vereinsprotokoll-offline/build.log

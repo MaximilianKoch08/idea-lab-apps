@@ -102,6 +102,14 @@ final class TranscriptTests: XCTestCase {
         XCTAssertEqual(m.agenda[2].summarySource, .auszug)
     }
 
+    func testNewTranscriptionDoesNotProposeConfirmedVotesAgain() {
+        var m = SampleData.meeting(stage: .fertig)
+        MeetingAnalysis.apply(transcript: SampleData.transcript, to: &m)
+        XCTAssertTrue(m.agenda.allSatisfy { $0.drafts.isEmpty })
+        XCTAssertEqual(m.agenda[5].resolutions.count, 1)
+        XCTAssertEqual(m.agenda[5].summarySource, .manuell, "written texts stay")
+    }
+
     func testDiscardDraft() {
         var m = SampleData.meeting(stage: .pruefen)
         let id = m.agenda[5].id

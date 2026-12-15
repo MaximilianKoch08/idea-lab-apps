@@ -1,0 +1,217 @@
+import AVFoundation
+import Foundation
+import Observation
+
+/// Records the meeting to an AAC file. Keeps running with the screen locked (audio background mode).
+@MainActor
+@Observable
+final class Recorder {
+    enum State: Equatable {
+        case idle
+        case recording
+        case paused
+        case finished
+    }
+
+    private(set) var state: State = .idle
+    /// Seconds of audio in the file (pauses not counted).
+    private(set) var elapsed: Double = 0
+    /// 0…1, for a calm level bar that shows the microphone hears something.
+    private(set) var level: Double = 0
+    /// Set when something went wrong or the system interrupted the recording.
+    var notice: String?
+    private(set) var isDemo = false
+
+    @ObservationIgnored private var recorder: AVAudioRecorder?
+    @ObservationIgnored private var ticker: Task<Void, Never>?
+    @ObservationIgnored private var interruptionObserver: NSObjectProtocol?
+
+    /// Where the file of the current recording is.
+    private(set) var fileURL: URL?
+
+    var isActive: Bool { state == .recording || state == .paused }
+
+    /// Position in the file right now; used for the TOP markers.
+    var currentTime: Double { recorder?.currentTime ?? elapsed }
+
+    // MARK: Permission
+
+    static var permissionDenied: Bool { AVAudioApplication.shared.recordPermission == .denied }
+
+    static func requestPermission() async -> Bool {
+        await withCheckedContinuation { cont in
+            AVAudioApplication.requestRecordPermission { granted in cont.resume(returning: granted) }
+        }
+    }
+
+    // MARK: Control
+
+    func start(url: URL) async -> Bool {
+        guard await Recorder.requestPermission() else {
+            notice = "Die App darf das Mikrofon nicht benutzen. Sie können das in den Einstellungen des iPhones unter „Vereinsprotokoll“ erlauben."
+            return false
+        }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.record, mode: .default, options: [])
+            try session.setActive(true)
+            let settings: [String: Any] = [
+                AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+                AVSampleRateKey: 22_050,
+                AVNumberOfChannelsKey: 1,
+                AVEncoderBitRateKey: 48_000,
+                AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+            ]
+            if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+            let r = try AVAudioRecorder(url: url, settings: settings)
+            r.isMeteringEnabled = true
+            guard r.prepareToRecord(), r.record() else {
+                notice = "Die Aufnahme ließ sich nicht starten. Ist das Mikrofon gerade von einer anderen App belegt?"
+                return false
+            }
+            recorder = r
+            fileURL = url
+            state = .recording
+            notice = nil
+            observeInterruptions()
+            startTicker()
+            return true
+        } catch {
+            notice = "Die Aufnahme ließ sich nicht starten (\(error.localizedDescription))."
+            return false
+        }
+    }
+
+    func pause() {
+        guard state == .recording else { return }
+        recorder?.pause()
+        elapsed = recorder?.currentTime ?? elapsed
+        state = .paused
+    }
+
+    func resume() {
+        guard state == .paused else { return }
+        if isDemo { state = .recording; return }
+        try? AVAudioSession.sharedInstance().setActive(true)
+        if recorder?.record() == true {
+            state = .recording
+            notice = nil
+        } else {
+            notice = "Die Aufnahme ließ sich nicht fortsetzen. Beenden Sie sie und starten Sie eine neue."
+        }
+    }
+
+    /// Stops and returns the length of the recording in seconds.
+    @discardableResult
+    func stop() -> Double {
+        let duration = recorder?.currentTime ?? elapsed
+        elapsed = duration
+        recorder?.stop()
+        recorder = nil
+        ticker?.cancel()
+        ticker = nil
+        if let o = interruptionObserver { NotificationCenter.default.removeObserver(o) }
+        interruptionObserver = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        state = .finished
+        level = 0
+        return duration
+    }
+
+    /// Screenshot scene: looks like a running recording, touches no microphone.
+    func showDemo(elapsed: Double) {
+        isDemo = true
+        self.elapsed = elapsed
+        level = 0.42
+        state = .recording
+    }
+
+    // MARK: Internals
+
+    private func startTicker() {
+        ticker?.cancel()
+        ticker = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.tick()
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+    }
+
+    private func tick() {
+        guard let r = recorder else { return }
+        if state == .recording {
+            elapsed = r.currentTime
+            r.updateMeters()
+            let db = Double(r.averagePower(forChannel: 0))
+            // -50 dB and quieter shows as empty, 0 dB as full.
+            level = max(0, min(1, (db + 50) / 50))
+        } else {
+            level = 0
+        }
+    }
+
+    private func observeInterruptions() {
+        if let o = interruptionObserver { NotificationCenter.default.removeObserver(o) }
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let began = raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .began
+            Task { @MainActor in
+                guard let self, began, self.state == .recording else { return }
+                // The system paused the recorder (phone call, alarm). Say so and wait for the user.
+                self.elapsed = self.recorder?.currentTime ?? self.elapsed
+                self.state = .paused
+                self.notice = "Die Aufnahme wurde unterbrochen, zum Beispiel durch einen Anruf. Tippen Sie auf „Weiter“, um fortzusetzen."
+            }
+        }
+    }
+}
+
+/// Plays the recording from a given point, to listen to a TOP again while writing its text.
+@MainActor
+@Observable
+final class Player {
+    private(set) var isPlaying = false
+    private(set) var position: Double = 0
+    @ObservationIgnored private var player: AVAudioPlayer?
+    @ObservationIgnored private var ticker: Task<Void, Never>?
+    @ObservationIgnored private var end: Double?
+
+    func play(url: URL, from start: Double, until end: Double?) {
+        do {
+            if player?.url != url {
+                try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+                try AVAudioSession.sharedInstance().setActive(true)
+                player = try AVAudioPlayer(contentsOf: url)
+            }
+            player?.currentTime = start
+            self.end = end
+            player?.play()
+            isPlaying = true
+            ticker?.cancel()
+            ticker = Task { [weak self] in
+                while !Task.isCancelled {
+                    self?.tick()
+                    try? await Task.sleep(for: .milliseconds(300))
+                }
+            }
+        } catch {
+            isPlaying = false
+        }
+    }
+
+    func stop() {
+        player?.pause()
+        isPlaying = false
+        ticker?.cancel()
+        ticker = nil
+    }
+
+    private func tick() {
+        guard let p = player else { return }
+        position = p.currentTime
+        if !p.isPlaying || (end.map { p.currentTime >= $0 } ?? false) { stop() }
+    }
+}
