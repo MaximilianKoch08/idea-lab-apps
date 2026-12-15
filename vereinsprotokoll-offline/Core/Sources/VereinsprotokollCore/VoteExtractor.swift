@@ -59,6 +59,9 @@ public enum VoteExtractor {
     static let strongAntrag = Rx.make("\\bbeantrag|\\bstellt\\s+den\\s+antrag|\\bantrag\\s+(?:auf|lautet|des|der|von)|\\bschlägt\\s+vor|\\bvorgeschlagen|\\bzur\\s+abstimmung\\s+steht|\\bsoll(?:en)?\\b.*\\bwerden\\b")
     static let weakAntrag = Rx.make("\\bantrag|\\babstimm|\\bstimmen\\s+(?:jetzt\\s+)?(?:über|ab)|\\bwahl\\b|\\bentlastung")
 
+    /// Passive with the motion as subject: "Der Antrag ist angenommen", "Der Vorschlag wurde abgelehnt".
+    static let motionSubject = Rx.make("\\b(?:antrag|vorschlag|beschlussvorschlag|beschlussvorlage|wahlvorschlag|satzungsänderung|änderung|auflösung)\\b[^.?!]*\\b(?:ist|wurde|wird|sind|wurden|gilt\\s+als)\\b[^.?!]*\\b(?:angenommen|abgelehnt|beschlossen)")
+
     static let person = Rx.make("\\b(?:Frau|Herrn?)\\s+(\\p{Lu}[\\p{L}\\-]+(?:\\s+\\p{Lu}[\\p{L}\\-]+)?)", caseInsensitive: false)
 
     struct Counts {
@@ -136,9 +139,11 @@ public enum VoteExtractor {
         var counts = Counts()
         var isUnanimous = false
         var pending: Asked? = nil
+        var asked_ = false
         var lastClosed = -1
 
         func reset() {
+            asked_ = false
             blockStart = nil
             counts = Counts()
             isUnanimous = false
@@ -158,6 +163,7 @@ public enum VoteExtractor {
             pending = nil
             if let asked = question(in: s) {
                 pending = asked
+                asked_ = true
                 cue = true
             }
             let c = sentenceCounts(in: s)
@@ -165,7 +171,11 @@ public enum VoteExtractor {
             if Rx.contains(unanimous, s) { isUnanimous = true; cue = true }
             // "Ich nehme die Wahl an" belongs to the result before it; it is not a new vote.
             let isAcceptance = Rx.contains(wahlAnnahme, s) || Rx.contains(wahlAblehnung, s)
-            let result = isAcceptance ? nil : outcome(in: s)
+            // An outcome word only counts in vote talk ("Wer ist dafür? … angenommen") or with the motion as
+            // subject ("Der Antrag ist abgelehnt"). "Die Gemeinde hat unseren Förderantrag abgelehnt" is no vote.
+            let voteTalk = counts.any || isUnanimous || asked_
+            let candidateResult = isAcceptance ? nil : outcome(in: s)
+            let result = candidateResult.flatMap { voteTalk || Rx.contains(motionSubject, s) ? $0 : nil }
             if result != nil { cue = true }
 
             if cue && blockStart == nil { blockStart = i }
@@ -200,7 +210,11 @@ public enum VoteExtractor {
         let evidence = block.joined(separator: " ")
         var notes: [String] = []
         var votes: VoteTally
-        if unanimous {
+        if unanimous && outcome == .abgelehnt {
+            // "einstimmig abgelehnt": nobody voted for it.
+            votes = .einstimmigAbgelehnt(abstain: counts.abstain ?? 0)
+            if let n = counts.no { votes.no = n }
+        } else if unanimous {
             votes = .einstimmig(abstain: counts.abstain ?? 0)
             if let y = counts.yes { votes.yes = y }
         } else if counts.yes != nil || counts.no != nil {
@@ -235,6 +249,8 @@ public enum VoteExtractor {
         let all = (context + " " + evidence).lowercased()
         var kind: ResolutionKind = .einfach
         if all.contains("satzung") { kind = .satzungsaenderung }
+        if all.contains("zweck") && (all.contains("änder") || all.contains("satzung")) { kind = .zweckaenderung }
+        if all.contains("auflösung") || all.contains("aufzulösen") || all.contains("aufgelöst") { kind = .aufloesung }
         if all.contains("entlast") { kind = .entlastung }
         if Rx.contains(Rx.make("\\bgewählt|\\bwahl\\b|\\bwählen"), evidence) || (kind == .einfach && all.contains("zur wahl")) {
             if !all.contains("entlast") { kind = .wahl }

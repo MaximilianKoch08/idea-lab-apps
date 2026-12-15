@@ -54,8 +54,10 @@ public enum Pruefung {
             add("quorum", .fehlt, .anwesenheit, "Beschlussfähigkeit nicht feststellbar: \(q.detail)")
         case .nichtBeschlussfaehig:
             add("quorum", .pruefen, .anwesenheit,
-                "Nach der eingestellten Satzungsregel ist die \(m.kind.isBoardMeeting ? "Sitzung" : "Versammlung") nicht beschlussfähig (\(m.anwesend ?? 0) anwesend, \(q.required ?? 0) nötig). Beschlüsse wären dann unwirksam.")
-        case .beschlussfaehig: break
+                "Nach der eingestellten Satzungsregel ist die \(m.kind.isBoardMeeting ? "Sitzung" : "Versammlung") nicht beschlussfähig (\(m.anwesend ?? 0) anwesend, \(q.required ?? 0) nötig). Beschlüsse können dann unwirksam sein.")
+        case .beschlussfaehig, .fraglich:
+            // .fraglich: the invitation hint below says what to check.
+            break
         }
         if m.mitgliederGesamt == nil, m.anwesend != nil, m.rules.quorum.kind == .keine {
             add("mitglieder", .fehlt, .anwesenheit, "Die Gesamtzahl der \(m.kind.isBoardMeeting ? "Vorstandsmitglieder" : "stimmberechtigten Mitglieder") fehlt.")
@@ -63,12 +65,31 @@ public enum Pruefung {
         switch m.einladung.ordnungsgemaess {
         case .none: add("einladung", .fehlt, .anwesenheit, "Nicht festgehalten, ob form- und fristgerecht eingeladen wurde.")
         case .some(false):
-            add("einladung", .pruefen, .anwesenheit, "Die Einladung ist als nicht ordnungsgemäß vermerkt. Beschlüsse einer nicht ordnungsgemäß einberufenen Versammlung sind in der Regel unwirksam – bitte mit dem Vorstand klären.")
+            add("einladung", .pruefen, .anwesenheit, "Die Einladung ist als nicht ordnungsgemäß vermerkt. Beschlüsse einer nicht ordnungsgemäß einberufenen Versammlung können unwirksam sein – bitte mit dem Vorstand klären. Im Protokoll steht deshalb keine Feststellung der Beschlussfähigkeit.")
         case .some(true):
             if m.einladung.date == nil { add("einladungsdatum", .fehlt, .anwesenheit, "Das Datum der Einladung fehlt.") }
         }
         if let d = m.einladung.date, d > m.date {
             add("einladungsdatum", .pruefen, .anwesenheit, "Die Einladung ist auf einen Tag nach der Versammlung datiert.")
+        }
+
+        // Recording and transcript.
+        if let rec = m.recording {
+            if rec.recovered {
+                add("wiederhergestellt", .pruefen, .anwesenheit,
+                    "Die Aufnahme wurde wiederhergestellt, nachdem die App während der Aufnahme beendet wurde. Was danach gesagt wurde, fehlt in der Abschrift.")
+            }
+            for (k, gap) in rec.gaps.enumerated() {
+                let how = gap.pausedSeconds.map { " für etwa \(GermanFormat.duration($0))" } ?? ""
+                add("luecke-\(k)", .pruefen, .anwesenheit,
+                    "Die Aufnahme war bei \(GermanFormat.elapsed(gap.atSeconds))\(how) unterbrochen. Was in dieser Zeit gesagt wurde, fehlt in der Abschrift.")
+            }
+        }
+        if !m.untranscribedChunks.isEmpty {
+            let n = m.untranscribedChunks.count
+            let total = max(m.transcriptChunkCount, n)
+            add("abschrift", .pruefen, .anwesenheit,
+                "\(n) von \(total) Abschnitten der Aufnahme wurden nicht erkannt (ab \(m.untranscribedChunks.map { GermanFormat.elapsed($0.start) }.prefix(3).joined(separator: ", "))\(n > 3 ? " …" : "")). Erneut versuchen oder dort selbst nachtragen.")
         }
 
         // Agenda.
@@ -112,6 +133,14 @@ public enum Pruefung {
         for (k, issue) in eval.issues.enumerated() { add("stimmen-\(k)", .pruefen, "\(label): \(issue)") }
         if let declared = r.result, let computed = eval.decision.outcome, declared != computed {
             add("ergebnis", .pruefen, "\(label): Verkündet wurde „\(declared.rawValue)“, nach den Stimmen und der Satzungsregel wäre der Antrag \(computed.rawValue) (\(eval.requirement)).")
+        }
+        if r.kind == .entlastung, let total = r.votes.totalCast, let present = m.anwesend, total >= present,
+           (r.votes.abstain ?? 0) == 0 {
+            // Everyone present voted, so the board members probably did too.
+            add("stimmverbot", .pruefen, "\(label): Alle Anwesenden haben abgestimmt. Vorstandsmitglieder dürfen bei ihrer eigenen Entlastung nicht mitstimmen (§ 34 BGB).")
+        }
+        if r.kind == .zweckaenderung || r.kind == .aufloesung, m.kind.isBoardMeeting {
+            add("mv-vorbehalt", .pruefen, "\(label): Darüber entscheidet die Mitgliederversammlung, nicht der Vorstand.")
         }
         if r.kind == .wahl {
             if r.kandidat.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

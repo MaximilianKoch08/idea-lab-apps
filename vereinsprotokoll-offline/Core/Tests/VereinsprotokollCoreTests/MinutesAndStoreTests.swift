@@ -22,9 +22,9 @@ final class MinutesTests: XCTestCase {
 
     func testAttendanceInvitationAndQuorum() {
         let text = MinutesRenderer.render(meeting).plainText
-        XCTAssertTrue(text.contains("Anwesend sind 23 von 41 stimmberechtigten Mitgliedern (siehe Anwesenheitsliste). Gäste: 1 (Herr Brandt, Bezirksverband Leipzig)."))
+        XCTAssertTrue(text.contains("Anwesend waren 23 von 41 stimmberechtigten Mitgliedern (siehe Anwesenheitsliste). Gäste: 1 (Herr Brandt, Bezirksverband Leipzig)."))
         XCTAssertTrue(text.contains("Zur Versammlung wurde am 14.02.2026 form- und fristgerecht eingeladen."))
-        XCTAssertTrue(text.contains("Die Versammlung ist mit 23 von 41 stimmberechtigten Mitgliedern beschlussfähig."))
+        XCTAssertTrue(text.contains("Die Versammlung war mit 23 von 41 stimmberechtigten Mitgliedern beschlussfähig."))
     }
 
     func testAgendaAndResolutions() {
@@ -33,7 +33,7 @@ final class MinutesTests: XCTestCase {
         XCTAssertTrue(text.contains("TOP 4: Entlastung des Vorstands"))
         XCTAssertTrue(text.contains("Abstimmung: 18 Ja, 1 Nein, 4 Enthaltungen – angenommen, Entlastung erteilt"))
         XCTAssertTrue(text.contains("Wahl: 20 Ja, 1 Nein, 2 Enthaltungen – gewählt"))
-        XCTAssertTrue(text.contains("Sabine Wendt nimmt die Wahl an."))
+        XCTAssertTrue(text.contains("Sabine Wendt nahm die Wahl an."))
         XCTAssertTrue(text.contains("Antrag: Die Wasserumlage wird ab der Saison 2026 von 18 € auf 24 € je Parzelle und Jahr erhöht."))
         XCTAssertTrue(text.contains("Ende der Versammlung: 21:05 Uhr"))
     }
@@ -63,7 +63,7 @@ final class MinutesTests: XCTestCase {
         XCTAssertTrue(text.contains("PROTOKOLL DER VORSTANDSSITZUNG"))
         XCTAssertTrue(text.contains("Verein (Name fehlt)"))
         XCTAssertTrue(text.contains("Sitzungsleitung: —"))
-        XCTAssertTrue(text.contains("Die Zahl der Anwesenden ist nicht festgehalten."))
+        XCTAssertTrue(text.contains("Die Zahl der Anwesenden wurde nicht festgehalten."))
         XCTAssertTrue(text.contains("Keine Tagesordnung erfasst."))
         XCTAssertTrue(text.contains("Ende der Sitzung: _____ Uhr"))
     }
@@ -78,7 +78,7 @@ final class MinutesTests: XCTestCase {
         var m = meeting
         m.rules.quorum = .prozent(50)
         let text = MinutesRenderer.render(m).plainText
-        XCTAssertTrue(text.contains("Die Versammlung ist mit 23 von 41 stimmberechtigten Mitgliedern beschlussfähig. Erforderlich sind mindestens 21 Anwesende"))
+        XCTAssertTrue(text.contains("Die Versammlung war mit 23 von 41 stimmberechtigten Mitgliedern beschlussfähig. Erforderlich waren mindestens 21 Anwesende"))
     }
 }
 

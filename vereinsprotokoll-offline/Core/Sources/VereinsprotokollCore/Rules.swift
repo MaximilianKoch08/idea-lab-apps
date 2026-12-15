@@ -11,9 +11,12 @@ public enum QuorumKind: String, Codable, CaseIterable, Sendable {
     case prozent
     /// More than half of the members present.
     case mehrAlsHaelfte
+    /// The rule has not been entered yet: the app cannot say whether the meeting could decide.
+    case nichtFestgelegt
 
     public var title: String {
         switch self {
+        case .nichtFestgelegt: return "Nicht festgelegt"
         case .keine: return "Keine Mindestzahl"
         case .mindestanzahl: return "Mindestens eine feste Zahl"
         case .prozent: return "Mindestens ein Anteil in Prozent"
@@ -42,11 +45,12 @@ public struct QuorumRule: Codable, Equatable, Sendable {
     public static func mindestens(_ n: Int) -> QuorumRule { QuorumRule(kind: .mindestanzahl, value: n) }
     public static func prozent(_ p: Int) -> QuorumRule { QuorumRule(kind: .prozent, value: p) }
     public static let mehrAlsHaelfte = QuorumRule(kind: .mehrAlsHaelfte)
+    public static let nichtFestgelegt = QuorumRule(kind: .nichtFestgelegt)
 
     /// Members that must be present, or nil when there is no minimum / the member count is needed but unknown.
     public func required(members: Int?) -> Int? {
         switch kind {
-        case .keine: return nil
+        case .keine, .nichtFestgelegt: return nil
         case .mindestanzahl: return max(0, value)
         case .prozent:
             guard let members else { return nil }
@@ -65,6 +69,7 @@ public struct QuorumRule: Codable, Equatable, Sendable {
         case .mindestanzahl: return "beschlussfähig ab \(value) anwesenden Stimmberechtigten"
         case .prozent: return "beschlussfähig ab \(value) % der Stimmberechtigten"
         case .mehrAlsHaelfte: return "beschlussfähig, wenn mehr als die Hälfte anwesend ist"
+        case .nichtFestgelegt: return "Satzungsregel nicht eingetragen"
         }
     }
 }
@@ -76,19 +81,22 @@ public enum MajorityRequirement: String, Codable, CaseIterable, Sendable {
     case einfach
     case zweiDrittel
     case dreiViertel
+    /// Consent of all members, those absent in writing (BGB § 33 Abs. 1 S. 2 for a change of purpose).
+    case alleMitglieder
 
     public var title: String {
         switch self {
         case .einfach: return "Einfache Mehrheit"
         case .zweiDrittel: return "Zwei Drittel"
         case .dreiViertel: return "Drei Viertel"
+        case .alleMitglieder: return "Zustimmung aller Mitglieder"
         }
     }
 
     /// Nil for the simple majority (strictly more than half), otherwise "at least numerator / denominator".
     public var fraction: (numerator: Int, denominator: Int)? {
         switch self {
-        case .einfach: return nil
+        case .einfach, .alleMitglieder: return nil
         case .zweiDrittel: return (2, 3)
         case .dreiViertel: return (3, 4)
         }
@@ -100,6 +108,7 @@ public enum MajorityRequirement: String, Codable, CaseIterable, Sendable {
         case .einfach: return "mehr als die Hälfte"
         case .zweiDrittel: return "zwei Drittel"
         case .dreiViertel: return "drei Viertel"
+        case .alleMitglieder: return "die Zustimmung aller Mitglieder"
         }
     }
 }
@@ -137,11 +146,16 @@ public struct MajorityRule: Codable, Equatable, Sendable {
     public static let bgbBeschluss = MajorityRule(requirement: .einfach, basis: .abgegebeneStimmen)
     /// BGB § 33: three quarters of the votes cast.
     public static let bgbSatzungsaenderung = MajorityRule(requirement: .dreiViertel, basis: .abgegebeneStimmen)
+    /// BGB § 33 Abs. 1 S. 2: consent of all members.
+    public static let bgbZweckaenderung = MajorityRule(requirement: .alleMitglieder, basis: .abgegebeneStimmen)
+    /// BGB § 41: three quarters of the votes cast.
+    public static let bgbAufloesung = MajorityRule(requirement: .dreiViertel, basis: .abgegebeneStimmen)
 
     /// "einfache Mehrheit der abgegebenen Stimmen", "drei Viertel der abgegebenen Stimmen".
     public var description: String {
         switch requirement {
         case .einfach: return "einfache Mehrheit \(basis.title)"
+        case .alleMitglieder: return "Zustimmung aller Mitglieder, nicht erschienene schriftlich"
         default: return "\(requirement.phrase) \(basis.title)"
         }
     }
@@ -154,12 +168,17 @@ public struct SatzungRules: Codable, Equatable, Sendable {
     /// Ordinary resolutions, elections and Entlastung.
     public var beschluss: MajorityRule
     public var satzungsaenderung: MajorityRule
+    public var zweckaenderung: MajorityRule
+    public var aufloesung: MajorityRule
 
     public init(quorum: QuorumRule = .keine, beschluss: MajorityRule = .bgbBeschluss,
-                satzungsaenderung: MajorityRule = .bgbSatzungsaenderung) {
+                satzungsaenderung: MajorityRule = .bgbSatzungsaenderung,
+                zweckaenderung: MajorityRule = .bgbZweckaenderung, aufloesung: MajorityRule = .bgbAufloesung) {
         self.quorum = quorum
         self.beschluss = beschluss
         self.satzungsaenderung = satzungsaenderung
+        self.zweckaenderung = zweckaenderung
+        self.aufloesung = aufloesung
     }
 
     public init(from decoder: Decoder) throws {
@@ -167,10 +186,17 @@ public struct SatzungRules: Codable, Equatable, Sendable {
         quorum = c.value(.quorum, .keine)
         beschluss = c.value(.beschluss, .bgbBeschluss)
         satzungsaenderung = c.value(.satzungsaenderung, .bgbSatzungsaenderung)
+        zweckaenderung = c.value(.zweckaenderung, .bgbZweckaenderung)
+        aufloesung = c.value(.aufloesung, .bgbAufloesung)
     }
 
     public func majority(for kind: ResolutionKind) -> MajorityRule {
-        kind == .satzungsaenderung ? satzungsaenderung : beschluss
+        switch kind {
+        case .satzungsaenderung: return satzungsaenderung
+        case .zweckaenderung: return zweckaenderung
+        case .aufloesung: return aufloesung
+        case .einfach, .wahl, .entlastung: return beschluss
+        }
     }
 }
 
@@ -189,7 +215,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     public init(vereinName: String = "", protokollfuehrung: String = "", versammlungsleitung: String = "",
                 ort: String = "", mitglieder: SatzungRules = SatzungRules(),
-                vorstandQuorum: QuorumRule = .mehrAlsHaelfte) {
+                vorstandQuorum: QuorumRule = .nichtFestgelegt) {
         self.vereinName = vereinName
         self.protokollfuehrung = protokollfuehrung
         self.versammlungsleitung = versammlungsleitung
@@ -205,7 +231,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         versammlungsleitung = c.value(.versammlungsleitung, "")
         ort = c.value(.ort, "")
         mitglieder = c.value(.mitglieder, SatzungRules())
-        vorstandQuorum = c.value(.vorstandQuorum, .mehrAlsHaelfte)
+        vorstandQuorum = c.value(.vorstandQuorum, .nichtFestgelegt)
     }
 
     /// Rules to copy into a new meeting of this kind.

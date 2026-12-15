@@ -129,7 +129,7 @@ public enum SummaryPrompt {
 
     public static let instructions = """
     Du schreibst Vereinsprotokolle auf Deutsch. Fasse zusammen, was zu einem Tagesordnungspunkt gesagt wurde: \
-    2 bis 4 sachliche Sätze im Präsens, in der dritten Person, ohne Wertung, ohne Anrede, ohne Aufzählungszeichen. \
+    2 bis 4 sachliche Sätze im Präteritum (wie in einem Protokoll: „Der Kassenwart berichtete …“), in der dritten Person, ohne Wertung, ohne Anrede, ohne Aufzählungszeichen. \
     Nenne Zahlen, Beträge, Termine und Namen genau so, wie sie im Text stehen. Erfinde nichts, was nicht im Text \
     steht. Abstimmungsergebnisse nicht wiederholen, sie stehen getrennt im Protokoll.
     """

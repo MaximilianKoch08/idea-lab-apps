@@ -33,10 +33,11 @@ public struct VoteEvaluation: Equatable, Sendable {
 /// A tie is no majority, so the motion fails.
 public enum VoteEvaluator {
     public static func evaluate(_ r: Resolution, in meeting: Meeting) -> VoteEvaluation {
-        evaluate(r.votes, rule: meeting.rules.majority(for: r.kind), present: meeting.anwesend)
+        evaluate(r.votes, rule: meeting.rules.majority(for: r.kind), present: meeting.anwesend,
+                 members: meeting.mitgliederGesamt)
     }
 
-    public static func evaluate(_ votes: VoteTally, rule: MajorityRule, present: Int?) -> VoteEvaluation {
+    public static func evaluate(_ votes: VoteTally, rule: MajorityRule, present: Int?, members: Int? = nil) -> VoteEvaluation {
         var issues: [String] = []
         let requirement = requirementText(rule, votes: votes, present: present)
 
@@ -50,10 +51,20 @@ public enum VoteEvaluator {
             issues.append("Alle Anwesenden haben sich enthalten – dann ist der Antrag nicht einstimmig angenommen.")
         }
 
+        if votes.mode == .einstimmigAbgelehnt, let abstain = votes.abstain, let present, abstain >= present, present > 0 {
+            issues.append("Alle Anwesenden haben sich enthalten – dann ist der Antrag nicht einstimmig abgelehnt.")
+        }
+        if rule.requirement == .alleMitglieder && (votes.mode == .einstimmig || votes.mode == .gezaehlt) {
+            return allMembers(votes, present: present, members: members, requirement: requirement, issues: issues)
+        }
+
         switch votes.mode {
         case .offen:
             return VoteEvaluation(decision: .unklar, requirement: requirement,
                                   reason: "Das Abstimmungsergebnis ist nicht eingetragen.", issues: issues)
+        case .einstimmigAbgelehnt:
+            return VoteEvaluation(decision: .abgelehnt, requirement: requirement,
+                                  reason: "Es gab keine Ja-Stimme.", issues: issues)
         case .einstimmig:
             if rule.basis == .anwesendeStimmberechtigte, let abstain = votes.abstain, abstain > 0 {
                 // Abstentions count like no when the basis is everyone present.
@@ -110,6 +121,37 @@ public enum VoteEvaluator {
         }
     }
 
+    /// BGB § 33 Abs. 1 S. 2: every member has to agree; those not present in writing. The app cannot see written
+    /// consents, so a vote with absent members stays open with a note.
+    static func allMembers(_ votes: VoteTally, present: Int?, members: Int?, requirement: String,
+                           issues: [String]) -> VoteEvaluation {
+        var issues = issues
+        if votes.mode == .gezaehlt && (votes.yes == nil || votes.no == nil) {
+            return VoteEvaluation(decision: .unklar, requirement: requirement, reason: "Ja- oder Nein-Stimmen fehlen.", issues: issues)
+        }
+        if (votes.no ?? 0) > 0 || (votes.abstain ?? 0) > 0 {
+            return VoteEvaluation(decision: .abgelehnt, requirement: requirement,
+                                  reason: "Nötig ist die Zustimmung aller Mitglieder; es gab Gegenstimmen oder Enthaltungen.",
+                                  issues: issues)
+        }
+        guard let yes = votes.yes ?? present else {
+            return VoteEvaluation(decision: .unklar, requirement: requirement,
+                                  reason: "Die Zahl der Anwesenden fehlt.", issues: issues)
+        }
+        guard let members else {
+            return VoteEvaluation(decision: .unklar, requirement: requirement,
+                                  reason: "Die Gesamtzahl der Mitglieder fehlt.", issues: issues)
+        }
+        if yes >= members {
+            return VoteEvaluation(decision: .angenommen, requirement: requirement,
+                                  reason: "Alle \(members) Mitglieder haben zugestimmt.", issues: issues)
+        }
+        let missing = members - yes
+        let note = "\(missing) nicht anwesende Mitglieder müssen schriftlich zustimmen (§ 33 Abs. 1 S. 2 BGB)."
+        issues.append(note)
+        return VoteEvaluation(decision: .unklar, requirement: requirement, reason: note, issues: issues)
+    }
+
     /// Smallest number of yes votes that passes, given the base.
     public static func minimumYes(base: Int, requirement: MajorityRequirement) -> Int {
         guard base > 0 else { return 1 }
@@ -131,6 +173,9 @@ public enum VoteEvaluator {
 
     static func requirementText(_ rule: MajorityRule, votes: VoteTally, present: Int?) -> String {
         var s: String
+        if rule.requirement == .alleMitglieder {
+            return "erforderlich: Zustimmung aller Mitglieder, nicht erschienene schriftlich"
+        }
         switch (rule.requirement, rule.basis) {
         case (.einfach, .abgegebeneStimmen): s = "erforderlich: mehr Ja- als Nein-Stimmen"
         case (.einfach, .anwesendeStimmberechtigte): s = "erforderlich: mehr als die Hälfte der anwesenden Stimmberechtigten"
@@ -162,6 +207,12 @@ public enum VoteText {
             if let yes = v.yes { s += " (\(yes) Ja)" }
             if a > 0 { s += " bei \(enthaltungen(a))" }
             return s
+        case .einstimmigAbgelehnt:
+            let a = v.abstain ?? 0
+            var s = "einstimmig"
+            if let no = v.no { s += " (\(no) Nein)" }
+            if a > 0 { s += " bei \(enthaltungen(a))" }
+            return s
         case .gezaehlt:
             let yes = v.yes.map(String.init) ?? "?"
             let no = v.no.map(String.init) ?? "?"
@@ -190,8 +241,19 @@ public enum VoteText {
         guard let tally = tally(r.votes) else { return "\(label): Ergebnis nicht erfasst" }
         let outcome = r.result ?? VoteEvaluator.evaluate(r, in: meeting).decision.outcome
         guard let outcome else { return "\(label): \(tally)" }
-        if r.votes.mode == .einstimmig {
+        switch (r.votes.mode, outcome) {
+        case (.einstimmig, .angenommen), (.einstimmigAbgelehnt, .abgelehnt):
             return "\(label): \(tally) \(outcomeWord(outcome, kind: r.kind))"
+        case (.einstimmig, .abgelehnt):
+            // No votes against but rejected (no yes votes, or a stricter rule): never "einstimmig abgelehnt".
+            let a = r.votes.abstain ?? 0
+            let rest = r.votes.yes.map { "\($0) Ja, 0 Nein" } ?? "ohne Gegenstimmen"
+            return "\(label): \(rest)\(a > 0 ? ", \(enthaltungen(a))" : "") – \(outcomeWord(outcome, kind: r.kind))"
+        case (.einstimmigAbgelehnt, .angenommen):
+            let a = r.votes.abstain ?? 0
+            return "\(label): ohne Ja-Stimmen\(a > 0 ? ", \(enthaltungen(a))" : "") – \(outcomeWord(outcome, kind: r.kind))"
+        default:
+            break
         }
         return "\(label): \(tally) – \(outcomeWord(outcome, kind: r.kind))"
     }

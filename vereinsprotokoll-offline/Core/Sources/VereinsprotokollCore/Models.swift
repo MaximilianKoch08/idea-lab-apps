@@ -106,8 +106,10 @@ public enum VoteMode: String, Codable, CaseIterable, Sendable {
     case offen
     /// Yes / no / abstentions counted.
     case gezaehlt
-    /// No votes against ("einstimmig"); abstentions may still be given.
+    /// No votes against ("einstimmig angenommen"); abstentions may still be given.
     case einstimmig
+    /// No votes in favour ("einstimmig abgelehnt"); abstentions may still be given.
+    case einstimmigAbgelehnt
 }
 
 public struct VoteTally: Codable, Equatable, Sendable {
@@ -133,11 +135,15 @@ public struct VoteTally: Codable, Equatable, Sendable {
         VoteTally(mode: .einstimmig, yes: nil, no: 0, abstain: abstain)
     }
 
+    public static func einstimmigAbgelehnt(abstain: Int = 0) -> VoteTally {
+        VoteTally(mode: .einstimmigAbgelehnt, yes: 0, no: nil, abstain: abstain)
+    }
+
     /// True when the count is complete enough to decide (counted with yes and no, or unanimous).
     public var isComplete: Bool {
         switch mode {
         case .offen: return false
-        case .einstimmig: return true
+        case .einstimmig, .einstimmigAbgelehnt: return true
         case .gezaehlt: return yes != nil && no != nil
         }
     }
@@ -147,6 +153,7 @@ public struct VoteTally: Codable, Equatable, Sendable {
         switch mode {
         case .offen: return nil
         case .einstimmig: return yes.map { $0 + (abstain ?? 0) }
+        case .einstimmigAbgelehnt: return no.map { $0 + (abstain ?? 0) }
         case .gezaehlt:
             guard let yes, let no else { return nil }
             return yes + no + (abstain ?? 0)
@@ -161,6 +168,10 @@ public enum ResolutionKind: String, Codable, CaseIterable, Sendable {
     case satzungsaenderung
     case wahl
     case entlastung
+    /// Change of the club's purpose: BGB § 33 Abs. 1 S. 2 asks for the consent of all members.
+    case zweckaenderung
+    /// Dissolution of the club: BGB § 41, three quarters of the votes cast.
+    case aufloesung
 
     public var title: String {
         switch self {
@@ -168,8 +179,13 @@ public enum ResolutionKind: String, Codable, CaseIterable, Sendable {
         case .satzungsaenderung: return "Satzungsänderung"
         case .wahl: return "Wahl"
         case .entlastung: return "Entlastung"
+        case .zweckaenderung: return "Zweckänderung"
+        case .aufloesung: return "Auflösung des Vereins"
         }
     }
+
+    /// Kinds whose required majority is printed in the protocol.
+    public var printsRequirement: Bool { self == .satzungsaenderung || self == .zweckaenderung || self == .aufloesung }
 }
 
 public enum ResolutionOutcome: String, Codable, CaseIterable, Sendable {
@@ -307,19 +323,91 @@ public struct AgendaMarker: Codable, Equatable, Sendable {
     }
 }
 
+/// The recording stopped for a while (phone call, alarm): `atSeconds` is the position in the file, `pausedSeconds`
+/// how long it was interrupted in real time (nil if unknown).
+public struct RecordingGap: Codable, Equatable, Sendable {
+    public var atSeconds: Double
+    public var pausedSeconds: Double?
+
+    public init(atSeconds: Double, pausedSeconds: Double?) {
+        self.atSeconds = atSeconds
+        self.pausedSeconds = pausedSeconds
+    }
+}
+
+/// A stretch of the recording in seconds.
+public struct AudioSpan: Codable, Equatable, Sendable {
+    public var start: Double
+    public var end: Double
+    public var length: Double { end - start }
+
+    public init(start: Double, end: Double) {
+        self.start = start
+        self.end = end
+    }
+}
+
 public struct RecordingInfo: Codable, Equatable, Sendable {
     /// File name inside the app's recordings folder.
     public var fileName: String
     public var startedAt: Date
-    /// Nil while recording or when the app was closed during the recording.
+    /// Nil while recording or when the app was closed during the recording (until it is recovered).
     public var duration: Double?
     public var markers: [AgendaMarker]
+    /// The app was closed during the recording; the file was recovered at the next launch.
+    public var recovered: Bool
+    public var gaps: [RecordingGap]
+    /// The audio was deleted after the protocol was finished; markers and transcript stay.
+    public var audioDeleted: Bool
+    /// A previous recording of the same meeting, deleted only once this one was stopped properly.
+    public var replacesFileName: String?
 
-    public init(fileName: String, startedAt: Date, duration: Double? = nil, markers: [AgendaMarker] = []) {
+    public init(fileName: String, startedAt: Date, duration: Double? = nil, markers: [AgendaMarker] = [],
+                recovered: Bool = false, gaps: [RecordingGap] = [], audioDeleted: Bool = false,
+                replacesFileName: String? = nil) {
         self.fileName = fileName
         self.startedAt = startedAt
         self.duration = duration
         self.markers = markers
+        self.recovered = recovered
+        self.gaps = gaps
+        self.audioDeleted = audioDeleted
+        self.replacesFileName = replacesFileName
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        fileName = c.value(.fileName, "")
+        startedAt = c.value(.startedAt, Date(timeIntervalSince1970: 0))
+        duration = c.optional(.duration)
+        markers = c.value(.markers, [])
+        recovered = c.value(.recovered, false)
+        gaps = c.value(.gaps, [])
+        audioDeleted = c.value(.audioDeleted, false)
+        replacesFileName = c.optional(.replacesFileName)
+    }
+
+    /// True while recording, or after the app was closed during a recording that has not been recovered yet.
+    public var isUnfinished: Bool { duration == nil && !audioDeleted }
+}
+
+/// What to do with a recording the app was closed during (crash, battery, swiped away).
+public enum RecordingRecovery {
+    /// `fileDuration` is the length of audio readable from the file, nil if the file is missing or unreadable.
+    /// Returns true when something changed.
+    @discardableResult
+    public static func recover(_ meeting: inout Meeting, fileDuration: Double?) -> Bool {
+        guard var rec = meeting.recording, rec.isUnfinished else { return false }
+        if let d = fileDuration, d > 0 {
+            rec.duration = d
+            rec.recovered = true
+            // TOP changes after the end of the readable audio cannot be used.
+            rec.markers = rec.markers.filter { $0.seconds <= d }
+            meeting.recording = rec
+        } else {
+            meeting.recording = nil
+        }
+        return true
     }
 }
 
@@ -357,6 +445,10 @@ public struct Meeting: Codable, Identifiable, Equatable, Sendable {
     public var recording: RecordingInfo?
     public var transcript: [TranscriptSegment]
     public var transcriptionState: TranscriptionState
+    /// Pieces of the recording the recogniser could not read; they can be tried again on their own.
+    public var untranscribedChunks: [AudioSpan]
+    /// How many pieces the last transcription had.
+    public var transcriptChunkCount: Int
     public var createdAt: Date
 
     public init(id: UUID = UUID(), vereinName: String = "", kind: MeetingKind = .mitgliederversammlung, date: Date,
@@ -365,7 +457,7 @@ public struct Meeting: Codable, Identifiable, Equatable, Sendable {
                 gaesteAnzahl: Int? = nil, gaesteNamen: String = "", einladung: Invitation = Invitation(),
                 agenda: [AgendaItem] = [], rules: SatzungRules = SatzungRules(), recording: RecordingInfo? = nil,
                 transcript: [TranscriptSegment] = [], transcriptionState: TranscriptionState = .keine,
-                createdAt: Date = Date()) {
+                untranscribedChunks: [AudioSpan] = [], transcriptChunkCount: Int = 0, createdAt: Date = Date()) {
         self.id = id
         self.vereinName = vereinName
         self.kind = kind
@@ -385,6 +477,8 @@ public struct Meeting: Codable, Identifiable, Equatable, Sendable {
         self.recording = recording
         self.transcript = transcript
         self.transcriptionState = transcriptionState
+        self.untranscribedChunks = untranscribedChunks
+        self.transcriptChunkCount = transcriptChunkCount
         self.createdAt = createdAt
     }
 
@@ -409,6 +503,8 @@ public struct Meeting: Codable, Identifiable, Equatable, Sendable {
         recording = c.optional(.recording)
         transcript = c.value(.transcript, [])
         transcriptionState = c.value(.transcriptionState, .keine)
+        untranscribedChunks = c.value(.untranscribedChunks, [])
+        transcriptChunkCount = c.value(.transcriptChunkCount, 0)
         createdAt = c.value(.createdAt, Date(timeIntervalSince1970: 0))
     }
 

@@ -100,13 +100,13 @@ public enum SampleData {
 
     /// Protocol texts as the Schriftführerin would finally write them.
     static let finalNotes: [String] = [
-        "Der Vorsitzende Jürgen Albrecht eröffnet die Versammlung und begrüßt die Mitglieder sowie Herrn Brandt vom Bezirksverband Leipzig. Gegen die Tagesordnung gibt es keine Einwände.",
-        "Der Vorsitzende berichtet über das Jahr 2025: Die Hauptwasserleitung im Weg C wurde in zwei Arbeitseinsätzen für rund 4.300 € erneuert. Drei Parzellen wurden neu verpachtet, auf der Warteliste stehen sieben Namen. Elf Mitglieder haben ihre Gemeinschaftsstunden nicht geleistet und zahlen 15 € je fehlende Stunde. Die Stadt erhöht die Pacht ab 2027 um 6 %.",
-        "Der Kassenwart Klaus Peters legt den Kassenbericht vor: Einnahmen 21.480 €, Ausgaben 23.115 €, Fehlbetrag 1.635 €, vor allem wegen der Wasserleitung. Kassenbestand am 31.12.2025: 8.912 €. Die Kassenprüfer Frau Hoffmann und Herr Yilmaz haben die Kasse am 10. Januar geprüft und keine Beanstandungen gefunden. Sie empfehlen die Entlastung des Vorstands.",
-        "Herr Yilmaz beantragt die Entlastung des Vorstands. Die Vorstandsmitglieder stimmen nicht mit.",
-        "Klaus Peters kandidiert nach zwölf Jahren als Kassenwart nicht erneut; die Versammlung dankt ihm. Vorgeschlagen wird Sabine Wendt (Parzelle 27). Weitere Vorschläge gibt es nicht. Gewählt wird offen per Handzeichen.",
-        "Wegen der neuen Leitung und höherer Wasserpreise der Stadtwerke reicht die Umlage von 18 € je Parzelle nicht mehr. Frau Schubert fragt nach einer Abrechnung nach Verbrauch; dafür wären geeichte Wasseruhren für etwa 120 € je Parzelle nötig. Der Vorstand prüft das für 2027. Herr Lehmann hält die Erhöhung für Rentner zu hoch.",
-        "Herbstputz am 10. Oktober, 10 Uhr am Vereinsheim. Hecken zum Weg bitte bis Ende Juni schneiden. Der Bezirksverband bietet im April eine Schulung zum Obstbaumschnitt an (Anmeldung bei Herrn Brandt).",
+        "Der Vorsitzende Jürgen Albrecht eröffnete die Versammlung und begrüßte die Mitglieder sowie Herrn Brandt vom Bezirksverband Leipzig. Gegen die Tagesordnung gab es keine Einwände.",
+        "Der Vorsitzende berichtete über das Jahr 2025: Die Hauptwasserleitung im Weg C wurde in zwei Arbeitseinsätzen für rund 4.300 € erneuert. Drei Parzellen wurden neu verpachtet, auf der Warteliste stehen sieben Namen. Elf Mitglieder haben ihre Gemeinschaftsstunden nicht geleistet und zahlen 15 € je fehlende Stunde. Die Stadt erhöht die Pacht ab 2027 um 6 %.",
+        "Der Kassenwart Klaus Peters legte den Kassenbericht vor: Einnahmen 21.480 €, Ausgaben 23.115 €, Fehlbetrag 1.635 €, vor allem wegen der Wasserleitung. Kassenbestand am 31.12.2025: 8.912 €. Die Kassenprüfer Frau Hoffmann und Herr Yilmaz haben die Kasse am 10. Januar geprüft und keine Beanstandungen gefunden. Sie empfahlen die Entlastung des Vorstands.",
+        "Herr Yilmaz beantragte die Entlastung des Vorstands. Die Vorstandsmitglieder stimmten nicht mit.",
+        "Klaus Peters kandidierte nach zwölf Jahren als Kassenwart nicht erneut; die Versammlung dankte ihm. Vorgeschlagen wurde Sabine Wendt (Parzelle 27). Weitere Vorschläge gab es nicht. Gewählt wurde offen per Handzeichen.",
+        "Wegen der neuen Leitung und höherer Wasserpreise der Stadtwerke reicht die Umlage von 18 € je Parzelle nicht mehr. Frau Schubert fragte nach einer Abrechnung nach Verbrauch; dafür wären geeichte Wasseruhren für etwa 120 € je Parzelle nötig. Der Vorstand prüft das für 2027. Herr Lehmann hielt die Erhöhung für Rentner zu hoch.",
+        "Herbstputz am 10. Oktober, 10 Uhr am Vereinsheim. Die Hecken zum Weg sollen bis Ende Juni geschnitten werden. Der Bezirksverband bietet im April eine Schulung zum Obstbaumschnitt an (Anmeldung bei Herrn Brandt).",
     ]
 
     /// Fixed ids so screenshot scenes can open a given TOP.

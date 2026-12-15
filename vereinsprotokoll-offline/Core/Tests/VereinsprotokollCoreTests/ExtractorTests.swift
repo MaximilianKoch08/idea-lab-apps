@@ -144,7 +144,7 @@ final class VoteExtractorTests: XCTestCase {
     }
 
     func testEntlastungAndSatzungKinds() {
-        XCTAssertEqual(one("Der Vorstand ist mit achtzehn Ja-Stimmen, einer Nein-Stimme und vier Enthaltungen entlastet.")?.kind, .entlastung)
+        XCTAssertEqual(one("Der Vorstand war mit achtzehn Ja-Stimmen, einer Nein-Stimme und vier Enthaltungen entlastet.")?.kind, .entlastung)
         let p = one("Der Vorstand beantragt eine Änderung der Satzung in Paragraf 7. Die Satzungsänderung ist mit 19 Ja, 2 Nein und 2 Enthaltungen angenommen.")
         XCTAssertEqual(p?.kind, .satzungsaenderung)
         XCTAssertEqual(p?.votes, .counted(19, 2, 2))

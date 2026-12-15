@@ -84,11 +84,7 @@ public enum TranscriptAssigner {
 
 /// Splits a recording into pieces short enough for on-device recognition, cutting at TOP changes first.
 public enum ChunkPlanner {
-    public struct Chunk: Equatable, Sendable {
-        public var start: Double
-        public var end: Double
-        public var length: Double { end - start }
-    }
+    public typealias Chunk = AudioSpan
 
     public static func plan(duration: Double, markers: [AgendaMarker], maxLength: Double = 55) -> [Chunk] {
         guard duration > 0, maxLength > 0 else { return [] }
@@ -113,10 +109,13 @@ public enum ChunkPlanner {
 /// Fills a meeting from its transcript: excerpts per TOP, vote proposals as drafts, and extractive summaries for TOPs
 /// that have no text yet. Never touches confirmed resolutions or notes the user wrote.
 public enum MeetingAnalysis {
+    /// `failed` are the pieces the recogniser could not read; `chunkCount` how many pieces there were in total.
     public static func apply(transcript: [TranscriptSegment], to meeting: inout Meeting, summarize: Bool = true,
-                             maxSummarySentences: Int = 3) {
+                             maxSummarySentences: Int = 3, failed: [AudioSpan] = [], chunkCount: Int? = nil) {
         meeting.transcript = transcript
         meeting.transcriptionState = .fertig
+        meeting.untranscribedChunks = failed
+        if let chunkCount { meeting.transcriptChunkCount = chunkCount }
         let markers = meeting.recording?.markers ?? []
         let excerpts = TranscriptAssigner.excerpts(transcript, markers: markers, agenda: meeting.agenda)
         for i in meeting.agenda.indices {
@@ -136,6 +135,18 @@ public enum MeetingAnalysis {
                 }
             }
         }
+    }
+
+    /// After retrying the pieces that failed: replaces what was in `retried` with the new segments, keeps the rest,
+    /// and recomputes excerpts and drafts. `stillFailed` are the pieces that failed again.
+    public static func applyRetry(newSegments: [TranscriptSegment], retried: [AudioSpan], stillFailed: [AudioSpan],
+                                  to meeting: inout Meeting) {
+        func inRetried(_ seg: TranscriptSegment) -> Bool {
+            retried.contains { seg.midpoint >= $0.start && seg.midpoint < $0.end }
+        }
+        let kept = meeting.transcript.filter { !inRetried($0) }
+        let merged = (kept + newSegments).sorted { $0.start < $1.start }
+        apply(transcript: merged, to: &meeting, failed: stillFailed)
     }
 
     /// Moves a draft into the confirmed resolutions (after the user checked or edited it).

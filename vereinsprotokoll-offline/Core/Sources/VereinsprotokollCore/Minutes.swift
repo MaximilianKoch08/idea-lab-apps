@@ -107,13 +107,13 @@ public enum MinutesRenderer {
         var attendance: String
         if let present = m.anwesend {
             if let total = m.mitgliederGesamt {
-                attendance = "Anwesend sind \(present) von \(total) \(m.kind.membersDative)"
+                attendance = "Anwesend waren \(present) von \(total) \(m.kind.membersDative)"
             } else {
-                attendance = "Anwesend sind \(present) \(isBoard ? "Vorstandsmitglieder" : "stimmberechtigte Mitglieder")"
+                attendance = "Anwesend waren \(present) \(isBoard ? "Vorstandsmitglieder" : "stimmberechtigte Mitglieder")"
             }
             attendance += isBoard ? "." : " (siehe Anwesenheitsliste)."
         } else {
-            attendance = "Die Zahl der Anwesenden ist nicht festgehalten."
+            attendance = "Die Zahl der Anwesenden wurde nicht festgehalten."
         }
         let guestNames = m.gaesteNamen.trimmingCharacters(in: .whitespacesAndNewlines)
         if let g = m.gaesteAnzahl, g > 0 {
@@ -125,7 +125,9 @@ public enum MinutesRenderer {
         blocks.append(.paragraph(invitationSentence(m)))
         let q = Quorum.evaluate(m)
         var quorumText = q.sentence
-        if q.status != .beschlussfaehig || m.rules.quorum.kind != .keine { quorumText += " " + q.detail }
+        if q.status == .nichtBeschlussfaehig || (q.status == .beschlussfaehig && m.rules.quorum.kind != .keine) {
+            quorumText += " " + q.detail
+        }
         blocks.append(.paragraph(quorumText))
 
         // Agenda.
@@ -146,8 +148,6 @@ public enum MinutesRenderer {
                     let p = para.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !p.isEmpty { blocks.append(.paragraph(p)) }
                 }
-            } else if item.resolutions.isEmpty {
-                blocks.append(.paragraph("Ohne Aussprache."))
             }
             for r in item.resolutions { blocks.append(.resolution(resolution(r, in: m))) }
         }
@@ -175,7 +175,7 @@ public enum MinutesRenderer {
         case .some(false):
             return "Die Einladung\(when.isEmpty ? "" : " vom" + when.dropFirst(3)) war nicht form- und fristgerecht."
         case .none:
-            if when.isEmpty { return "Ob form- und fristgerecht eingeladen wurde, ist nicht festgehalten." }
+            if when.isEmpty { return "Ob form- und fristgerecht eingeladen wurde, wurde nicht festgehalten." }
             return "\(to) wurde\(when) eingeladen."
         }
     }
@@ -193,8 +193,8 @@ public enum MinutesRenderer {
             if outcome == .angenommen {
                 let who = name.isEmpty ? "Die gewählte Person" : name
                 switch r.wahlAngenommen {
-                case .some(true): extra.append("\(who) nimmt die Wahl an.")
-                case .some(false): extra.append("\(who) nimmt die Wahl nicht an.")
+                case .some(true): extra.append("\(who) nahm die Wahl an.")
+                case .some(false): extra.append("\(who) nahm die Wahl nicht an.")
                 case .none: break
                 }
             }
@@ -202,8 +202,8 @@ public enum MinutesRenderer {
             antrag = text.isEmpty ? missing : text
         }
         if !text.isEmpty || r.kind != .wahl { antrag = "Antrag: " + antrag }
-        if r.kind == .satzungsaenderung {
-            extra.insert("Erforderliche Mehrheit: \(m.rules.satzungsaenderung.description).", at: 0)
+        if r.kind.printsRequirement {
+            extra.insert("Erforderliche Mehrheit: \(m.rules.majority(for: r.kind).description).", at: 0)
         }
         let outcome = r.result ?? VoteEvaluator.evaluate(r, in: m).decision.outcome
         return ProtocolResolution(kindLabel: r.kind.title, antrag: antrag, voteLine: VoteText.line(r, in: m),

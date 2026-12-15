@@ -5,7 +5,7 @@ final class QuorumTests: XCTestCase {
     func testNoMinimumGivesTheStandardSentence() {
         let r = Quorum.evaluate(rule: .keine, members: 41, present: 23)
         XCTAssertEqual(r.status, .beschlussfaehig)
-        XCTAssertEqual(r.sentence, "Die Versammlung ist mit 23 von 41 stimmberechtigten Mitgliedern beschlussfähig.")
+        XCTAssertEqual(r.sentence, "Die Versammlung war mit 23 von 41 stimmberechtigten Mitgliedern beschlussfähig.")
         XCTAssertNil(r.required)
     }
 
@@ -15,14 +15,14 @@ final class QuorumTests: XCTestCase {
         let r = Quorum.evaluate(rule: .mindestens(25), members: 41, present: 23)
         XCTAssertEqual(r.status, .nichtBeschlussfaehig)
         XCTAssertEqual(r.required, 25)
-        XCTAssertEqual(r.sentence, "Die Versammlung ist mit 23 von 41 stimmberechtigten Mitgliedern nicht beschlussfähig.")
+        XCTAssertEqual(r.sentence, "Die Versammlung war mit 23 von 41 stimmberechtigten Mitgliedern nicht beschlussfähig.")
         XCTAssertTrue(r.detail.contains("mindestens 25"))
     }
 
     func testFixedMinimumWorksWithoutTotal() {
         let r = Quorum.evaluate(rule: .mindestens(7), members: nil, present: 9)
         XCTAssertEqual(r.status, .beschlussfaehig)
-        XCTAssertEqual(r.sentence, "Die Versammlung ist mit 9 anwesenden Stimmberechtigten beschlussfähig.")
+        XCTAssertEqual(r.sentence, "Die Versammlung war mit 9 anwesenden Stimmberechtigten beschlussfähig.")
     }
 
     func testPercentRoundsUp() {
@@ -48,7 +48,7 @@ final class QuorumTests: XCTestCase {
     func testMissingAttendanceIsUnknown() {
         let r = Quorum.evaluate(rule: .keine, members: 41, present: nil)
         XCTAssertEqual(r.status, .unbekannt)
-        XCTAssertEqual(r.sentence, "Die Beschlussfähigkeit ist nicht festgestellt.")
+        XCTAssertEqual(r.sentence, "Die Beschlussfähigkeit wurde nicht festgestellt.")
     }
 
     func testMorePresentThanMembersIsFlagged() {
@@ -59,7 +59,7 @@ final class QuorumTests: XCTestCase {
 
     func testBoardMeetingWording() {
         let r = Quorum.evaluate(rule: .mehrAlsHaelfte, members: 5, present: 4, kind: .vorstandssitzung)
-        XCTAssertEqual(r.sentence, "Der Vorstand ist mit 4 von 5 Vorstandsmitgliedern beschlussfähig.")
+        XCTAssertEqual(r.sentence, "Der Vorstand war mit 4 von 5 Vorstandsmitgliedern beschlussfähig.")
     }
 }
 
