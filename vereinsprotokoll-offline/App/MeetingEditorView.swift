@@ -300,6 +300,10 @@ struct QuorumPicker: View {
             Stepper("Mindestens \(rule.value) Anwesende", value: $rule.value, in: 1...2000)
         case .prozent:
             Stepper("Mindestens \(rule.value) % der Mitglieder", value: $rule.value, in: 1...100)
+        case .nichtFestgelegt:
+            Text("Bitte die Regel aus Ihrer Satzung eintragen. Bis dahin kann die App die Beschlussfähigkeit nicht feststellen.")
+                .font(.footnote)
+                .foregroundStyle(Palette.warning)
         case .keine, .mehrAlsHaelfte:
             EmptyView()
         }

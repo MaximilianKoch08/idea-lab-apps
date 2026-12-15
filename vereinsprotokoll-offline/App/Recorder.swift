@@ -1,8 +1,11 @@
 import AVFoundation
 import Foundation
 import Observation
+import UIKit
 
-/// Records the meeting to an AAC file. Keeps running with the screen locked (audio background mode).
+/// Records the meeting to a CAF file with linear PCM (16 kHz, 16 bit, mono, about 115 MB an hour). PCM in CAF stays
+/// readable when the app is killed mid-recording (an AAC .m4a would not: its index is written only on stop).
+/// Keeps running with the screen locked (audio background mode).
 @MainActor
 @Observable
 final class Recorder {
@@ -25,6 +28,9 @@ final class Recorder {
     @ObservationIgnored private var recorder: AVAudioRecorder?
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var interruptionObserver: NSObjectProtocol?
+    @ObservationIgnored private var interruptedAt: Date?
+    /// Called when recording goes on after an interruption: position in the file and how long it was stopped.
+    @ObservationIgnored var onResumeAfterInterruption: ((_ atSeconds: Double, _ pausedSeconds: Double?) -> Void)?
 
     /// Where the file of the current recording is.
     private(set) var fileURL: URL?
@@ -56,11 +62,12 @@ final class Recorder {
             try session.setCategory(.record, mode: .default, options: [])
             try session.setActive(true)
             let settings: [String: Any] = [
-                AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
-                AVSampleRateKey: 22_050,
+                AVFormatIDKey: Int(kAudioFormatLinearPCM),
+                AVSampleRateKey: 16_000,
                 AVNumberOfChannelsKey: 1,
-                AVEncoderBitRateKey: 48_000,
-                AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+                AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsFloatKey: false,
+                AVLinearPCMIsBigEndianKey: false,
             ]
             if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
             let r = try AVAudioRecorder(url: url, settings: settings)
@@ -73,6 +80,9 @@ final class Recorder {
             fileURL = url
             state = .recording
             notice = nil
+            interruptedAt = nil
+            // The screen stays on so the elapsed time and the current TOP are visible; locking still works.
+            UIApplication.shared.isIdleTimerDisabled = true
             observeInterruptions()
             startTicker()
             return true
@@ -96,6 +106,11 @@ final class Recorder {
         if recorder?.record() == true {
             state = .recording
             notice = nil
+            if let since = interruptedAt {
+                interruptedAt = nil
+                let paused = Date().timeIntervalSince(since)
+                onResumeAfterInterruption?(recorder?.currentTime ?? elapsed, paused)
+            }
         } else {
             notice = "Die Aufnahme ließ sich nicht fortsetzen. Beenden Sie sie und starten Sie eine neue."
         }
@@ -115,6 +130,7 @@ final class Recorder {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         state = .finished
         level = 0
+        UIApplication.shared.isIdleTimerDisabled = false
         return duration
     }
 
@@ -157,13 +173,30 @@ final class Recorder {
             forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
         ) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-            let began = raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .began
+            let type = raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+            let optionsRaw = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            let shouldResume = AVAudioSession.InterruptionOptions(rawValue: optionsRaw).contains(.shouldResume)
             Task { @MainActor in
-                guard let self, began, self.state == .recording else { return }
-                // The system paused the recorder (phone call, alarm). Say so and wait for the user.
-                self.elapsed = self.recorder?.currentTime ?? self.elapsed
-                self.state = .paused
-                self.notice = "Die Aufnahme wurde unterbrochen, zum Beispiel durch einen Anruf. Tippen Sie auf „Weiter“, um fortzusetzen."
+                self?.handleInterruption(began: type == .began, ended: type == .ended, shouldResume: shouldResume)
+            }
+        }
+    }
+
+    private func handleInterruption(began: Bool, ended: Bool, shouldResume: Bool) {
+        if began, state == .recording {
+            // The system paused the recorder (phone call, alarm).
+            elapsed = recorder?.currentTime ?? elapsed
+            state = .paused
+            interruptedAt = Date()
+            notice = "Die Aufnahme ist unterbrochen, zum Beispiel durch einen Anruf. Danach läuft sie meist von selbst weiter, sonst tippen Sie auf „Weiter“."
+        } else if ended, state == .paused, interruptedAt != nil {
+            if shouldResume {
+                resume()
+                if state == .recording {
+                    notice = "Die Aufnahme war unterbrochen und läuft wieder. Die Lücke ist auf der Seite der Versammlung vermerkt."
+                }
+            } else {
+                notice = "Die Aufnahme ist unterbrochen. Tippen Sie auf „Weiter“, um fortzusetzen."
             }
         }
     }

@@ -11,6 +11,7 @@ struct MeetingView: View {
     @State private var showDetails = false
     @State private var showAgenda = false
     @State private var confirmNewRecording = false
+    @State private var confirmDeleteAudio = false
 
     var body: some View {
         if let m = store.meeting(meetingID) {
@@ -99,16 +100,42 @@ struct MeetingView: View {
                     Text(recordingDetail(rec))
                         .font(.footnote)
                         .foregroundStyle(Palette.muted)
-                }
-                transcriptRows(m)
-                Button("Neu aufnehmen …") { confirmNewRecording = true }
-                    .foregroundStyle(Palette.muted)
-                    .confirmationDialog("Die bisherige Aufnahme wird ersetzt.", isPresented: $confirmNewRecording,
-                                        titleVisibility: .visible) {
-                        Button("Neu aufnehmen", role: .destructive) { path.append(.recording(m.id)) }
-                    } message: {
-                        Text("Abschrift und erkannte Beschlüsse bleiben, bis Sie eine neue Abschrift erstellen.")
+                    if rec.recovered {
+                        Label("Aufnahme wiederhergestellt: Die App wurde während der Aufnahme beendet. Was danach gesagt wurde, fehlt.",
+                              systemImage: "exclamationmark.circle")
+                            .font(.footnote)
+                            .foregroundStyle(Palette.warning)
                     }
+                    ForEach(Array(rec.gaps.enumerated()), id: \.offset) { _, gap in
+                        Label("Unterbrochen bei \(GermanFormat.elapsed(gap.atSeconds))"
+                              + (gap.pausedSeconds.map { " für etwa \(GermanFormat.duration($0))" } ?? ""),
+                              systemImage: "pause.circle")
+                            .font(.footnote)
+                            .foregroundStyle(Palette.warning)
+                    }
+                }
+                if rec.audioDeleted {
+                    Text("Die Tonaufnahme wurde gelöscht. Abschrift und Protokoll bleiben.")
+                        .font(.footnote)
+                        .foregroundStyle(Palette.muted)
+                } else {
+                    transcriptRows(m)
+                    Button("Neu aufnehmen …") { confirmNewRecording = true }
+                        .foregroundStyle(Palette.muted)
+                        .confirmationDialog("Neu aufnehmen?", isPresented: $confirmNewRecording,
+                                            titleVisibility: .visible) {
+                            Button("Neu aufnehmen", role: .destructive) { path.append(.recording(m.id)) }
+                        } message: {
+                            Text("Die bisherige Aufnahme bleibt erhalten, bis die neue beendet ist; dann wird sie ersetzt. Abschrift und Beschlüsse bleiben, bis Sie eine neue Abschrift erstellen.")
+                        }
+                    Button("Aufnahme löschen …", role: .destructive) { confirmDeleteAudio = true }
+                        .confirmationDialog("Tonaufnahme löschen?", isPresented: $confirmDeleteAudio,
+                                            titleVisibility: .visible) {
+                            Button("Tonaufnahme löschen", role: .destructive) { store.deleteAudio(of: m.id) }
+                        } message: {
+                            Text("Die Tonaufnahme wird von diesem Gerät gelöscht. Abschrift und Protokoll bleiben. Das lässt sich nicht rückgängig machen.")
+                        }
+                }
             } else {
                 Button {
                     path.append(.recording(m.id))
@@ -121,7 +148,10 @@ struct MeetingView: View {
         } header: {
             Text("Aufnahme")
         } footer: {
-            if m.recording == nil {
+            if let rec = m.recording, !rec.audioDeleted, rec.duration != nil,
+               !Pruefung.hinweise(m).contains(where: { $0.schwere == .fehlt }) {
+                Text("Das Protokoll ist vollständig. Die Tonaufnahme wird dafür nicht mehr gebraucht; aus Datenschutzgründen können Sie sie jetzt löschen.")
+            } else if m.recording == nil {
                 Text(m.agenda.isEmpty
                      ? "Legen Sie zuerst die Tagesordnung an. Während der Aufnahme tippen Sie bei jedem neuen Punkt auf „Nächster TOP“."
                      : "Während der Aufnahme tippen Sie bei jedem neuen Punkt auf „Nächster TOP“. So landet alles beim richtigen TOP.")
@@ -136,7 +166,7 @@ struct MeetingView: View {
                 Text(transcriber.statusText)
                     .foregroundStyle(Palette.ink)
                 ProgressView(value: transcriber.progress)
-                Text("Das dauert etwa ein Viertel der Aufnahmelänge. Lassen Sie die App dabei geöffnet.")
+                Text("Das dauert etwa ein Viertel der Aufnahmelänge. Lassen Sie die App dabei geöffnet; der Bildschirm bleibt so lange an.")
                     .font(.footnote)
                     .foregroundStyle(Palette.muted)
                 Button("Abbrechen", role: .cancel) { transcriber.cancel() }
@@ -153,8 +183,27 @@ struct MeetingView: View {
             case .keine:
                 startTranscriptionButton(m, label: "Abschrift erstellen")
             case .fertig:
-                Label("Abschrift fertig, auf die TOPs verteilt", systemImage: "checkmark")
-                    .foregroundStyle(Palette.ink)
+                if m.untranscribedChunks.isEmpty {
+                    Label("Abschrift fertig, auf die TOPs verteilt", systemImage: "checkmark")
+                        .foregroundStyle(Palette.ink)
+                } else {
+                    let n = m.untranscribedChunks.count
+                    let total = max(m.transcriptChunkCount, n)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Abschrift mit Lücken: \(n) von \(total) Abschnitten nicht erkannt")
+                            .foregroundStyle(Palette.warning)
+                        Text("Ab " + m.untranscribedChunks.prefix(4).map { GermanFormat.elapsed($0.start) }.joined(separator: ", ")
+                             + (n > 4 ? " …" : ""))
+                            .font(.footnote)
+                            .foregroundStyle(Palette.muted)
+                    }
+                    Button {
+                        transcriber.start(meetingID: m.id, store: store, onlyFailed: true)
+                    } label: {
+                        Label("Nur die fehlenden Abschnitte erneut versuchen", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(transcriber.isBusy)
+                }
                 startTranscriptionButton(m, label: "Abschrift neu erstellen")
                     .foregroundStyle(Palette.muted)
             case .nichtVerfuegbar:
@@ -176,8 +225,10 @@ struct MeetingView: View {
 
     private func recordingDetail(_ rec: RecordingInfo) -> String {
         var parts: [String] = []
-        if let d = rec.duration { parts.append(GermanFormat.duration(d)) } else { parts.append("unterbrochen, Länge unbekannt") }
-        let changes = max(0, rec.markers.count - 1)
+        if let d = rec.duration, !rec.audioDeleted { parts.append(GermanFormat.duration(d)) }
+        else if rec.duration == nil { parts.append("Länge noch unbekannt") }
+        // Markers set again after an interruption name the same TOP; they are no change.
+        let changes = zip(rec.markers, rec.markers.dropFirst()).filter { $0.itemID != $1.itemID }.count
         parts.append(changes == 1 ? "1 TOP-Wechsel" : "\(changes) TOP-Wechsel")
         return parts.joined(separator: " · ")
     }

@@ -142,7 +142,7 @@ public enum SampleData {
         if stage == .geplant { return m }
 
         m.recording = RecordingInfo(
-            fileName: "\(meetingID.uuidString).m4a", startedAt: GermanFormat.day(2026, 3, 13, hour: 19, minute: 2),
+            fileName: "Aufnahme-Jahreshauptversammlung-13-03-2026-190212.caf", startedAt: GermanFormat.day(2026, 3, 13, hour: 19, minute: 2),
             duration: recordingLength,
             markers: markerSeconds.enumerated().map { AgendaMarker(itemID: itemID($0.offset + 1), seconds: $0.element) })
         MeetingAnalysis.apply(transcript: transcript, to: &m)

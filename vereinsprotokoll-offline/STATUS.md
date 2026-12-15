@@ -62,14 +62,46 @@ iOS 17, iPhone and iPad.
     mode). Sample: Kleingartenverein Am Mühlbach e.V., Jahreshauptversammlung 13.03.2026, 41 members, 23 present,
     Entlastung 18/1/4, Kassenwartin Sabine Wendt 20/1/2, Wasserumlage 18 → 24 € 14/7/2.
 
+- 15 Dec 2026 (run 1, second part): fixes from an independent review. Core tests green (121). App still not
+  compiled.
+  - Recording survives the app being killed: linear PCM 16 kHz/16 bit mono in `.caf` (readable after an abrupt
+    stop, ~115 MB per hour) instead of AAC `.m4a`. At launch, unfinished recordings are recovered up to the last
+    readable moment ("Aufnahme wiederhergestellt", alert + note on the meeting page + Prüfhinweis); TOP markers past
+    the end are dropped; a missing file removes the recording.
+  - Re-recording writes a new file (time in the name); the old one is deleted only after the new `stop()`.
+  - Screen stays on while recording and transcribing (`isIdleTimerDisabled`); locking still works for recording.
+  - Transcription: "no speech" pieces count as empty, real failures are kept as `untranscribedChunks`; the meeting
+    page says "Abschrift mit Lücken: X von Y Abschnitten nicht erkannt" with "Nur die fehlenden Abschnitte erneut
+    versuchen" (merges into the existing transcript); Prüfhinweis lists where.
+  - Phone call: on `.ended` + `.shouldResume` the recording resumes by itself, the gap (position, length) is stored,
+    the current TOP is marked again, the meeting page and the Prüfhinweise show the gap.
+  - Votes: "einstimmig abgelehnt" is its own mode ("Alle dagegen" in the editor); "einstimmig … abgelehnt" is only
+    printed when nobody voted yes; the extractor no longer turns "einstimmig abgelehnt" into angenommen.
+  - Extractor: outcome words only count in vote talk (counts, einstimmig, "Wer ist dafür?") or with the motion as
+    subject ("Der Antrag ist angenommen"). "Die Gemeinde hat unseren Förderantrag abgelehnt", "Wie letztes Jahr
+    beschlossen" and "Der Vorstand wurde 2024 gewählt" are no longer proposals.
+  - Legal wording: board quorum defaults to "Nicht festgelegt" (Prüfhinweis "Bitte Satzungsregel eintragen"); no
+    "beschlussfähig" sentence when the invitation is marked not proper (the protocol says it must be checked);
+    "können unwirksam sein" instead of "in der Regel unwirksam"; no invented "Ohne Aussprache." for empty TOPs;
+    minutes in past tense (also the model prompt: Präteritum); new kinds Zweckänderung (consent of all members,
+    absent ones in writing, § 33 Abs. 1 S. 2 BGB, configurable) and Auflösung (3/4 of votes cast, § 41 BGB);
+    Entlastung: § 34 BGB note in the editor and a Prüfhinweis when everyone present voted.
+  - DSGVO: "Aufnahme löschen …" on the meeting page (suggested once the protocol is complete); transcript and
+    protocol stay. Consent hint before recording: "Wenn jemand widerspricht, nehmen Sie nicht auf."
+
 ## Next (builder can do)
 - FIRST: check the first CI run (app never compiled) and look at the screenshots.
 - APIs to double-check once it compiles: `LanguageModelSession(instructions:)` with a `String` and
   `respond(to:)` (Summarizer.swift), `AVAudioApplication.requestRecordPermission` (Recorder.swift),
-  `SFTranscriptionSegment.substringRange` mapping with punctuation (Transcriber.swift).
+  `SFTranscriptionSegment.substringRange` mapping with punctuation (Transcriber.swift), that
+  AVAudioFile really reads a `.caf` whose recorder was killed (test by force-quitting during a recording), and the
+  "no speech" error code 1110 in `kAFAssistantErrorDomain`.
 - Test a real recording (an hour, several speakers) for chunking speed and recognition quality; tune the chunk length.
-- Anwesenheitsliste: names of members present (and who left early, which changes the count for later votes).
-- Per-vote present count (people leave during long meetings); today all votes use the meeting's "anwesend".
+- Elections with several candidates (votes per candidate, Stichwahl, Blockwahl); today one candidate per Wahl.
+- Attendance changing during the evening: present count per vote (people arrive late and leave early); today all
+  votes use the meeting's "anwesend".
+- Anwesenheitsliste: names of members present, as an attachment to the protocol.
+- Storage: PCM is ~115 MB per hour; after transcription, offer to compress to AAC (or delete) to save space.
 - "Genehmigung des Protokolls der letzten Versammlung" as a ready-made resolution.
 - Satzungsänderung: field for the old and new wording side by side.
 - Export of all protocols of a year as one PDF for the Vereinsregister / Kassenprüfung.
@@ -92,8 +124,11 @@ iOS 17, iPhone and iPad.
   "ersetzt keine Rechtsberatung". Please have someone who knows Vereinsrecht (e.g. from a Landessportbund or
   Bezirksverband der Gartenfreunde) read the Prüfhinweise and the settings footers.
 - **Recording consent**: recording a meeting needs the consent of those present (§ 201 StGB). The recording screen
-  only says "Sagen Sie zu Beginn an, dass aufgenommen wird, und fragen Sie, ob alle einverstanden sind." A sentence
+  says "Sagen Sie vor dem Start an, dass aufgenommen wird, und fragen Sie, ob alle einverstanden sind. Wenn jemand
+  widerspricht, nehmen Sie nicht auf." A sentence
   in the protocol ("Die Versammlung ist mit der Tonaufnahme einverstanden; sie wird nach Genehmigung des Protokolls
   gelöscht.") and a "delete audio after signing" button would be better. Your call on wording.
+- **Board quorum default**: now "Nicht festgelegt" until the club enters its rule (the critic's advice); every
+  board meeting shows a Prüfhinweis until then. Alternative: default to the BGB reading (no minimum). Your call.
 - **Backups**: audio is excluded from iCloud/computer backups (privacy); the protocols themselves are backed up with
   the device like any app data. Fine, or exclude everything?

@@ -55,8 +55,8 @@ struct RecordingView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Text(recorder.state == .idle
-                     ? "Sagen Sie zu Beginn an, dass aufgenommen wird, und fragen Sie, ob alle einverstanden sind. Legen Sie das iPhone mitten auf den Tisch. Der Bildschirm darf ausgehen, die Aufnahme läuft weiter. Sie bleibt auf diesem iPhone."
-                     : "Der Bildschirm darf ausgehen, die Aufnahme läuft weiter. Sie bleibt auf diesem iPhone.")
+                     ? "Sagen Sie vor dem Start an, dass aufgenommen wird, und fragen Sie, ob alle einverstanden sind. Wenn jemand widerspricht, nehmen Sie nicht auf. Legen Sie das iPhone mitten auf den Tisch. Die Aufnahme bleibt auf diesem iPhone."
+                     : "Der Bildschirm bleibt an. Sie können das iPhone trotzdem sperren, die Aufnahme läuft weiter. Sie bleibt auf diesem iPhone.")
                     .font(.footnote)
                     .foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -200,17 +200,34 @@ struct RecordingView: View {
         guard let first = m.agenda.first else { return }
         starting = true
         defer { starting = false }
-        let fileName = Store.newRecordingFileName(for: m)
+        let fileName = Store.newRecordingFileName(for: m, now: store.now)
         Store.prepareRecordingsFolder()
         guard await recorder.start(url: Store.recordingURL(fileName)) else { return }
         currentIndex = 0
         let startedAt = store.now
+        let meetingID = m.id
+        recorder.onResumeAfterInterruption = { [store] at, paused in
+            // Note the gap, and mark the current TOP again so the transcript after the gap lands right.
+            store.edit(meetingID, immediately: true) { meeting in
+                meeting.recording?.gaps.append(RecordingGap(atSeconds: at, pausedSeconds: paused))
+                if let current = meeting.recording?.markers.last?.itemID {
+                    meeting.recording?.markers.append(AgendaMarker(itemID: current, seconds: at))
+                }
+            }
+        }
         store.edit(m.id, immediately: true) { meeting in
-            if let old = meeting.recording?.fileName, old != fileName {
-                try? FileManager.default.removeItem(at: Store.recordingURL(old))
+            // The previous recording is only deleted once this one has been stopped properly (see finish()).
+            var previous: String? = nil
+            if let old = meeting.recording, !old.audioDeleted, old.fileName != fileName {
+                previous = old.replacesFileName ?? old.fileName
+                if let older = old.replacesFileName, older != old.fileName {
+                    // An earlier attempt that never finished: the oldest complete recording is kept.
+                    try? FileManager.default.removeItem(at: Store.recordingURL(old.fileName))
+                }
             }
             meeting.recording = RecordingInfo(fileName: fileName, startedAt: startedAt, duration: nil,
-                                              markers: [AgendaMarker(itemID: first.id, seconds: 0)])
+                                              markers: [AgendaMarker(itemID: first.id, seconds: 0)],
+                                              replacesFileName: previous)
             // The protocol needs the real start time.
             meeting.beginn = Clock.time(of: startedAt)
             meeting.transcriptionState = .keine
@@ -238,7 +255,14 @@ struct RecordingView: View {
     private func finish() {
         let duration = recorder.stop()
         if recorder.isDemo { return }
-        store.edit(meetingID, immediately: true) { $0.recording?.duration = duration }
+        guard duration > 0 else { return }
+        var replaced: String?
+        store.edit(meetingID, immediately: true) { meeting in
+            meeting.recording?.duration = duration
+            replaced = meeting.recording?.replacesFileName
+            meeting.recording?.replacesFileName = nil
+        }
+        if let replaced { try? FileManager.default.removeItem(at: Store.recordingURL(replaced)) }
     }
 }
 

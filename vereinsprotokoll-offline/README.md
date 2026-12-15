@@ -35,6 +35,6 @@ hand during the meeting and typing them up at night. The app uses "Sie", large b
 - Flags more votes than members present and an announced result that contradicts the count.
 
 ## Code
-- `Core/`: Swift package `VereinsprotokollCore`, Foundation only, tested on Linux (`swift test`, 98 tests).
+- `Core/`: Swift package `VereinsprotokollCore`, Foundation only, tested on Linux (`swift test`, 121 tests).
 - `App/`: SwiftUI app, `project.yml` for XcodeGen. Bundle id `de.maxkoch.vereinsprotokoll`.
 - Workflow: `.github/workflows/vereinsprotokoll-offline.yml` (core tests on Linux, simulator build, screenshots).

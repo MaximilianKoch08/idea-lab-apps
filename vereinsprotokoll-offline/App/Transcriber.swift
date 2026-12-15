@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import Observation
 import Speech
+import UIKit
 import VereinsprotokollCore
 
 /// Turns the recording into text on the device. Never falls back to Apple's servers: if German cannot be recognised
@@ -26,8 +27,10 @@ final class Transcriber {
         return r.supportsOnDeviceRecognition
     }
 
-    func start(meetingID: UUID, store: Store) {
-        guard !isBusy, let rec = store.meeting(meetingID)?.recording else { return }
+    /// `onlyFailed`: try again only the pieces that could not be read last time.
+    func start(meetingID: UUID, store: Store, onlyFailed: Bool = false) {
+        guard !isBusy, let m = store.meeting(meetingID), let rec = m.recording, !rec.audioDeleted else { return }
+        let retry: [AudioSpan]? = onlyFailed && !m.untranscribedChunks.isEmpty ? m.untranscribedChunks : nil
         self.meetingID = meetingID
         isBusy = true
         problem = nil
@@ -36,7 +39,8 @@ final class Transcriber {
         let url = Store.recordingURL(rec.fileName)
         let markers = rec.markers
         task = Task { [weak self] in
-            await self?.run(meetingID: meetingID, url: url, markers: markers, knownDuration: rec.duration, store: store)
+            await self?.run(meetingID: meetingID, url: url, markers: markers, knownDuration: rec.duration, store: store,
+                            retry: retry)
         }
     }
 
@@ -46,8 +50,12 @@ final class Transcriber {
 
     // MARK: Work
 
-    private func run(meetingID: UUID, url: URL, markers: [AgendaMarker], knownDuration: Double?, store: Store) async {
+    private func run(meetingID: UUID, url: URL, markers: [AgendaMarker], knownDuration: Double?, store: Store,
+                     retry: [AudioSpan]?) async {
+        // Keep the screen on: iOS may stop the work when the phone locks itself.
+        UIApplication.shared.isIdleTimerDisabled = true
         defer {
+            UIApplication.shared.isIdleTimerDisabled = false
             isBusy = false
             task = nil
         }
@@ -74,14 +82,14 @@ final class Transcriber {
         let sampleRate = source.processingFormat.sampleRate
         let fileDuration = Double(source.length) / sampleRate
         let duration = min(knownDuration ?? fileDuration, fileDuration)
-        let chunks = ChunkPlanner.plan(duration: duration, markers: markers, maxLength: 55)
+        let chunks = retry ?? ChunkPlanner.plan(duration: duration, markers: markers, maxLength: 55)
         guard !chunks.isEmpty else {
             problem = "Die Aufnahme ist leer."
             return
         }
 
         var segments: [TranscriptSegment] = []
-        var failures = 0
+        var failed: [AudioSpan] = []
         for (i, chunk) in chunks.enumerated() {
             if Task.isCancelled {
                 problem = "Abschrift abgebrochen. Bisher Erkanntes wurde nicht übernommen."
@@ -92,7 +100,7 @@ final class Transcriber {
             do {
                 let piece = try Transcriber.writeChunk(source, start: chunk.start, end: chunk.end, index: i)
                 defer { try? FileManager.default.removeItem(at: piece) }
-                if let words = try await Transcriber.recognize(piece, with: recognizer) {
+                if let words = try await Transcriber.recognizeAllowingSilence(piece, with: recognizer) {
                     let local = TranscriptBuilder.segments(from: words)
                     segments += TranscriptBuilder.shifted(local, by: chunk.start)
                 }
@@ -100,20 +108,30 @@ final class Transcriber {
                 problem = "Abschrift abgebrochen. Bisher Erkanntes wurde nicht übernommen."
                 return
             } catch {
-                // Silence or noise in one piece is no reason to stop; count it.
-                failures += 1
+                // One unreadable piece is no reason to stop; it is listed and can be retried on its own.
+                failed.append(chunk)
             }
         }
+        if let retry {
+            progress = 1
+            store.edit(meetingID, immediately: true) { m in
+                MeetingAnalysis.applyRetry(newSegments: segments, retried: retry, stillFailed: failed, to: &m)
+            }
+            if !failed.isEmpty {
+                problem = "\(failed.count) von \(retry.count) Abschnitten wurden wieder nicht erkannt. Tragen Sie dort bitte selbst nach."
+            }
+            return
+        }
         if segments.isEmpty {
-            problem = failures == chunks.count
-                ? "In der Aufnahme wurde keine Sprache erkannt. Lag das iPhone weit weg von den Sprechenden?"
-                : "In der Aufnahme wurde keine Sprache erkannt."
+            problem = failed.count == chunks.count
+                ? "Die Aufnahme ließ sich nicht in Text umwandeln. Bitte noch einmal versuchen."
+                : "In der Aufnahme wurde keine Sprache erkannt. Lag das iPhone weit weg von den Sprechenden?"
             return
         }
 
         progress = 1
         store.edit(meetingID, immediately: true) { m in
-            MeetingAnalysis.apply(transcript: segments, to: &m)
+            MeetingAnalysis.apply(transcript: segments, to: &m, failed: failed, chunkCount: chunks.count)
         }
 
         // Better summaries with Apple's on-device model, where available. The extractive drafts stay otherwise.
@@ -189,6 +207,18 @@ final class Transcriber {
             }
         } onCancel: {
             box.cancel()
+        }
+    }
+
+    /// Like `recognize`, but a piece in which nobody spoke counts as empty, not as failed.
+    nonisolated static func recognizeAllowingSilence(_ url: URL, with recognizer: SFSpeechRecognizer) async throws -> [TimedWord]? {
+        do {
+            return try await recognize(url, with: recognizer)
+        } catch {
+            let ns = error as NSError
+            // kAFAssistantErrorDomain 1110: "No speech detected".
+            if ns.domain == "kAFAssistantErrorDomain" && ns.code == 1110 { return nil }
+            throw error
         }
     }
 

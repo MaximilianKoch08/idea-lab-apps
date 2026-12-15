@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Observation
 import VereinsprotokollCore
@@ -44,6 +45,7 @@ final class Store {
             break
         }
         Store.prepareRecordingsFolder()
+        recoverRecordings()
     }
 
     /// Memory-only store for screenshots.
@@ -107,8 +109,9 @@ final class Store {
     }
 
     func deleteMeeting(_ id: UUID) {
-        if let file = meeting(id)?.recording?.fileName {
-            try? FileManager.default.removeItem(at: Store.recordingURL(file))
+        if let rec = meeting(id)?.recording {
+            try? FileManager.default.removeItem(at: Store.recordingURL(rec.fileName))
+            if let old = rec.replacesFileName { try? FileManager.default.removeItem(at: Store.recordingURL(old)) }
         }
         data.meetings.removeAll { $0.id == id }
         saveNow()
@@ -131,9 +134,56 @@ final class Store {
         try? url.setResourceValues(values)
     }
 
-    /// "Aufnahme-Jahreshauptversammlung-13-03-2026-6F1D.m4a"
-    static func newRecordingFileName(for m: Meeting) -> String {
+    /// "Aufnahme-Jahreshauptversammlung-13-03-2026-190212.caf". The time makes every recording a new file, so a
+    /// new recording never overwrites the previous one before it has been stopped properly.
+    static func newRecordingFileName(for m: Meeting, now: Date) -> String {
         let name = GermanFormat.fileSafe(m.kind.title) + "-" + GermanFormat.fileSafe(GermanFormat.shortDate(m.date))
-        return "Aufnahme-\(name)-\(m.id.uuidString.prefix(4)).m4a"
+        let c = Calendar.current.dateComponents([.hour, .minute, .second], from: now)
+        return String(format: "Aufnahme-%@-%02d%02d%02d.caf", name, c.hour ?? 0, c.minute ?? 0, c.second ?? 0)
+    }
+
+    /// Seconds of audio readable from the file; nil when it is missing or unreadable.
+    static func audioDuration(_ url: URL) -> Double? {
+        guard let file = try? AVAudioFile(forReading: url) else { return nil }
+        let d = Double(file.length) / file.processingFormat.sampleRate
+        return d > 0 ? d : nil
+    }
+
+    /// At launch: recordings the app was closed during (crash, empty battery, swiped away) are recovered up to the
+    /// last readable moment and marked "Aufnahme wiederhergestellt".
+    private func recoverRecordings() {
+        var recovered: [String] = []
+        var changed = false
+        for i in data.meetings.indices {
+            guard let rec = data.meetings[i].recording, rec.isUnfinished else { continue }
+            let length = Store.audioDuration(Store.recordingURL(rec.fileName))
+            guard RecordingRecovery.recover(&data.meetings[i], fileDuration: length) else { continue }
+            changed = true
+            if data.meetings[i].recording != nil {
+                recovered.append("\(data.meetings[i].kind.title) vom \(GermanFormat.shortDate(data.meetings[i].date))")
+                if let old = rec.replacesFileName {
+                    try? FileManager.default.removeItem(at: Store.recordingURL(old))
+                    data.meetings[i].recording?.replacesFileName = nil
+                }
+            }
+        }
+        guard changed else { return }
+        saveNow()
+        if !recovered.isEmpty && loadProblem == nil {
+            loadProblem = "Aufnahme wiederhergestellt: Die App wurde während der Aufnahme beendet (\(recovered.joined(separator: ", "))). "
+                + "Die Aufnahme bis zu diesem Moment ist gesichert; Sie können daraus wie gewohnt die Abschrift erstellen."
+        }
+    }
+
+    /// DSGVO: once the protocol is done, the audio is not needed any more. Transcript and protocol stay.
+    func deleteAudio(of meetingID: UUID) {
+        guard let rec = meeting(meetingID)?.recording else { return }
+        try? FileManager.default.removeItem(at: Store.recordingURL(rec.fileName))
+        if let old = rec.replacesFileName { try? FileManager.default.removeItem(at: Store.recordingURL(old)) }
+        edit(meetingID, immediately: true) { m in
+            m.recording?.audioDeleted = true
+            m.recording?.replacesFileName = nil
+            if m.recording?.duration == nil { m.recording?.duration = 0 }
+        }
     }
 }

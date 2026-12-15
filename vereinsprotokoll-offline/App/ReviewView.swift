@@ -74,7 +74,7 @@ struct ReviewView: View {
                 Text("Beschlüsse")
             }
 
-            if !item.transcriptExcerpt.isEmpty || m.recording != nil {
+            if !item.transcriptExcerpt.isEmpty || (m.recording.map { !$0.audioDeleted } ?? false) {
                 transcriptSection(m, item)
             }
 
@@ -257,7 +257,7 @@ struct ReviewView: View {
 
     private func transcriptSection(_ m: Meeting, _ item: AgendaItem) -> some View {
         Section {
-            if let rec = m.recording, let span = TranscriptAssigner.spans(markers: rec.markers, agenda: m.agenda,
+            if let rec = m.recording, !rec.audioDeleted, let span = TranscriptAssigner.spans(markers: rec.markers, agenda: m.agenda,
                                                                            duration: rec.duration)[item.id] {
                 Button {
                     if player.isPlaying {

@@ -35,7 +35,7 @@ struct SettingsView: View {
             } header: {
                 Text("Beschlussfähigkeit des Vorstands")
             } footer: {
-                Text("Gilt für Vorstandssitzungen. Viele Satzungen verlangen, dass mehr als die Hälfte des Vorstands da ist.")
+                Text("Gilt für Vorstandssitzungen. Steht in Ihrer Satzung etwas dazu, tragen Sie es hier ein; oft ist es „mehr als die Hälfte“. Solange nichts eingetragen ist, stellt die App die Beschlussfähigkeit des Vorstands nicht fest.")
             }
 
             Section {
@@ -50,10 +50,16 @@ struct SettingsView: View {
                     Text("den abgegebenen Stimmen").tag(MajorityBasis.abgegebeneStimmen)
                     Text("den Anwesenden").tag(MajorityBasis.anwesendeStimmberechtigte)
                 }
+                Picker("Zweckänderung", selection: $store.settings.mitglieder.zweckaenderung.requirement) {
+                    ForEach(MajorityRequirement.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                Picker("Auflösung des Vereins", selection: $store.settings.mitglieder.aufloesung.requirement) {
+                    ForEach(MajorityRequirement.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
             } header: {
                 Text("Mehrheiten")
             } footer: {
-                Text("Ohne eigene Regel in der Satzung gilt: Ein Antrag braucht mehr Ja- als Nein-Stimmen, Enthaltungen zählen nicht (§ 32 BGB). Eine Satzungsänderung braucht drei Viertel der abgegebenen Stimmen (§ 33 BGB). Bei „Mehrheit der Anwesenden“ wirkt jede Enthaltung wie eine Nein-Stimme.")
+                Text("Ohne eigene Regel in der Satzung gilt: Ein Antrag braucht mehr Ja- als Nein-Stimmen, Enthaltungen zählen nicht (§ 32 BGB). Eine Satzungsänderung braucht drei Viertel der abgegebenen Stimmen (§ 33 BGB), eine Änderung des Vereinszwecks die Zustimmung aller Mitglieder, nicht erschienene schriftlich (§ 33 Abs. 1 S. 2 BGB), die Auflösung drei Viertel der abgegebenen Stimmen (§ 41 BGB). Bei „Mehrheit der Anwesenden“ wirkt jede Enthaltung wie eine Nein-Stimme.")
             }
 
             Section {

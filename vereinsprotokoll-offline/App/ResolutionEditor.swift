@@ -47,8 +47,13 @@ struct ResolutionEditor: View {
                 } header: {
                     Text(r.kind == .wahl ? "Wahl" : "Antrag")
                 } footer: {
-                    if r.kind == .satzungsaenderung {
-                        Text("Den geänderten Satzungstext wörtlich eintragen. Erforderlich: \(meeting.rules.satzungsaenderung.description).")
+                    switch r.kind {
+                    case .satzungsaenderung, .zweckaenderung, .aufloesung:
+                        Text("Den Antrag wörtlich eintragen. Erforderlich: \(meeting.rules.majority(for: r.kind).description).")
+                    case .entlastung:
+                        Text("Vorstandsmitglieder dürfen bei ihrer eigenen Entlastung nicht mitstimmen (§ 34 BGB). Ihre Stimmen gehören nicht in die Zählung.")
+                    case .einfach, .wahl:
+                        EmptyView()
                     }
                 }
 
@@ -67,7 +72,8 @@ struct ResolutionEditor: View {
                 Section {
                     Picker("Abstimmung", selection: $r.votes.mode) {
                         Text("Gezählt").tag(VoteMode.gezaehlt)
-                        Text("Einstimmig").tag(VoteMode.einstimmig)
+                        Text("Alle dafür").tag(VoteMode.einstimmig)
+                        Text("Alle dagegen").tag(VoteMode.einstimmigAbgelehnt)
                         Text("Offen").tag(VoteMode.offen)
                     }
                     .pickerStyle(.segmented)
@@ -76,7 +82,7 @@ struct ResolutionEditor: View {
                         CountRow(title: "Ja", value: $r.votes.yes)
                         CountRow(title: "Nein", value: $r.votes.no)
                         CountRow(title: "Enthaltungen", value: $r.votes.abstain)
-                    case .einstimmig:
+                    case .einstimmig, .einstimmigAbgelehnt:
                         CountRow(title: "Enthaltungen", value: $r.votes.abstain)
                     case .offen:
                         Text("Noch kein Ergebnis eingetragen.")
@@ -138,6 +144,7 @@ struct ResolutionEditor: View {
                         var out = r
                         if out.votes.mode == .gezaehlt && out.votes.abstain == nil { out.votes.abstain = 0 }
                         if out.votes.mode == .einstimmig { out.votes.no = 0 }
+                        if out.votes.mode == .einstimmigAbgelehnt { out.votes.yes = 0 }
                         onDone(.save(out))
                         dismiss()
                     }
