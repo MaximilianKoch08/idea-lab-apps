@@ -175,6 +175,28 @@ private struct SubjectRow: View {
     }
 }
 
+/// The subject page's sheets, as their own modifier to keep `SubjectDetailView.body` small for the type checker.
+struct SubjectDetailSheets: ViewModifier {
+    @Environment(Store.self) private var store
+    let subject: Subject
+    @Binding var editingNote: Note?
+    @Binding var editingDeadline: Deadline?
+    @Binding var editingGrade: Grade?
+    @Binding var editingSubject: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $editingNote) { NoteEditor(note: $0) }
+            .sheet(item: $editingDeadline) { EditDeadlineView(deadline: $0) }
+            .sheet(item: $editingGrade) { g in
+                GradeEditor(grade: g, isNew: !store.data.grades.contains { $0.id == g.id })
+            }
+            .sheet(isPresented: $editingSubject) {
+                EditSubjectView(subject: store.data.subjects.first { $0.id == subject.id } ?? subject)
+            }
+    }
+}
+
 struct SubjectDetailView: View {
     enum Part: String, CaseIterable { case fragen = "Fragen", termine = "Termine", notizen = "Notizen", noten = "Noten" }
 
@@ -200,6 +222,22 @@ struct SubjectDetailView: View {
     }
 
     var body: some View {
+        content
+            .background(Palette.paper)
+            .navigationTitle(subject.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { toolbarContent }
+            .modifier(NoteImportModifier(subject: subject, request: $importRequest, now: store.now))
+            .modifier(sheets)
+    }
+
+    /// Split out of `body`: as one expression the Swift compiler gave up type-checking it.
+    private var sheets: SubjectDetailSheets {
+        SubjectDetailSheets(subject: subject, editingNote: $editingNote, editingDeadline: $editingDeadline,
+                            editingGrade: $editingGrade, editingSubject: $editingSubject)
+    }
+
+    private var content: some View {
         VStack(spacing: 0) {
             Picker("Bereich", selection: $part) {
                 ForEach(Part.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -214,10 +252,10 @@ struct SubjectDetailView: View {
             case .noten: GradesView(subject: subject, halbjahr: halbjahr, editing: $editingGrade)
             }
         }
-        .background(Palette.paper)
-        .navigationTitle(subject.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
             ToolbarItem(placement: .principal) {
                 let current = store.data.subjects.first { $0.id == subject.id } ?? subject
                 Button { editingSubject = true } label: {
@@ -260,16 +298,6 @@ struct SubjectDetailView: View {
                     .accessibilityLabel("Termin anlegen")
                 }
             }
-        }
-        .modifier(NoteImportModifier(subject: subject, request: $importRequest, now: store.now))
-        .sheet(item: $editingNote) { NoteEditor(note: $0) }
-        .sheet(item: $editingDeadline) { EditDeadlineView(deadline: $0) }
-        .sheet(item: $editingGrade) { g in
-            GradeEditor(grade: g, isNew: !store.data.grades.contains { $0.id == g.id })
-        }
-        .sheet(isPresented: $editingSubject) {
-            EditSubjectView(subject: store.data.subjects.first { $0.id == subject.id } ?? subject)
-        }
     }
 
     private var termine: some View {
