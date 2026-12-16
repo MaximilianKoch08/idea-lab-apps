@@ -184,15 +184,22 @@ struct SubjectDetailSheets: ViewModifier {
     @Binding var editingGrade: Grade?
     @Binding var editingSubject: Bool
 
+    private var currentSubject: Subject {
+        let match: Subject? = store.data.subjects.first(where: { $0.id == subject.id })
+        return match ?? subject
+    }
+
+    private func isNew(_ g: Grade) -> Bool { !store.data.grades.contains(where: { $0.id == g.id }) }
+
     func body(content: Content) -> some View {
         content
             .sheet(item: $editingNote) { NoteEditor(note: $0) }
             .sheet(item: $editingDeadline) { EditDeadlineView(deadline: $0) }
             .sheet(item: $editingGrade) { g in
-                GradeEditor(grade: g, isNew: !store.data.grades.contains { $0.id == g.id })
+                GradeEditor(grade: g, isNew: isNew(g))
             }
             .sheet(isPresented: $editingSubject) {
-                EditSubjectView(subject: store.data.subjects.first { $0.id == subject.id } ?? subject)
+                EditSubjectView(subject: currentSubject)
             }
     }
 }
@@ -254,50 +261,71 @@ struct SubjectDetailView: View {
         }
     }
 
+    private var currentSubject: Subject {
+        let match: Subject? = store.data.subjects.first(where: { $0.id == subject.id })
+        return match ?? subject
+    }
+
+    /// Kept as two plain items with small view builders: the earlier if/else chain of ToolbarItems
+    /// made the Swift type checker give up.
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-            ToolbarItem(placement: .principal) {
-                let current = store.data.subjects.first { $0.id == subject.id } ?? subject
-                Button { editingSubject = true } label: {
-                    HStack(spacing: 8) {
-                        SubjectTag(subject: current, size: 22)
-                        Text(current.name).font(.headline).foregroundStyle(Palette.ink)
-                        Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted)
-                    }
-                }
-                .accessibilityLabel("\(current.name) bearbeiten")
+        ToolbarItem(placement: .principal) { titleButton }
+        ToolbarItem(placement: .topBarTrailing) { addButton }
+    }
+
+    private var titleButton: some View {
+        let current = currentSubject
+        return Button { editingSubject = true } label: {
+            HStack(spacing: 8) {
+                SubjectTag(subject: current, size: 22)
+                Text(current.name).font(.headline).foregroundStyle(Palette.ink)
+                Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted)
             }
-            if part == .notizen {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button { editingNote = Note(subjectID: subject.id, title: "", body: "", addedAt: store.now, source: .typed) } label: {
-                            Label("Schreiben oder einfügen", systemImage: "square.and.pencil")
-                        }
-                        Button { importRequest = .photos } label: { Label("Aus Foto", systemImage: "photo") }
-                        if NoteImportModifier.cameraAvailable {
-                            Button { importRequest = .camera } label: { Label("Seiten scannen", systemImage: "doc.viewfinder") }
-                        }
-                        Button { importRequest = .pdf } label: { Label("Aus PDF", systemImage: "doc.text") }
-                    } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Notiz hinzufügen")
-                }
-            } else if part == .noten {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        editingGrade = GradeBook.newGrade(for: subject.id, halbjahr: halbjahr.wrappedValue,
-                                                          in: store.data, now: store.now)
-                    } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Note eintragen")
-                }
-            } else if part == .termine {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        editingDeadline = Deadline(subjectID: subject.id, title: "", kind: .abgabe,
-                                                   due: Calendar.current.date(byAdding: .day, value: 1, to: store.now) ?? store.now)
-                    } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Termin anlegen")
-                }
+        }
+        .accessibilityLabel("\(current.name) bearbeiten")
+    }
+
+    @ViewBuilder
+    private var addButton: some View {
+        switch part {
+        case .fragen:
+            EmptyView()
+        case .notizen:
+            addNoteMenu
+        case .noten:
+            Button(action: addGrade) { Image(systemName: "plus") }
+                .accessibilityLabel("Note eintragen")
+        case .termine:
+            Button(action: addDeadline) { Image(systemName: "plus") }
+                .accessibilityLabel("Termin anlegen")
+        }
+    }
+
+    private var addNoteMenu: some View {
+        Menu {
+            Button(action: addTypedNote) { Label("Schreiben oder einfügen", systemImage: "square.and.pencil") }
+            Button { importRequest = .photos } label: { Label("Aus Foto", systemImage: "photo") }
+            if NoteImportModifier.cameraAvailable {
+                Button { importRequest = .camera } label: { Label("Seiten scannen", systemImage: "doc.viewfinder") }
             }
+            Button { importRequest = .pdf } label: { Label("Aus PDF", systemImage: "doc.text") }
+        } label: { Image(systemName: "plus") }
+        .accessibilityLabel("Notiz hinzufügen")
+    }
+
+    private func addTypedNote() {
+        editingNote = Note(subjectID: subject.id, title: "", body: "", addedAt: store.now, source: .typed)
+    }
+
+    private func addGrade() {
+        editingGrade = GradeBook.newGrade(for: subject.id, halbjahr: halbjahr.wrappedValue,
+                                          in: store.data, now: store.now)
+    }
+
+    private func addDeadline() {
+        let tomorrow: Date = Calendar.current.date(byAdding: .day, value: 1, to: store.now) ?? store.now
+        editingDeadline = Deadline(subjectID: subject.id, title: "", kind: .abgabe, due: tomorrow)
     }
 
     private var termine: some View {

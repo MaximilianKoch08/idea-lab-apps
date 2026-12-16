@@ -9,7 +9,8 @@ struct GradesView: View {
     @Binding var editing: Grade?
 
     var body: some View {
-        let current = store.data.subjects.first { $0.id == subject.id } ?? subject
+        let match: Subject? = store.data.subjects.first(where: { $0.id == subject.id })
+        let current = match ?? subject
         let grades = GradeBook.grades(store.data, subjectID: subject.id, halbjahr: halbjahr)
         let average = GradeBook.average(store.data, subject: current, halbjahr: halbjahr)
         List {
