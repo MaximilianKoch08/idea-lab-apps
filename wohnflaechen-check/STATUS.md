@@ -99,9 +99,18 @@ to the area in the rental contract, and a PDF report. Rent increases and Betrieb
   - Critic (fresh, code-only since CI is blocked): rules basically sound; fixed citations, terrace wording, the
     deduction footer, discoverability. Left for later: see Next.
 
+- 16 Dec 2026 (run 4, Idea HQ): repo is public, Actions free again. Run 49687602391 (workflow_dispatch): core
+  tests, simulator build, screenshots (all 6 scenes, iPhone 16 + iPad Pro 13) and unsigned device build all
+  **green on the first try**: the II. BV code compiles on a Mac, no fixes needed. 7 screenshots are on the Idea HQ card
+  (`shots`). Checked by eye: flat, flatbv (69,65 m², "Knapp an der 10-%-Grenze"), room, report and dark mode render right.
+  - TestFlight job: secrets are set; `ARCHIVE SUCCEEDED`, then `exportArchive Error Downloading App Information`.
+    Most likely cause: no app record in App Store Connect for `de.maxkoch.wohnflaeche` (Max has to create it). If it
+    still fails after that, check the API key's role (needs App Manager or Admin) and dump the
+    `.xcdistributionlogs` in `testflight.sh` on failure.
+
 ## Next (builder can do)
-- FIRST: once GitHub Actions runs again, check the app build of run 3 (II. BV code never compiled on a Mac) and
-  upload the new screenshots (`flatbv`).
+- After Max creates the App Store Connect record: re-run the workflow (`gh workflow run wohnflaechen-check.yml`)
+  and check the TestFlight job.
 - II. BV: chimney under a sloped ceiling is compared with the highest wall; a "geht bis zur Decke" toggle on the
   deduction would be exact. Ask "Mietvertrag vor 2004 unterschrieben?" on the first-launch card.
 - II. BV wording: the BGH generally takes the rules in force when the contract was signed unless agreed otherwise;
@@ -118,12 +127,9 @@ to the area in the rental contract, and a PDF report. Rent increases and Betrieb
 - Optional: II. Berechnungsverordnung (contracts before 2004) as a second method.
 
 ## Open decisions for Max
-- **GitHub Actions is blocked (since 14 Dec, 12:34)**: GitHub says "recent account payments have failed or your
-  spending limit needs to be increased". The repo is private, and macOS minutes count 10×, so the free 2,000
-  minutes a month (about 200 macOS minutes) run out fast. Options: (a) fix the payment / raise the spending
-  limit in GitHub → Settings → Billing (costs money, roughly $0.06–0.08 per macOS minute, one app build ≈ 15–20
-  min); (b) make idea-lab-apps public (Actions minutes are free for public repos, but your code becomes visible);
-  (c) wait for the monthly reset. Until then no app is built, screenshotted or sent to TestFlight.
+- **App Store Connect record** (needed for TestFlight): Apps → + → New App, platform iOS, bundle ID
+  `de.maxkoch.wohnflaeche`, name e.g. "Wohnflächen-Check", SKU `wohnflaeche`. Then tell the builder to re-run.
+- ~~GitHub Actions blocked~~: solved 15 Dec, repo made public. LiDAR iPhone: Max said no (15 Dec).
 - **Release**: App Store under your account? Needs a privacy policy URL (the app collects nothing, so a short page
   saying so is enough) and the App Privacy form "Data Not Collected".
 - **Price**: €9.99 per PDF report (in-app purchase, the measuring stays free), or a one-time unlock? Per report fits
