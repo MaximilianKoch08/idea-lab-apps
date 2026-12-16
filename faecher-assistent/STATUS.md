@@ -159,6 +159,15 @@ and a "Was ist neu" feed. Plan: the app pays for the AI; free with a daily limit
   - Entry sheet: "Speichern"; a new grade starts from the points and kind entered last in that subject.
   - Note: Hessen itself names the Q-phase Q1–Q4; the app keeps Q1.1–Q2.2 for now (see Next).
 
+- 16 Dec 2026 (run 6, Idea HQ): **first green Mac build since 14 Dec** (repo public, Actions free again).
+  Run 49690780391: core tests, simulator build, widget check and 14 screenshots (iPhone 16 + iPad Pro 13, incl.
+  `grades`) all green. Fixes: `SubjectDetailView.body` and its toolbar hit "unable to type-check this expression in
+  reasonable time"; body split into `content`, `toolbarContent` (two plain ToolbarItems: title button and one
+  `addButton` switching on the part), action funcs, and a `SubjectDetailSheets` modifier; `?? subject` lookups
+  made explicit. The workflow's build step now fails on `BUILD FAILED` instead of passing on a stale .app.
+  - TestFlight job: secrets set, `ARCHIVE SUCCEEDED`, then `exportArchive Error Downloading App Information`:
+    no app record in App Store Connect for `de.maxkoch.faecher` (same as Wohnflächen-Check).
+
 ## Critic verdict (run 3, before fixes)
 "It looks good and mostly works, but one hidden bug can quietly erase a student's data in the background, and the
 'assistant' people would pay for is still just a search box." Fixed: the data-loss bug, OCR progress/cancel/memory,
@@ -178,10 +187,11 @@ Of the critic's open points, widget, automatic refresh and iPad layout are done 
 first-launch card is a stock "3 steps + 2 buttons" pattern.
 
 ## Next (builder can do)
-- **First: get a green Actions run** once billing is fixed. Run 5's SwiftUI (GradesView.swift, the Noten part
-  in SubjectsView.swift, the toggle in DeadlinesView.swift, scene plumbing in FaecherApp.swift) has never been
-  compiled. Then look at the `grades` screenshots on iPhone and iPad (4-segment picker width on iPhone SE,
-  wheel picker height in the sheet).
+- After Max creates the App Store Connect record: re-run (`gh workflow run faecher-assistent.yml`) and check
+  the TestFlight job. If it still fails: API key role (App Manager or Admin), App Group registration for the
+  widget, and dump `.xcdistributionlogs` in `testflight.sh`.
+- Grades screens on iPhone SE width (4-segment picker) and the wheel picker height in the entry sheet (no SE
+  simulator in the screenshot loop yet).
 - Grades follow-ups:
   - Bundesland scheme choice for the Halbjahr names: Hessen Q1–Q4, NRW EF + Q1.1–Q2.2, BW J1/J2, Bayern 12/13
     (today the app has E1, E2, Q1.1–Q2.2 for everyone).
@@ -198,10 +208,10 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
 - Verify the Moodle / WebUntis menu wording in the import help (written from memory).
 
 ## Open decisions for Max
-- **GitHub Actions is blocked (since 14 Dec, 12:34)**: "recent account payments have failed or your spending limit
-  needs to be increased". Fix it under GitHub → Settings → Billing, make idea-lab-apps public (Actions free), or wait
-  for the monthly reset. Until then run 5's grades screens are not compiled or screenshotted. Same issue as
-  Wohnflächen-Check.
+- **App Store Connect record** (needed for TestFlight): Apps → + → New App, iOS, bundle ID `de.maxkoch.faecher`,
+  name "Fächer-Assistent", SKU `faecher`. If the bundle ID isn't in the list, register it first under
+  developer.apple.com → Identifiers (with App Groups: `group.de.maxkoch.faecher`). Then tell the builder to re-run.
+- ~~GitHub Actions blocked~~: solved 15 Dec, repo made public.
 - **Signing the widget**: the widget reads its data through the App Group `group.de.maxkoch.faecher`. When you sign
   with your Apple developer account, Xcode's automatic signing registers the App Group and the widget's bundle id
   (`de.maxkoch.faecher.widget`) by itself. CI builds unsigned, where the group container does not exist, so there
