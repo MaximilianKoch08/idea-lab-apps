@@ -52,7 +52,7 @@ if ! grep -q "EXPORT SUCCEEDED" export.log; then
   # Print only Apple's error descriptions from the distribution logs (the repo is public, so no full log dump).
   LOGDIR=$(grep -o '/[^"]*\.xcdistributionlogs' export.log | head -1 || true)
   if [ -n "$LOGDIR" ] && [ -d "$LOGDIR" ]; then
-    grep -rhoE '(NSLocalizedDescription|NSLocalizedFailureReason|NSLocalizedRecoverySuggestion|NSUnderlyingError)[^;]{0,300}' "$LOGDIR" \
+    grep -rhoE '(NSLocalizedDescription|NSLocalizedFailureReason|NSLocalizedRecoverySuggestion|NSUnderlyingError)[^;]{0,250}' "$LOGDIR" \
       | sort -u | head -20 | sed 's/^/apple: /' || true
   fi
   echo "::error::Upload to App Store Connect failed, see export.log"; exit 1
