@@ -48,6 +48,14 @@ PLIST
 xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/app.xcarchive" \
   -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
   "${AUTH[@]}" 2>&1 | tee export.log | grep -E "error|Upload|EXPORT (SUCCEEDED|FAILED)|uploaded" || true
-grep -q "EXPORT SUCCEEDED" export.log || { echo "::error::Upload to App Store Connect failed, see export.log"; exit 1; }
+if ! grep -q "EXPORT SUCCEEDED" export.log; then
+  # Print only Apple's error descriptions from the distribution logs (the repo is public, so no full log dump).
+  LOGDIR=$(grep -o '/[^"]*\.xcdistributionlogs' export.log | head -1 || true)
+  if [ -n "$LOGDIR" ] && [ -d "$LOGDIR" ]; then
+    grep -rhoE '(NSLocalizedDescription|NSLocalizedFailureReason|NSLocalizedRecoverySuggestion|NSUnderlyingError)[^;]{0,300}' "$LOGDIR" \
+      | sort -u | head -20 | sed 's/^/apple: /' || true
+  fi
+  echo "::error::Upload to App Store Connect failed, see export.log"; exit 1
+fi
 rm -f "$KEY_PATH"
 echo "Uploaded build $BUILD_NUMBER to TestFlight (internal testing only)."
