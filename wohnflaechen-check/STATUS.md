@@ -108,6 +108,14 @@ to the area in the rental contract, and a PDF report. Rent increases and Betrieb
     still fails after that, check the API key's role (needs App Manager or Admin) and dump the
     `.xcdistributionlogs` in `testflight.sh` on failure.
 
+- 22 Dec 2026: Max says the App Store Connect record exists. Runs 50929844650, 50931251680, 50933467867: build green,
+  upload still `Error Downloading App Information`. `testflight.sh` now prints Apple's error descriptions on failure;
+  only one came back: no `embedded.mobileprovision` in the (unsigned) archive. TestFlight has never succeeded for
+  any app in this repo (Fächer-Assistent fails the same way), so suspect the setup, not this app: API key role
+  (needs Admin for cloud-managed distribution signing), bundle ID / app record, or the unsigned-archive approach.
+  Asked Max on the card (`asc-key-admin`). If the key is Admin and it still fails: try signing the archive with
+  `-allowProvisioningUpdates` + the API key (cloud signing at archive time) instead of an unsigned archive.
+
 ## Next (builder can do)
 - After Max creates the App Store Connect record: re-run the workflow (`gh workflow run wohnflaechen-check.yml`)
   and check the TestFlight job.
