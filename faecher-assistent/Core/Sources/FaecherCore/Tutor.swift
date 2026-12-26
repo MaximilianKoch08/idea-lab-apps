@@ -5,10 +5,13 @@ public struct TutorReply: Equatable, Sendable {
     /// Citations ("Folien Analysis, S. 4"); for model answers numbered like the markers in the text ("[1] …").
     public var sources: [String]
     public var origin: ReplyOrigin
+    /// Model answers: for each source, the line of the notes that carries it, so the student can compare.
+    public var quotes: [String]
 
-    public init(text: String, sources: [String], origin: ReplyOrigin = .notes) {
+    public init(text: String, sources: [String], quotes: [String] = [], origin: ReplyOrigin = .notes) {
         self.text = text
         self.sources = sources
+        self.quotes = quotes
         self.origin = origin
     }
 }
@@ -19,8 +22,10 @@ public enum ReplyOrigin: String, Codable, Sendable {
     case notes
     /// Written by the on-device model from numbered passages of the notes, citations checked.
     case model
-    /// The model was asked, but its answer failed the check (or it failed): this is the search instead.
+    /// The model answered, but nothing in its answer is backed by the notes: this is the search instead.
     case notesAfterModel
+    /// The model was asked and failed (an error, no answer at all): this is the search instead.
+    case notesAfterModelError
 }
 
 /// Answers a question about one subject, using only that subject's notes and deadlines.
@@ -38,7 +43,8 @@ public struct NotesSearchTutor: SubjectTutor {
         "der", "die", "das", "und", "oder", "ein", "eine", "einen", "ist", "sind", "was", "wie", "wo", "wann", "warum",
         "ich", "du", "mir", "mich", "man", "zu", "im", "in", "am", "an", "auf", "mit", "von", "für", "den", "dem", "des",
         "nicht", "auch", "noch", "bei", "es", "sich", "wird", "werden", "kann", "erklär", "erkläre", "erklären", "bitte",
-        "mal", "nochmal", "genau", "eigentlich", "heißt", "bedeutet", "gibt", "habe", "hab", "wir", "uns", "zum", "zur",
+        "mal", "nochmal", "genau", "welche", "welcher", "welches", "welchen", "welchem", "macht", "machen", "oft", "geht",
+        "funktioniert", "beim", "wenn", "dass", "eigentlich", "heißt", "bedeutet", "gibt", "habe", "hab", "wir", "uns", "zum", "zur",
     ]
 
     static func terms(_ s: String) -> [String] {
@@ -47,9 +53,9 @@ public struct NotesSearchTutor: SubjectTutor {
             .filter { $0.count >= 3 && !stopwords.contains($0) }
     }
 
-    /// Crude German stemming so "Ableitungen" finds "Ableitung".
+    /// Crude German stemming so "Ableitungen", "Ableitung" and "ableiten" find each other.
     static func stem(_ w: String) -> String {
-        for suffix in ["ungen", "en", "er", "es", "e", "n", "s"] where w.count > suffix.count + 3 && w.hasSuffix(suffix) {
+        for suffix in ["ungen", "ung", "en", "er", "es", "e", "n", "s"] where w.count > suffix.count + 3 && w.hasSuffix(suffix) {
             return String(w.dropLast(suffix.count))
         }
         return w
@@ -90,12 +96,28 @@ public struct NotesSearchTutor: SubjectTutor {
         Set(terms(question).map(stem))
     }
 
-    /// 2 points per question term in the text, 1 per term in the note's title.
-    static func score(_ qTerms: Set<String>, text: String, title: String) -> Int {
-        let pTerms = Set(terms(text).map(stem))
-        let titleTerms = Set(terms(title).map(stem))
-        return qTerms.intersection(pTerms).count * 2 + qTerms.intersection(titleTerms).count
+    /// Weighs the question's words by how rare they are in the notes: in a Kettenregel note, "Fehler" says more about
+    /// what is asked than "Kettenregel". A word in the note's title counts half as much as one in the text.
+    struct Ranking {
+        let weights: [String: Double]
+
+        init(_ qTerms: Set<String>, texts: [String]) {
+            var df: [String: Int] = [:]
+            for t in texts { for w in Set(terms(t).map(stem)).intersection(qTerms) { df[w, default: 0] += 1 } }
+            var w: [String: Double] = [:]
+            for q in qTerms { w[q] = log(1 + Double(max(texts.count, 1)) / Double(max(df[q] ?? 0, 1))) }
+            weights = w
+        }
+
+        func sum(_ s: String) -> Double {
+            Set(terms(s).map(stem)).reduce(0) { $0 + (weights[$1] ?? 0) }
+        }
+
+        func score(text: String, title: String) -> Double { sum(text) + sum(title) / 2 }
     }
+
+    /// Lines weaker than this share of the best one are left out.
+    static let weakest = 0.7
 
     /// The search alone: the best three lines of the notes, or a plain "nothing there".
     func notesReply(to question: String, subject: Subject, notes: [Note], intro: String = "Aus deinen Notizen:") -> TutorReply {
@@ -103,9 +125,16 @@ public struct NotesSearchTutor: SubjectTutor {
         guard !qTerms.isEmpty else {
             return TutorReply(text: "Frag nach einem Begriff aus deinen Notizen, zum Beispiel „Was ist die Kettenregel?“.", sources: [])
         }
-        let scored = NotesSearchTutor.passages(notes).enumerated().map { i, p -> (Passage, Int, Int) in
-            (p, NotesSearchTutor.score(qTerms, text: p.text, title: p.note.title), i)
-        }.filter { $0.1 >= 2 }.sorted { ($0.1, -$0.2) > ($1.1, -$1.2) }
+        let all = NotesSearchTutor.passages(notes)
+        let ranking = Ranking(qTerms, texts: all.map(\.text))
+        var scored = all.enumerated().map { i, p in (p, ranking.score(text: p.text, title: p.note.title), i) }
+            .filter { ranking.sum($0.0.text) > 0 }
+        // Only titles match ("Klausurstoff"): then the lines of that note.
+        if scored.isEmpty {
+            scored = all.enumerated().map { i, p in (p, ranking.score(text: p.text, title: p.note.title), i) }.filter { $0.1 > 0 }
+        }
+        scored.sort { ($0.1, -$0.2) > ($1.1, -$1.2) }
+        if let best = scored.first?.1 { scored.removeAll { $0.1 < best * NotesSearchTutor.weakest } }
 
         guard !scored.isEmpty else {
             if notes.isEmpty {
@@ -132,7 +161,27 @@ public enum DateQuestion {
         case content
     }
 
-    static let phrases = ["nächste klausur", "nächste abgabe", "nächster test", "nächste test", "schreiben wir"]
+    /// Which kinds a word asks for. "fällig" or "Termin" ask for whatever is next.
+    static func kinds(_ words: [String]) -> [DeadlineKind] {
+        var out: [DeadlineKind] = []
+        func add(_ k: DeadlineKind) { if !out.contains(k) { out.append(k) } }
+        for w in words {
+            if w.hasSuffix("klausur") || w.hasSuffix("klausuren") || w.hasPrefix("prüfung") || w == "klassenarbeit" || w == "kursarbeit" { add(.klausur) }
+            if w == "test" || w == "tests" || w == "lzk" || w == "vokabeltest" { add(.test) }
+            if w == "referat" || w == "präsentation" || w == "vortrag" { add(.referat) }
+            if w == "hausaufgabe" || w == "hausaufgaben" { add(.hausaufgabe) }
+            if w == "abgabe" || w == "abgaben" || w == "facharbeit" { add(.abgabe) }
+        }
+        // "Wann muss ich das abgeben?" can be both; "Wann schreiben wir?" is a Klausur or a test.
+        if out.isEmpty, words.contains("abgeben") { out = [.abgabe, .hausaufgabe] }
+        if out.isEmpty, words.contains("schreiben") { out = [.klausur, .test] }
+        return out
+    }
+
+    static func words(_ question: String) -> [String] {
+        question.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
+    }
+
     static let deadlineWords: Set<String> = [
         "klausur", "klausuren", "test", "tests", "vokabeltest", "lzk", "abgabe", "abgaben", "abgeben", "referat",
         "präsentation", "vortrag", "hausaufgabe", "hausaufgaben", "prüfung", "prüfungen", "klassenarbeit",
@@ -140,12 +189,12 @@ public enum DateQuestion {
     ]
 
     public static func classify(_ question: String) -> Kind {
-        let q = question.lowercased()
-        let words = q.components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
+        let words = words(question)
         let namesDeadline = words.contains { w in
             deadlineWords.contains(w) || w.hasSuffix("klausur") || w.hasSuffix("termin") || w.hasSuffix("termine")
         }
-        if phrases.contains(where: { q.contains($0) }) { return .dates }
+        if namesDeadline, words.contains(where: { $0.hasPrefix("nächst") }) { return .dates }
+        if zip(words, words.dropFirst()).contains(where: { $0 == ("schreiben", "wir") }) { return .dates }
         if words.contains(where: { ["termin", "termine", "deadline", "deadlines"].contains($0) || $0.hasSuffix("termin") }) {
             return .dates
         }
@@ -153,18 +202,30 @@ public enum DateQuestion {
         return namesDeadline ? .dates : .maybeDates
     }
 
-    /// The next open deadline (a Klausur or Test when the question names one), "kein Termin" for a "wann"
-    /// question without one, nil when the question should go on to the notes.
+    /// The next open deadline of the kind the question names. Without one of that kind it says so and names the next
+    /// deadline of any kind. "kein Termin" for a "wann" question without any, nil when the question should go on to
+    /// the notes.
     public static func answer(_ question: String, subject: Subject, deadlines: [Deadline], now: Date) -> TutorReply? {
-        let q = question.lowercased()
+        let words = words(question)
         let schedule = Schedule()
         let open = deadlines.filter { !$0.done && !schedule.isOverdue($0, now: now) }.sorted { $0.due < $1.due }
-        let wantsExam = q.contains("klausur") || q.contains("test")
-        if let next = open.first(where: { !wantsExam || $0.kind == .klausur || $0.kind == .test }) ?? open.first {
-            return TutorReply(text: "\(next.kind.label) „\(next.title)“: \(schedule.shortDate(next)), \(schedule.relativeLabel(for: next.due, now: now)).",
-                              sources: [])
+        func line(_ d: Deadline) -> String {
+            "\(d.kind.label) „\(d.title)“: \(schedule.shortDate(d)), \(schedule.relativeLabel(for: d.due, now: now))."
         }
-        if q.contains("wann") {
+        let wanted = kinds(words)
+        if let next = open.first(where: { wanted.isEmpty || wanted.contains($0.kind) }) {
+            return TutorReply(text: line(next), sources: [])
+        }
+        if let next = open.first {
+            let missing = wanted.map { k -> String in
+                switch k {
+                case .test, .referat: return "kein \(k.label)"
+                default: return "keine \(k.label)"
+                }
+            }.joined(separator: " und ")
+            return TutorReply(text: "In \(subject.name) ist gerade \(missing) eingetragen. Als Nächstes: \(line(next))", sources: [])
+        }
+        if words.contains("wann") || words.contains(where: { $0.hasPrefix("nächst") }) {
             return TutorReply(text: "In \(subject.name) steht gerade kein Termin an.", sources: [])
         }
         return nil

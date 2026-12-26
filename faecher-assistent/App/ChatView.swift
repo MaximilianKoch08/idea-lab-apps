@@ -156,17 +156,37 @@ private struct MessageView: View {
                     .foregroundStyle(Palette.ink)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                if !message.sources.isEmpty {
+                if let quotes = message.quotes, quotes.count == message.sources.count {
+                    // The student's own lines, to compare with what the model made of them.
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(zip(message.sources, quotes).enumerated()), id: \.offset) { _, pair in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(pair.0).font(.caption.weight(.semibold))
+                                Text(pair.1.components(separatedBy: "\n").map { "„\($0)“" }.joined(separator: "\n"))
+                                    .font(.caption)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                    .foregroundStyle(Palette.muted)
+                    .padding(.leading, 10)
+                    .overlay(alignment: .leading) { Rectangle().fill(Palette.rule).frame(width: 2) }
+                } else if !message.sources.isEmpty {
                     Label(message.sources.joined(separator: message.origin == .model ? "\n" : ", "), systemImage: "note.text")
                         .font(.caption)
                         .foregroundStyle(Palette.muted)
                 }
                 if message.origin == .model {
-                    Text("Apple Intelligence (Beta), nur aus deinen Notizen. Kann trotzdem Fehler enthalten.")
+                    Text("Apple Intelligence (Beta), aus deinen Notizen. Kann etwas verdrehen: Vergleich mit den Zeilen oben.")
                         .font(.caption2)
                         .foregroundStyle(Palette.muted)
                 } else if message.origin == .notesAfterModel {
                     Text("Apple Intelligence hatte keine Antwort mit Beleg. Das hier hat die Suche gefunden.")
+                        .font(.caption2)
+                        .foregroundStyle(Palette.muted)
+                } else if message.origin == .notesAfterModelError {
+                    Text("Apple Intelligence konnte gerade nicht antworten. Das hier hat die Suche gefunden.")
                         .font(.caption2)
                         .foregroundStyle(Palette.muted)
                 }

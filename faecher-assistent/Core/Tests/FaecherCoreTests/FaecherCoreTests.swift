@@ -232,6 +232,50 @@ final class TutorTests: XCTestCase {
         XCTAssertTrue(r.text.hasPrefix("Aus deinen Notizen:"), r.text)
     }
 
+    func testStemsOfDerivedWordsAgree() {
+        XCTAssertEqual(Set(["ableitung", "ableitungen", "ableiten"].map(NotesSearchTutor.stem)).count, 1)
+        XCTAssertEqual(Set(["zelle", "zellen"].map(NotesSearchTutor.stem)).count, 1)
+    }
+
+    func testBestLineFirstAndWeakOnesLeftOut() async {
+        let data = SampleData.make(now: now)
+        let ma = data.subjects[0]
+        let r = await NotesSearchTutor().reply(to: "Welchen Fehler macht man bei der Kettenregel oft?", subject: ma,
+                                               notes: data.notes.filter { $0.subjectID == ma.id }, deadlines: [], now: now)
+        XCTAssertEqual(r.text, "Aus deinen Notizen:\n• Typischer Fehler: die innere Ableitung vergessen.")
+        XCTAssertEqual(r.sources, ["Kettenregel"])
+    }
+
+    func testDateAnswerRespectsTheKind() async {
+        let s = Subject(name: "Deutsch")
+        func d(_ kind: DeadlineKind, _ days: Double) -> Deadline {
+            Deadline(subjectID: s.id, title: "Nr. \(Int(days))", kind: kind, due: now.addingTimeInterval(days * 86400))
+        }
+        let all = [d(.test, 1), d(.hausaufgabe, 2), d(.klausur, 5), d(.abgabe, 9), d(.referat, 12)]
+        func ask(_ q: String, _ ds: [Deadline]) async -> String {
+            await NotesSearchTutor().reply(to: q, subject: s, notes: [], deadlines: ds, now: now).text
+        }
+        for (q, start) in [("Nächste Abgabe?", "Abgabe „Nr. 9“"), ("Wann ist die nächste Klausur?", "Klausur „Nr. 5“"),
+                           ("Nächstes Referat?", "Referat „Nr. 12“"), ("Nächster Test?", "Test „Nr. 1“"),
+                           ("Wann schreiben wir?", "Test „Nr. 1“"), ("Nächster Termin?", "Test „Nr. 1“"),
+                           ("Wann muss ich das abgeben?", "Hausaufgabe „Nr. 2“")] {
+            let r = await ask(q, all)
+            XCTAssertTrue(r.hasPrefix(start), "\(q) → \(r)")
+        }
+        let none = await ask("Nächste Abgabe?", [d(.test, 1)])
+        XCTAssertTrue(none.hasPrefix("In Deutsch ist gerade keine Abgabe eingetragen. Als Nächstes: Test „Nr. 1“"), none)
+        let empty = await ask("Nächste Abgabe?", [])
+        XCTAssertEqual(empty, "In Deutsch steht gerade kein Termin an.")
+    }
+
+    func testFeedRowsKnowWhatTheyOpen() {
+        let data = SampleData.make(now: now)
+        for item in FeedBuilder.build(data, now: now, since: data.lastSeenFeed) {
+            if item.kind == .noteAdded { XCTAssertTrue(data.notes.contains { $0.id == item.noteID }) }
+            else { XCTAssertTrue(data.deadlines.contains { $0.id == item.deadlineID && $0.title == item.title }) }
+        }
+    }
+
     func testDateQuestionsMatchWholeWords() {
         XCTAssertEqual(DateQuestion.classify("Wann ist die nächste Klausur?"), .dates)
         XCTAssertEqual(DateQuestion.classify("Wann muss ich das Referat abgeben?"), .dates)

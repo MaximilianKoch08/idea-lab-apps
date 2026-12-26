@@ -42,7 +42,14 @@ final class Store {
     /// (`Transaction.currentEntitlements` → `SchoolYearPass.from(purchases:)`; checklist in the release pack).
     var pass: SchoolYearPass? { nil }
     var tutor: SubjectTutor {
-        if answerMode.usesModel, let model = AppleModel.tutor() { return model }
+        if answerMode.usesModel {
+            var diagnose: (@Sendable (ModelDiagnosis) -> Void)?
+            #if DEBUG
+            // Sample data in the screenshot scenes only, never a student's own notes.
+            if fixedNow != nil { diagnose = { ModelLog.write($0.report) } }
+            #endif
+            if let model = AppleModel.tutor(diagnose: diagnose) { return model }
+        }
         return NotesSearchTutor()
     }
     /// Answers come from Apple Intelligence: the chat shows "Antwort wird geschrieben …" with "Abbrechen".
@@ -212,6 +219,29 @@ final class Store {
         save()
     }
 
+    /// Ticked off on the overview a moment ago, where the row then disappears: offered for undo.
+    private(set) var tickedOff: Deadline?
+
+    func tickOffFromOverview(_ d: Deadline) {
+        setDone(d.id, true)
+        tickedOff = d
+    }
+
+    func undoTickOff() {
+        if let d = tickedOff { setDone(d.id, false) }
+        tickedOff = nil
+    }
+
+    func dismissTickOff(_ id: UUID) {
+        if tickedOff?.id == id { tickedOff = nil }
+    }
+
+    func setDone(_ id: UUID, _ done: Bool) {
+        guard let i = data.deadlines.firstIndex(where: { $0.id == id }), data.deadlines[i].done != done else { return }
+        data.deadlines[i].done = done
+        save()
+    }
+
     func deleteDeadline(_ id: UUID) {
         data.deadlines.removeAll { $0.id == id }
         save()
@@ -300,7 +330,8 @@ final class Store {
         // The model takes seconds: meanwhile the chat may have been cleared, the subject deleted or the example opened.
         guard data.messages.contains(where: { $0.id == asked.id }) else { return true }
         data.messages.append(ChatMessage(subjectID: subject.id, role: .tutor, text: reply.text, sources: reply.sources,
-                                         at: Date(), origin: reply.origin))
+                                         at: Date(), origin: reply.origin,
+                                         quotes: reply.quotes.isEmpty ? nil : reply.quotes))
         // Pass phase only: a free AI answer is counted when the model wrote it (a fallback to the search is free).
         if reply.origin == .model { AccessPolicy.current.countFreeAnswer(&data.allowance, access: access, now: at) }
         save()

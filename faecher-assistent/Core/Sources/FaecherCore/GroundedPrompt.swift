@@ -75,11 +75,12 @@ public struct GroundedPrompt: Equatable, Sendable {
         var used = TokenEstimate.tokens(instructions) + TokenEstimate.tokens(header) + TokenEstimate.tokens("Frage: " + q)
 
         let noteSegments = notes.enumerated().map { segments(of: $0.element, noteIndex: $0.offset) }
-        var hits: [(seg: Segment, score: Int, order: Int)] = []
+        let ranking = NotesSearchTutor.Ranking(qTerms, texts: noteSegments.flatMap { $0.map(\.text) })
+        var hits: [(seg: Segment, score: Double, order: Int)] = []
         for (ni, segs) in noteSegments.enumerated() {
             for s in segs {
-                let score = NotesSearchTutor.score(qTerms, text: s.text, title: notes[ni].title)
-                if score >= 1 { hits.append((s, score, hits.count)) }
+                let score = ranking.score(text: s.text, title: notes[ni].title)
+                if score > 0 { hits.append((s, score, hits.count)) }
             }
         }
         hits.sort { ($0.score, -$0.order) > ($1.score, -$1.order) }
@@ -124,8 +125,8 @@ public struct GroundedPrompt: Equatable, Sendable {
         antwortest auf Deutsch.
         Regeln:
         1. Antworte nur mit dem, was in den nummerierten Stellen aus den Notizen steht. Ergänze nichts aus eigenem Wissen.
-        2. Setz hinter jeden Satz die Nummer der Stelle, aus der er stammt, in eckigen Klammern, zum Beispiel [1] oder [2][3].
-        3. Wenn die Stellen die Frage nicht beantworten, schreib nur: \(notCoveredMarker)
+        2. Nenn zu jedem Satz die Nummern der Stellen, aus denen er stammt. Bleib nah an ihren Worten.
+        3. Wenn die Stellen die Frage nicht beantworten, schreib nur diesen einen Satz: \(notCoveredMarker)
         4. Erklär verständlich und Schritt für Schritt, in höchstens acht Sätzen, als einfacher Text ohne Überschriften \
         und ohne Zeichen wie ** oder #.
         5. Ist die Frage eine Aufgabe, die abgegeben oder benotet wird (Hausaufgabe, Aufsatz, Test), dann löse sie nicht \

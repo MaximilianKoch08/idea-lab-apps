@@ -1,3 +1,4 @@
+import Accessibility
 import SwiftUI
 import FaecherCore
 
@@ -9,6 +10,8 @@ struct OverviewView: View {
     /// Keeps the start page open while subjects are being picked from it.
     @State private var settingUp = false
     @State private var feedSnapshot: [FeedItem] = []
+    @State private var editingDeadline: Deadline?
+    @State private var editingNote: Note?
 
     private var dateTitle: String {
         let f = DateFormatter()
@@ -46,7 +49,7 @@ struct OverviewView: View {
                         HStack(alignment: .top, spacing: 28) {
                             VStack(alignment: .leading, spacing: 0) { feed }
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            UpcomingColumn()
+                            UpcomingColumn(open: { editingDeadline = $0 })
                                 .frame(width: 340, alignment: .leading)
                         }
                     } else {
@@ -60,6 +63,12 @@ struct OverviewView: View {
                 .frame(maxWidth: .infinity)
             }
             .background(Palette.paper)
+            .safeAreaInset(edge: .bottom) {
+                if let ticked = store.tickedOff { UndoBar(deadline: ticked) }
+            }
+            .animation(.snappy, value: store.tickedOff?.id)
+            .sheet(item: $editingDeadline) { EditDeadlineView(deadline: $0) }
+            .sheet(item: $editingNote) { NoteEditor(note: $0) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showImport = true } label: {
@@ -78,6 +87,11 @@ struct OverviewView: View {
             .onDisappear { if store.fixedNow == nil { store.markFeedSeen() } }
             .onChange(of: store.data) { feedSnapshot = store.feed }
         }
+    }
+
+    private func open(_ item: FeedItem) {
+        if let id = item.deadlineID { editingDeadline = store.data.deadlines.first { $0.id == id } }
+        if let id = item.noteID { editingNote = store.data.notes.first { $0.id == id } }
     }
 
     /// iPad: feed on the left, the coming two weeks on the right, instead of one narrow centred column.
@@ -103,7 +117,7 @@ struct OverviewView: View {
 
         if !overdue.isEmpty {
             SectionHeader(title: "Überfällig", tint: Palette.alert)
-            FeedCard(items: overdue)
+            FeedCard(items: overdue, open: open)
         }
         SectionHeader(title: "Die nächsten 3 Tage")
         if soon.isEmpty {
@@ -113,11 +127,11 @@ struct OverviewView: View {
                 .padding(14)
                 .background(Palette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         } else {
-            FeedCard(items: soon)
+            FeedCard(items: soon, open: open)
         }
         if !fresh.isEmpty {
             SectionHeader(title: "Neu", trailing: store.data.lastImport.map { "Kalender: " + timeLabel($0) })
-            FeedCard(items: fresh)
+            FeedCard(items: fresh, open: open)
         }
     }
 
@@ -132,6 +146,7 @@ struct OverviewView: View {
 /// Right column on iPad: what is open after the next 3 days (those are in the feed), by week, then a count of the rest.
 private struct UpcomingColumn: View {
     @Environment(Store.self) private var store
+    let open: (Deadline) -> Void
 
     var body: some View {
         let afterFeed = store.data.deadlines.filter { store.schedule.dayDistance(from: store.now, to: $0.due) > 3 }
@@ -153,7 +168,7 @@ private struct UpcomingColumn: View {
                 VStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, d in
                         if index > 0 { Divider().overlay(Palette.rule).padding(.leading, 48) }
-                        AgendaRow(deadline: d)
+                        AgendaRow(deadline: d) { open(d) }
                     }
                 }
                 .background(Palette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -172,9 +187,22 @@ private struct UpcomingColumn: View {
 private struct AgendaRow: View {
     @Environment(Store.self) private var store
     let deadline: Deadline
+    let open: () -> Void
 
     var body: some View {
         let subject = store.data.subject(deadline.subjectID)
+        HStack(alignment: .top, spacing: 0) {
+            Button(action: open) { label(subject) }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel("\(deadline.title), \(subject?.name ?? "Ohne Fach"), \(deadline.kind.label), \(store.schedule.shortDate(deadline))")
+                .accessibilityHint("Öffnet den Termin")
+            TickButton(deadline: deadline)
+        }
+    }
+
+    private func label(_ subject: Subject?) -> some View {
         HStack(alignment: .top, spacing: 10) {
             SubjectTag(subject: subject, size: 26)
             VStack(alignment: .leading, spacing: 2) {
@@ -190,20 +218,23 @@ private struct AgendaRow: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12)
+        .padding(.leading, 12)
         .padding(.vertical, 9)
+        .contentShape(Rectangle())
     }
 }
 
 private struct FeedCard: View {
     @Environment(Store.self) private var store
     let items: [FeedItem]
+    let open: (FeedItem) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 if index > 0 { Divider().overlay(Palette.rule).padding(.leading, 56) }
-                FeedRow(item: item, subject: store.data.subject(item.subjectID))
+                FeedRow(item: item, subject: store.data.subject(item.subjectID),
+                        deadline: item.deadlineID.flatMap { id in store.data.deadlines.first { $0.id == id } }) { open(item) }
             }
         }
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -213,6 +244,8 @@ private struct FeedCard: View {
 private struct FeedRow: View {
     let item: FeedItem
     let subject: Subject?
+    let deadline: Deadline?
+    let open: () -> Void
 
     private var icon: String? {
         switch item.kind {
@@ -223,6 +256,18 @@ private struct FeedRow: View {
     }
 
     var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            Button(action: open) { label }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel("\(item.title), \(item.detail)")
+                .accessibilityHint(deadline == nil ? "Öffnet die Notiz" : "Öffnet den Termin")
+            if let deadline { TickButton(deadline: deadline) }
+        }
+    }
+
+    private var label: some View {
         HStack(alignment: .top, spacing: 12) {
             SubjectTag(subject: subject)
             VStack(alignment: .leading, spacing: 2) {
@@ -239,8 +284,61 @@ private struct FeedRow: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 14)
         .padding(.vertical, 11)
+        .contentShape(Rectangle())
+    }
+}
+
+/// The circle at the end of a row: one tap ticks the deadline off, `UndoBar` takes it back.
+private struct TickButton: View {
+    @Environment(Store.self) private var store
+    let deadline: Deadline
+
+    var body: some View {
+        Button { store.tickOffFromOverview(deadline) } label: {
+            Image(systemName: "circle")
+                .font(.title3)
+                .foregroundStyle(Palette.color(store.data.subject(deadline.subjectID)))
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(deadline.title) als erledigt markieren")
+    }
+}
+
+private struct UndoBar: View {
+    @Environment(Store.self) private var store
+    let deadline: Deadline
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.muted)
+            Text("„\(deadline.title)“ erledigt")
+                .font(.subheadline)
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Button("Rückgängig") { store.undoTickOff() }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Palette.accent)
+                .accessibilityLabel("Rückgängig: \(deadline.title) wieder offen")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Palette.rule))
+        .frame(maxWidth: 520)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 8)
+        .task(id: deadline.id) {
+            AccessibilityNotification.Announcement("Erledigt. Rückgängig ist unten möglich.").post()
+            // Screenshots keep it. Everyone else gets 8 seconds, with VoiceOver half a minute.
+            guard store.fixedNow == nil else { return }
+            try? await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 30 : 8))
+            if !Task.isCancelled { store.dismissTickOff(deadline.id) }
+        }
     }
 }
 

@@ -9,6 +9,9 @@ public struct FeedItem: Equatable, Identifiable, Sendable {
     public var title: String
     public var detail: String
     public var date: Date
+    /// What the row stands for: tapping it opens this deadline or note.
+    public var deadlineID: UUID? = nil
+    public var noteID: UUID? = nil
 }
 
 public struct AppData: Codable, Equatable, Sendable {
@@ -33,7 +36,8 @@ public struct AppData: Codable, Equatable, Sendable {
     /// would drop): an older build then opens the file read-only instead of saving over it (`open`). Not raised for
     /// `bundesland` (run 8): an older build only drops the choice, so the Halbjahre show generic names again and
     /// every grade keeps its slot; a read-only app would be worse.
-    public static let schemaVersion = 2
+    /// 3: `ReplyOrigin.notesAfterModelError` (26 Dec); an older build would drop those answers.
+    public static let schemaVersion = 3
 
     public init(subjects: [Subject] = [], deadlines: [Deadline] = [], notes: [Note] = [], messages: [ChatMessage] = [],
                 calendarURL: String? = nil, lastImport: Date? = nil, lastSeenFeed: Date? = nil,
@@ -174,7 +178,7 @@ public enum FeedBuilder {
         for d in data.deadlines where schedule.isOverdue(d, now: now) {
             out.append(FeedItem(id: "o-\(d.id)", kind: .overdue, subjectID: d.subjectID, title: d.title,
                                 detail: "\(name(d.subjectID)) · \(d.kind.label) · \(schedule.overdueLabel(for: d, now: now))",
-                                date: d.due))
+                                date: d.due, deadlineID: d.id))
         }
         let soon = data.deadlines.filter {
             !$0.done && !schedule.isOverdue($0, now: now) && schedule.dayDistance(from: now, to: $0.due) <= 3
@@ -182,7 +186,7 @@ public enum FeedBuilder {
         for d in soon {
             out.append(FeedItem(id: "s-\(d.id)", kind: .dueSoon, subjectID: d.subjectID, title: d.title,
                                 detail: "\(name(d.subjectID)) · \(d.kind.label) · \(schedule.relativeLabel(for: d.due, now: now))",
-                                date: d.due))
+                                date: d.due, deadlineID: d.id))
         }
 
         guard let since else { return out }
@@ -191,11 +195,11 @@ public enum FeedBuilder {
         for d in imported.sorted(by: { $0.due < $1.due }).prefix(8) {
             fresh.append(FeedItem(id: "i-\(d.id)", kind: .imported, subjectID: d.subjectID, title: d.title,
                                   detail: "\(name(d.subjectID)) · \(d.kind.label) · \(schedule.shortDate(d))",
-                                  date: d.addedAt))
+                                  date: d.addedAt, deadlineID: d.id))
         }
         for n in data.notes where n.addedAt > since {
             fresh.append(FeedItem(id: "n-\(n.id)", kind: .noteAdded, subjectID: n.subjectID, title: n.title,
-                                  detail: "\(name(n.subjectID)) · neue Notiz", date: n.addedAt))
+                                  detail: "\(name(n.subjectID)) · neue Notiz", date: n.addedAt, noteID: n.id))
         }
         out += fresh.sorted { $0.date > $1.date }
         return out

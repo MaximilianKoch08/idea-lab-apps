@@ -31,7 +31,15 @@ struct FaecherApp: App {
                 .tint(Palette.accent)
                 .task {
                     // Screenshot scene "ask": a real question, answered by whatever this device can run.
+                    #if DEBUG
+                    if scene == "ticked", let open = store.data.deadlines.first(where: { $0.title.hasPrefix("Protokoll") }) {
+                        store.tickOffFromOverview(open)
+                    }
+                    #endif
                     guard scene == "ask", let first = store.data.subjects.first else { return }
+                    #if DEBUG
+                    await ModelLog.probe()
+                    #endif
                     await store.ask("Welchen Fehler macht man bei der Kettenregel oft?", subject: first)
                 }
         }

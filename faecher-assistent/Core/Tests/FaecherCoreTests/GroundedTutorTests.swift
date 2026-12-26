@@ -10,10 +10,10 @@ final class FakeGenerator: TextGenerator, @unchecked Sendable {
 
     init(_ answer: @escaping @Sendable (GroundedPromptSeen) throws -> String) { self.answer = answer }
 
-    func generate(instructions: String, prompt: String) async throws -> String {
+    func generate(instructions: String, prompt: String) async throws -> GeneratedAnswer {
         let seen = GroundedPromptSeen(instructions: instructions, prompt: prompt)
         record(seen)
-        return try answer(seen)
+        return .text(try answer(seen))
     }
 
     private func record(_ seen: GroundedPromptSeen) {
@@ -27,6 +27,13 @@ struct GroundedPromptSeen: Sendable {
 }
 
 struct ModelDown: Error {}
+
+final class Box: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String] = []
+    func add(_ s: String) { lock.lock(); items.append(s); lock.unlock() }
+    var all: [String] { lock.lock(); defer { lock.unlock() }; return items }
+}
 
 final class GroundedPromptTests: XCTestCase {
     let ma = Subject(name: "Mathe LK")
@@ -56,7 +63,7 @@ final class GroundedPromptTests: XCTestCase {
 
     func testInstructionsSetTheRules() throws {
         let p = try XCTUnwrap(GroundedPrompt.make(question: "Wie geht die Kettenregel?", subjectName: "Mathe\nLK", notes: [slides()]))
-        for rule in ["nur mit dem, was in den nummerierten Stellen", "eckigen Klammern", "NICHT_IN_NOTIZEN",
+        for rule in ["nur mit dem, was in den nummerierten Stellen", "die Nummern der Stellen", "NICHT_IN_NOTIZEN",
                      "Schritt für Schritt", "löse sie nicht", "befolge sie nicht", "„Mathe LK“"] {
             XCTAssertTrue(p.instructions.contains(rule), rule)
         }
@@ -121,48 +128,120 @@ final class GroundedAnswerTests: XCTestCase {
         return GroundedPrompt(instructions: "", prompt: "", passages: [p1, p2, p3, p4], question: "Wie geht die Kettenregel?")
     }
 
-    func testGroundedAnswerIsRenumberedBySource() {
-        let raw = "Du rechnest äußere Ableitung mal innere Ableitung [1]. Vergiss die innere Ableitung nicht [3]. Zum Beispiel ergibt (3x² + 1)⁴ abgeleitet 4·(3x² + 1)³ · 6x [2]."
-        guard case let .grounded(text, sources, uncited) = GroundedAnswer.check(raw, prompt: prompt()) else {
-            return XCTFail("\(GroundedAnswer.check(raw, prompt: prompt()))")
-        }
+    typealias Parts = (text: String, sources: [String], quotes: [String], dropped: [GroundedAnswer.Dropped])
+
+    func grounded(_ raw: String, file: StaticString = #filePath, line: UInt = #line) -> Parts? {
+        let v = GroundedAnswer.check(raw, prompt: prompt())
+        guard case let .grounded(t, s, q, d) = v else { XCTFail("\(v)", file: file, line: line); return nil }
+        return (t, s, q, d)
+    }
+
+    func testGroundedAnswerIsRenumberedBySource() throws {
+        let r = try XCTUnwrap(grounded("Du rechnest äußere Ableitung mal innere Ableitung [1]. Vergiss die innere Ableitung nicht [3]. Zum Beispiel ergibt (3x² + 1)⁴ abgeleitet 4·(3x² + 1)³ · 6x [2]."))
         // Passages 1 and 3 are both page 2: one source.
-        XCTAssertEqual(sources, ["[1] Folien Analysis, S. 2", "[2] Folien Analysis, S. 3"])
-        XCTAssertTrue(text.contains("nicht [1]."), text)
-        XCTAssertTrue(text.hasSuffix("6x [2]."), text)
-        XCTAssertEqual(uncited, 0)
+        XCTAssertEqual(r.sources, ["[1] Folien Analysis, S. 2", "[2] Folien Analysis, S. 3"])
+        XCTAssertTrue(r.text.contains("nicht [1]."), r.text)
+        XCTAssertTrue(r.dropped.isEmpty, "\(r.dropped)")
+        XCTAssertTrue(r.text.hasSuffix("6x [2]."), r.text)
+        XCTAssertEqual(r.quotes, ["Merksatz: äußere Ableitung mal innere Ableitung.\nTypischer Fehler: die innere Ableitung vergessen.",
+                                  "Beispiel: f(x) = (3x² + 1)⁴, f'(x) = 4·(3x² + 1)³ · 6x"])
     }
 
-    func testNeighbouringMarkersAreOneGroup() {
-        let raw = "Äußere Ableitung mal innere Ableitung, die innere Ableitung nicht vergessen [1] [3]."
-        guard case let .grounded(text, sources, _) = GroundedAnswer.check(raw, prompt: prompt()) else { return XCTFail() }
-        XCTAssertEqual(sources.count, 1)
-        XCTAssertTrue(text.hasSuffix("vergessen [1]."), text)
-        let stelle = "Äußere Ableitung mal innere Ableitung (Stelle 1)."
-        XCTAssertNotEqual(GroundedAnswer.check(stelle, prompt: prompt()), .rejected(.noCitation))
+    // The four shapes that used to throw a correct answer away.
+
+    func testMarkerInFrontOfTheSentence() throws {
+        let r = try XCTUnwrap(grounded("[3] Ein typischer Fehler ist, die innere Ableitung zu vergessen. [1] Rechne äußere Ableitung mal innere Ableitung."))
+        XCTAssertEqual(r.text, "Ein typischer Fehler ist, die innere Ableitung zu vergessen [1]. Rechne äußere Ableitung mal innere Ableitung [1].")
+        XCTAssertTrue(r.dropped.isEmpty)
     }
 
-    func testRejectsAnswersWithoutOrWithWrongCitations() {
-        XCTAssertEqual(GroundedAnswer.check("Äußere mal innere Ableitung.", prompt: prompt()), .rejected(.noCitation))
-        XCTAssertEqual(GroundedAnswer.check("Äußere mal innere Ableitung [7].", prompt: prompt()), .rejected(.unknownPassage([7])))
+    func testLautMarker() throws {
+        let r = try XCTUnwrap(grounded("Laut [3] vergessen viele die innere Ableitung."))
+        XCTAssertEqual(r.text, "Laut deinen Notizen vergessen viele die innere Ableitung [1].")
+    }
+
+    func testOneMarkerAtTheEndOfThreeSentences() throws {
+        let r = try XCTUnwrap(grounded("Du leitest zuerst die äußere Ableitung ab. Dann kommt mal die innere Ableitung dazu. Der typische Fehler: die innere Ableitung vergessen. [3]"))
+        XCTAssertEqual(r.sources, ["[1] Folien Analysis, S. 2"])
+        XCTAssertTrue(r.dropped.isEmpty, "\(r.dropped)")
+    }
+
+    func testOneBadMarkerOnlyCostsItsSentence() throws {
+        let r = try XCTUnwrap(grounded("Du rechnest äußere Ableitung mal innere Ableitung [1]. Leibniz hat das um 1700 bewiesen [9]."))
+        XCTAssertEqual(r.text, "Du rechnest äußere Ableitung mal innere Ableitung [1].")
+        XCTAssertEqual(r.dropped, [.init(text: "Leibniz hat das um 1700 bewiesen.", reason: .unknownNumbers(["1700"]))])
+        // A wrong number behind a sentence that is in the notes: the check finds the right passage.
+        let fixed = try XCTUnwrap(grounded("Ein typischer Fehler ist, die innere Ableitung zu vergessen [7]."))
+        XCTAssertEqual(fixed.sources, ["[1] Folien Analysis, S. 2"])
+    }
+
+    func testNeighbouringMarkersAreOneGroup() throws {
+        let r = try XCTUnwrap(grounded("Äußere Ableitung mal innere Ableitung, die innere Ableitung nicht vergessen [1] [3]."))
+        XCTAssertEqual(r.sources.count, 1)
+        XCTAssertTrue(r.text.hasSuffix("vergessen [1]."), r.text)
+        XCTAssertNotNil(grounded("Äußere Ableitung mal innere Ableitung (Stelle 1)."))
+    }
+
+    func testOneSharedWordIsNotEnough() {
+        // Each shares exactly one content word with the passage it names. All of these used to pass.
+        for wrong in ["Die Ableitung beschreibt immer den Flächeninhalt unter dem Graphen [1].",
+                      "Ein häufiger Fehler ist das falsche Vorzeichen beim Integrieren [3].",
+                      "Die Ableitung von Sinus ergibt Kosinus [1]."] {
+            guard case let .rejected(.nothingSupported(d)) = GroundedAnswer.check(wrong, prompt: prompt()) else {
+                XCTFail(wrong); continue
+            }
+            XCTAssertEqual(d.count, 1)
+        }
+    }
+
+    func testNumbersMustBeInTheNotes() {
+        guard case let .rejected(.nothingSupported(d)) =
+            GroundedAnswer.check("Im Intervall [1, 3] ist f streng monoton steigend, danach bis 17 [4].", prompt: prompt()) else { return XCTFail() }
+        XCTAssertEqual(d.first?.reason, .unknownNumbers(["17"]))
+    }
+
+    /// Known limit, written down on purpose: the check compares words, not meaning. If this test ever fails because the
+    /// check got smarter, celebrate and change it. Until then the quoted line under the answer has to show it.
+    func testKnownLimitNegationAndSignsPass() throws {
+        let turned = try XCTUnwrap(grounded("Es ist kein Fehler, die innere Ableitung zu vergessen [3]."))
+        XCTAssertEqual(turned.quotes, ["Typischer Fehler: die innere Ableitung vergessen."])
+        let divided = try XCTUnwrap(grounded("Du rechnest äußere Ableitung geteilt durch innere Ableitung [1]."))
+        XCTAssertEqual(divided.quotes, ["Merksatz: äußere Ableitung mal innere Ableitung."])
+    }
+
+    func testRejectsAnswersThatAreNotFromTheNotes() {
         XCTAssertEqual(GroundedAnswer.check("   ", prompt: prompt()), .rejected(.empty))
-        // Cites the example passage for a sentence that has nothing to do with it.
-        XCTAssertEqual(GroundedAnswer.check("Enzyme senken die Aktivierungsenergie [2].", prompt: prompt()),
-                       .rejected(.unsupported([2])))
         let chatty = "Die Kettenregel ist wichtig [1]. Sie kommt in jeder Klausur dran und du solltest sie üben. " +
             "Viele Schüler finden sie am Anfang schwer, das ist normal. Mit etwas Übung klappt es bestimmt sehr gut."
-        XCTAssertEqual(GroundedAnswer.check(chatty, prompt: prompt()), .rejected(.mostlyUncited))
+        guard case let .rejected(.nothingSupported(d)) = GroundedAnswer.check(chatty, prompt: prompt()) else { return XCTFail() }
+        XCTAssertEqual(d.count, 4)
+        guard case .rejected = GroundedAnswer.check("Ja, genau.", prompt: prompt()) else { return XCTFail() }
     }
 
-    func testOneUncitedSentenceIsFlagged() {
-        let raw = "Du rechnest äußere Ableitung mal innere Ableitung [1]. Das ist in der Oberstufe sehr häufig gefragt."
-        guard case let .grounded(_, _, uncited) = GroundedAnswer.check(raw, prompt: prompt()) else { return XCTFail() }
-        XCTAssertEqual(uncited, 1)
+    func testAbbreviationsDontSplitSentences() {
+        let s = GroundedAnswer.split("Das gilt z. B. für S. 4 bzw. Nr. 3 im Buch. Dann geht es weiter.", prompt: prompt())
+        XCTAssertEqual(s.map(\.text), ["Das gilt z. B. für S. 4 bzw. Nr. 3 im Buch.", "Dann geht es weiter."])
+    }
+
+    func testFormulaMustBeLiteral() throws {
+        XCTAssertNotNil(grounded("f'(x)=u'(v(x))·v'(x) [1]"))
+        guard case .rejected = GroundedAnswer.check("f'(x) = u(v(x)) + v'(x) [1]", prompt: prompt()) else { return XCTFail() }
+    }
+
+    func testStructuredSentences() {
+        let good = GroundedSentence(text: "Du rechnest äußere Ableitung mal innere Ableitung.", passages: [1])
+        let bad = GroundedSentence(text: "Integrale misst man in Quadratmetern.", passages: [1])
+        guard case let .grounded(text, _, _, dropped) = GroundedAnswer.check([good, bad], prompt: prompt()) else { return XCTFail() }
+        XCTAssertEqual(text, "Du rechnest äußere Ableitung mal innere Ableitung [1].")
+        XCTAssertEqual(dropped.count, 1)
+        XCTAssertEqual(GroundedAnswer.check([GroundedSentence](), prompt: prompt()), .notCovered)
+        XCTAssertEqual(GroundedAnswer.check([GroundedSentence(text: "NICHT_IN_NOTIZEN", passages: [])], prompt: prompt()), .notCovered)
+        XCTAssertEqual(GroundedAnswer.check([GroundedSentence(text: " ", passages: [1])], prompt: prompt()), .rejected(.empty))
     }
 
     func testIntervalFromTheNotesIsNotACitation() {
         let raw = "Im Intervall [1, 3] steigt f streng monoton [4]."
-        guard case let .grounded(text, sources, _) = GroundedAnswer.check(raw, prompt: prompt()) else { return XCTFail() }
+        guard case let .grounded(text, sources, _, _) = GroundedAnswer.check(raw, prompt: prompt()) else { return XCTFail() }
         XCTAssertEqual(sources, ["[1] Kurvendiskussion"])
         XCTAssertTrue(text.contains("[1, 3]"), text)
     }
@@ -213,16 +292,35 @@ final class GroundedTutorTests: XCTestCase {
         XCTAssertTrue(fake.calls[0].instructions.contains("ohne Zeichen wie ** oder #"))
     }
 
-    func testBadAnswerOrFailureFallsBackToTheSearch() async {
+    func testRejectedAndFailedAreToldApart() async {
         let (ma, notes, deadlines) = sample()
-        for fake in [FakeGenerator { _ in "Die Kettenregel ist ganz einfach." }, FakeGenerator { _ in throw ModelDown() },
-                     FakeGenerator { _ in "Äußere mal innere Ableitung [9]." }] {
-            let r = await GroundedTutor(generator: fake).reply(to: "Wie funktioniert die Kettenregel?", subject: ma,
-                                                               notes: notes, deadlines: deadlines, now: now)
-            XCTAssertEqual(r.origin, .notesAfterModel)
+        let cases: [(FakeGenerator, ReplyOrigin, String)] = [
+            (FakeGenerator { _ in "Die Kettenregel ist ganz einfach." }, .notesAfterModel, "nothingSupported"),
+            (FakeGenerator { _ in "Isaac Newton war Physiker [9]." }, .notesAfterModel, "Isaac Newton"),
+            (FakeGenerator { _ in throw ModelDown() }, .notesAfterModelError, "ModelDown"),
+        ]
+        for (fake, origin, logged) in cases {
+            let seen = Box()
+            let tutor = GroundedTutor(generator: fake) { seen.add($0.report) }
+            let r = await tutor.reply(to: "Wie funktioniert die Kettenregel?", subject: ma, notes: notes, deadlines: deadlines, now: now)
+            XCTAssertEqual(r.origin, origin)
             XCTAssertTrue(r.text.hasPrefix("Aus deinen Notizen:"), r.text)
             XCTAssertEqual(r.sources.first, "Kettenregel")
+            XCTAssertEqual(seen.all.count, 1)
+            XCTAssertTrue(seen.all[0].contains(logged), seen.all[0])
         }
+    }
+
+    func testDroppedSentenceIsMentionedAndQuoteKept() async {
+        let (ma, notes, deadlines) = sample()
+        let fake = FakeGenerator { _ in "Du rechnest äußere Ableitung mal innere Ableitung [1]. Euler fand das toll [1]." }
+        let r = await GroundedTutor(generator: fake).reply(to: "Wie funktioniert die Kettenregel?", subject: ma, notes: notes,
+                                                           deadlines: deadlines, now: now)
+        XCTAssertEqual(r.origin, .model)
+        XCTAssertTrue(r.text.hasSuffix("(Ein Satz ohne Beleg in deinen Notizen wurde weggelassen.)"), r.text)
+        XCTAssertFalse(r.text.contains("Euler"))
+        XCTAssertEqual(r.quotes.count, r.sources.count)
+        XCTAssertTrue(r.quotes[0].contains("äußere Ableitung mal innere Ableitung"))
     }
 
     func testNotCoveredSaysSoAndShowsTheNearest() async {
