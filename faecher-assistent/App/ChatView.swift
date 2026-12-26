@@ -53,8 +53,7 @@ struct ChatView: View {
     }
 
     private var inputBar: some View {
-        let left = store.tutorIsStandIn ? Int.max : store.questionsLeft
-        return VStack(spacing: 4) {
+        VStack(spacing: 4) {
             Divider().overlay(Palette.rule)
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("Frage zu \(subject.name)", text: $draft, axis: .vertical)
@@ -68,15 +67,10 @@ struct ChatView: View {
                 Button { send(draft) } label: {
                     Image(systemName: "arrow.up.circle.fill").font(.system(size: 32))
                 }
-                .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty || left == 0 || store.isAsking)
+                .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty || store.isAsking)
                 .accessibilityLabel("Senden")
             }
             .padding(.horizontal, 12)
-            if !store.tutorIsStandIn {
-                Text(left == 0 ? "Heute keine Fragen mehr frei. Morgen geht's weiter." : "Noch \(left) Fragen heute")
-                    .font(.caption2)
-                    .foregroundStyle(left == 0 ? Palette.alert : Palette.muted)
-            }
             Color.clear.frame(height: 6)
         }
         .background(Palette.paper)
@@ -117,24 +111,10 @@ private struct PreviewNotice: View {
     let notesCount: Int
     @Binding var showSettings: Bool
 
-    private var text: String {
-        if store.usesAppleModel {
-            return notesCount == 0
-                ? "Beta: Apple Intelligence antwortet aus deinen Notizen, auf deinem Gerät. Noch keine Notizen in diesem Fach."
-                : "Beta: Apple Intelligence antwortet aus deinen \(notesCount) Notizen, auf deinem Gerät. Prüf die genannten Stellen."
-        }
-        if store.data.answersWithAppleModel {
-            return AppleModel.availability.explanation
-        }
-        return notesCount == 0
-            ? "Vorschau: Antworten kommen bisher nur aus deinen Notizen und Terminen. Noch keine Notizen in diesem Fach."
-            : "Vorschau: Antworten kommen bisher nur aus deinen \(notesCount) Notizen und Terminen, ohne KI."
-    }
-
-    /// Phones that can never run the model see the notice exactly as before, without the switch.
-    private var offersSettings: Bool {
-        store.data.answersWithAppleModel || !AppleModel.availability.isPermanent
-    }
+    /// Texts and rules in the core (`AnswerMode`, tested): Apple Intelligence by default where it runs, otherwise
+    /// the search with the reason. Devices that can never run the model get no switch.
+    private var text: String { store.answerMode.notice(notesCount: notesCount) }
+    private var offersSettings: Bool { store.answerMode.offersSettings }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -198,7 +178,7 @@ private struct MessageView: View {
     }
 }
 
-/// "Antworten mit Apple Intelligence (Beta)": off by default; nothing changes until the student switches it on.
+/// "Apple Intelligence nutzen (Beta)": on by default where the device can run it; the student can switch it off.
 struct AnswerSettingsView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -208,12 +188,12 @@ struct AnswerSettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    Toggle("Antworten mit Apple Intelligence (Beta)", isOn: Binding(
-                        get: { store.data.answersWithAppleModel },
+                    Toggle("Apple Intelligence nutzen (Beta)", isOn: Binding(
+                        get: { store.data.answersWithAppleModel && !availability.isPermanent },
                         set: { store.setAnswersWithAppleModel($0) }))
-                        .disabled(availability.isPermanent && !store.data.answersWithAppleModel)
+                        .disabled(availability.isPermanent)
                 } footer: {
-                    Text("Apple Intelligence schreibt die Antwort aus deinen Notizen, direkt auf deinem Gerät und kostenlos. Jede Antwort nennt die Stellen, aus denen sie stammt. Findet sich kein Beleg, antwortet wie bisher die Suche. Fragen nach Terminen beantwortet immer die App selbst.")
+                    Text("Apple Intelligence schreibt die Antwort aus deinen Notizen, direkt auf deinem Gerät. Deine Notizen gehen dabei nicht ins Internet. Jede Antwort nennt die Stellen, aus denen sie stammt. Findet sich kein Beleg, antwortet die Suche. Fragen nach Terminen beantwortet immer die App selbst.")
                 }
                 Section("Status") {
                     Text(availability.explanation)

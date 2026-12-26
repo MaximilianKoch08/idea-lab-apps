@@ -93,7 +93,7 @@ public enum ModelAvailability: Equatable, Sendable {
         case .deviceNotEligible:
             return "Dein Gerät unterstützt Apple Intelligence nicht (beim iPhone erst ab dem 15 Pro). Die Antworten kommen weiter aus der Suche in deinen Notizen."
         case .appleIntelligenceOff:
-            return "Apple Intelligence ist ausgeschaltet. Du kannst es in den Einstellungen unter „Apple Intelligence & Siri“ einschalten."
+            return "Apple Intelligence ist ausgeschaltet. Du kannst es in den Einstellungen unter „Apple Intelligence & Siri“ einschalten. Bis dahin antwortet die Suche."
         case .modelNotReady:
             return "Apple Intelligence wird noch geladen. Das kann eine Weile dauern, am besten im WLAN und am Ladekabel. Bis dahin antwortet die Suche."
         case .languageNotSupported:

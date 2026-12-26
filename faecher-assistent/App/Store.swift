@@ -29,17 +29,24 @@ final class Store {
     /// Set when the saved file could not be read as app data. Shown once as an alert on the root view.
     var loadProblem: String?
 
-    /// The notes search, or Apple's on-device model when the student switched it on (off by default) and the
-    /// phone can run it right now. A paid cloud model would plug in here too.
+    /// Who answers: Apple's on-device model by default wherever it can run (Max, 21 Dec), otherwise the notes
+    /// search, and the chat says why (`AnswerMode`, core). A paid cloud model for older phones would plug in here.
+    var answerMode: AnswerMode {
+        AnswerMode.resolve(wantsModel: data.answersWithAppleModel, availability: AppleModel.availability, access: aiAccess)
+    }
+    /// Launch phase (`AccessPolicy.current`): always open, nothing counted, no price anywhere in the app.
+    var aiAccess: AccessPolicy.AIAccess {
+        AccessPolicy.current.onDeviceAccess(pass: pass, allowance: data.allowance, now: now)
+    }
+    /// The school-year pass from StoreKit. Always nil until the pass phase: StoreKit comes with that update
+    /// (`Transaction.currentEntitlements` → `SchoolYearPass.from(purchases:)`; checklist in the release pack).
+    var pass: SchoolYearPass? { nil }
     var tutor: SubjectTutor {
-        if data.answersWithAppleModel, let model = AppleModel.tutor() { return model }
+        if answerMode.usesModel, let model = AppleModel.tutor() { return model }
         return NotesSearchTutor()
     }
-    /// Switched on and ready: the chat labels its answers as Apple Intelligence (Beta).
-    var usesAppleModel: Bool { data.answersWithAppleModel && AppleModel.availability == .available }
-    /// Both the search and the on-device model cost nothing, so questions are not rationed. Set to false when a
-    /// paid model is plugged in.
-    let tutorIsStandIn = true
+    /// Answers come from Apple Intelligence: the chat shows "Antwort wird geschrieben …" with "Abbrechen".
+    var usesAppleModel: Bool { answerMode.usesModel }
     let schedule = Schedule()
     private let fileURL: URL?
     /// When set, the app shows this fixed moment (screenshots).
@@ -270,17 +277,13 @@ final class Store {
         data.messages.filter { $0.subjectID == subject }.sorted { $0.at < $1.at }
     }
 
-    var questionsLeft: Int { data.allowance.remaining(now: now) }
-
     /// Returns false when the student cancelled: the question is taken out of the chat again and the chat puts
     /// it back into the input field.
     @discardableResult
     func ask(_ question: String, subject: Subject) async -> Bool {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !isAsking else { return true }
-        if !tutorIsStandIn {
-            guard data.allowance.consume(now: now) else { return true }
-        }
+        let access = aiAccess
         let asked = ChatMessage(subjectID: subject.id, role: .student, text: q, at: now)
         data.messages.append(asked)
         askingSubject = subject.id
@@ -298,6 +301,8 @@ final class Store {
         guard data.messages.contains(where: { $0.id == asked.id }) else { return true }
         data.messages.append(ChatMessage(subjectID: subject.id, role: .tutor, text: reply.text, sources: reply.sources,
                                          at: Date(), origin: reply.origin))
+        // Pass phase only: a free AI answer is counted when the model wrote it (a fallback to the search is free).
+        if reply.origin == .model { AccessPolicy.current.countFreeAnswer(&data.allowance, access: access, now: at) }
         save()
         return true
     }

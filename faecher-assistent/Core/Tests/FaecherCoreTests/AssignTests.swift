@@ -168,10 +168,10 @@ final class LoadTests: XCTestCase {
         var data = AppData(subjects: [Subject(name: "Mathe")])
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data.encoded()) as? [String: Any])
         XCTAssertEqual(json["schemaVersion"] as? Int, AppData.schemaVersion)
-        XCTAssertEqual(json["answersWithAppleModel"] as? Bool, false)
-        data.answersWithAppleModel = true
+        XCTAssertEqual(json["answersWithAppleModel"] as? Bool, true)
+        data.answersWithAppleModel = false
         XCTAssertEqual(try AppData.decode(data.encoded()), data)
-        // Files from before: version 1, the switch off.
+        // Files from before: version 1, Apple Intelligence on (the default since 22 Dec).
         XCTAssertEqual(AppData.savedSchemaVersion(Data(#"{"subjects":[]}"#.utf8)), 1)
         XCTAssertEqual(try AppData.open(Data(#"{"subjects":[]}"#.utf8)), .current(AppData()))
     }

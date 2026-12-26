@@ -247,6 +247,41 @@ and a "Was ist neu" feed. Plan: the app pays for the AI; free with a daily limit
     into `GradesView.body` (moved to its own row, type-check time was the run-6 problem). Kept: the Land lives on a
     subject page although it is global (see Next).
 
+- 22 Dec 2026 (run 9, Idea HQ, **patch series 3, not pushed**: read-only clone again). Branch `hq/free-launch`,
+  2 commits on top of run 8's series (its tip 7450528), exported as `faecher-free-launch.patch`
+  (`git format-patch 7450528 --stdout`). **Apply after the run-7 and run-8 patches:** on a fresh `main` at c218237
+  `git am faecher-on-device-tutor.patch && git am faecher-grades-laender.patch && git am faecher-free-launch.patch`,
+  then push. Checked on a fresh clone of c218237: all three apply in that order, core tests green (132 tests, Swift
+  6.0.3 Linux). **App changes not compiled** (no Xcode).
+  - Max's answers (21 Dec): Apple's on-device model first, instead of paying for Haiku (yes); launch free with no
+    price shown, later about €9.99 per school year for AI answers only (yes); "Fächer – Oberstufenplaner" as the store
+    name (no); he creates the App Store Connect record himself (yes); repo access for the daily task (yes, not done yet).
+  - **Apple Intelligence is the default** where the device can run it: `AppData.answersWithAppleModel` defaults to
+    true (missing in a file = true; a student's "off" sticks). No schema bump: run 7 never shipped.
+  - Core `Access.swift` (tested): `AnswerMode.resolve(wantsModel:availability:access:)` decides who answers and what
+    the chat notice says. Devices that can never run the model (`isPermanent`): the search answers, the notice says
+    so with one reason ("KI-Antworten brauchen ein Gerät mit Apple Intelligence (iPhone ab 15 Pro).") and there is
+    no switch, whatever the file says. Temporary problems (Apple Intelligence off, model loading, language) show the
+    existing explanation, now all ending in "Bis dahin antwortet die Suche", and keep the switch. The old "Vorschau …
+    bisher … ohne KI" wording is gone (older phones won't get the on-device model later).
+  - **Free now, pass later**: `SalesPhase.launchFree` (this build, `AccessPolicy.current`) and `.schoolYearPass`
+    (prepared and tested, not active). Launch: AI access always `.open`, nothing counted, `showsPrice` false. Pass
+    phase: AI answers need a `SchoolYearPass`; without one, 3 free AI answers a day (counted only when the model wrote
+    the answer; a fallback to the search is free), then the search (`.searchWithoutPass`, notice names no price).
+    `passCoversOnDeviceAnswers` = true (Max: "AI answers only" includes the on-device ones; false keeps them free).
+    Pass proposal: product id `de.maxkoch.faecher.schuljahr`, 12 months from purchase, no auto-renew (StoreKit
+    non-renewing subscription); one bought before the old one ends starts when it ends (`SchoolYearPass.from`).
+    The shape is an open question for Max (ask `faecher-pass-12m`).
+  - **Guard test**: while `showsPrice` is false, no string literal in App/ or Widget/ may contain a price word (€,
+    EUR, Preis, kaufen, Abo, Pass, kostenlos, gratis, Premium, Plus). "kostenlos" removed from the settings footer
+    (it would read as a promise once the pass exists).
+  - App (not compiled): `Store.answerMode`, `aiAccess`, `pass` (always nil until StoreKit comes with the pass
+    phase); `ask` counts a free answer only in the pass phase; the old "Noch N Fragen heute" counter,
+    `tutorIsStandIn` and `questionsLeft` removed; the chat notice and the switch read `AnswerMode`; the switch is
+    now "Apple Intelligence nutzen (Beta)", shown off and disabled on devices that can never run it.
+  - CI screenshots: a simulator on a GitHub runner will probably report Apple Intelligence as unavailable, so chat
+    screenshots show the search notice with its reason. Expected, not a bug.
+
 ## Critic verdict (run 3, before fixes)
 "It looks good and mostly works, but one hidden bug can quietly erase a student's data in the background, and the
 'assistant' people would pay for is still just a search box." Fixed: the data-loss bug, OCR progress/cancel/memory,
@@ -266,7 +301,8 @@ Of the critic's open points, widget, automatic refresh and iPad layout are done 
 first-launch card is a stock "3 steps + 2 buttons" pattern.
 
 ## Next (builder can do)
-- **Apply the run-7 patch series** (see Done, run 7), push, and read the workflow run. The last commit moves the
+- **Apply the three patch series in order** (run 7, run 8, run 9; commands under Done, run 9), push, and read
+  the workflow run. Notes on the run-7 series: The last commit moves the
   Mac jobs from `macos-15` to `macos-26`: on macos-15 the default Xcode is 16.4 (iOS 18.5 SDK), where
   `canImport(FoundationModels)` is false, so the build is green with the Apple model **compiled out**; and since
   28 Apr 2026 App Store Connect only accepts builds made with the iOS 26 SDK, so TestFlight would fail on macos-15
@@ -281,6 +317,12 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
   notes, a homework task, a question the notes don't cover), note how often the check falls back to the search and
   whether the citations are right; tune `GroundedAnswer` thresholds and the instructions from that. Reading
   `availability` in view bodies is assumed to be cheap; watch for lag in the chat.
+- **Pass phase (later, only when Max says so)**: StoreKit 2 in one update: create the product
+  `AccessPolicy.passProductID` in App Store Connect (type per Max's answer), `Product.products(for:)`, a purchase
+  screen (the only place a price may show), "Käufe wiederherstellen", `Transaction.currentEntitlements` +
+  `Transaction.updates` → purchase dates → `SchoolYearPass.from(purchases:)` → `Store.pass`; flip
+  `AccessPolicy.current` to `.schoolYearPass` in the same update (the guard test then switches itself off). With an
+  auto-renewing subscription instead, use the transaction's `expirationDate`.
 - Streaming the answer was left out on purpose (it is checked before it is shown); a "denkt nach" progress is all.
 - After Max creates the App Store Connect record: re-run (`gh workflow run faecher-assistent.yml`) and check
   the TestFlight job. If it still fails: API key role (App Manager or Admin), App Group registration for the
@@ -306,24 +348,26 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
 - Verify the Moodle / WebUntis menu wording in the import help (written from memory).
 
 ## Open decisions for Max
-- **App Store Connect record** (needed for TestFlight): Apps → + → New App, iOS, bundle ID `de.maxkoch.faecher`,
-  name "Fächer-Assistent", SKU `faecher`. If the bundle ID isn't in the list, register it first under
-  developer.apple.com → Identifiers (with App Groups: `group.de.maxkoch.faecher`). Then tell the builder to re-run.
-- ~~GitHub Actions blocked~~: solved 15 Dec, repo made public.
+- **Decided 21 Dec** (Idea HQ): Apple's on-device model first (done in run 9: default on); launch free with no price,
+  later about €9.99 per school year for AI answers only (structure in run 9, no price in the app); not "Fächer –
+  Oberstufenplaner"; Max creates the App Store Connect record; Max recreates the daily task with repo access.
+- **App Store name** (Max decides): 5 options in the release pack (22 Dec): Kursheft, Klausurklar, Abilotse,
+  Fächerheft, Oberstufenheft. None has a same-named app in the German App Store (iTunes Search API, 22 Dec); no
+  trademark register was searched. The home screen stays "Fächer" unless he picks otherwise.
+- **Pass shape** (later; ask `faecher-pass-12m`): a 12-month pass that doesn't renew by itself (built as the default)
+  or an auto-renewing yearly subscription (Apple handles renewals; students must cancel).
+- **App Store Connect record** (Max said yes, 21 Dec): Apps → + → New App, iOS, bundle ID `de.maxkoch.faecher`, name
+  = the chosen store name (or "Fächer-Assistent" for now; it can change until the first release), SKU `faecher`. If
+  the bundle ID isn't in the list, register it first under developer.apple.com → Identifiers (with App Groups:
+  `group.de.maxkoch.faecher`). Then tell the builder to re-run.
+- **Repo access for the daily task** (Max said yes, 21 Dec; not done as of 22 Dec): in a new chat on claude.ai, ask
+  Claude to add every repo the Idea HQ task needs (idea-lab-apps at least), then replace the scheduled task with
+  one created there.
+- **Cloud model for older iPhones** (AI key and budget): not needed for launch. Only if the pass should also give
+  AI answers on phones without Apple Intelligence (needs a key, a small backend and a spend cap).
 - **Signing the widget**: the widget reads its data through the App Group `group.de.maxkoch.faecher`. When you sign
   with your Apple developer account, Xcode's automatic signing registers the App Group and the widget's bundle id
   (`de.maxkoch.faecher.widget`) by itself. CI builds unsigned, where the group container does not exist, so there
   the widget would only say "Öffne die App einmal". Not yet tried on a real device.
-- **On-device answers (run 7)**: Apple's on-device model is free and needs no key or backend, but only runs on
-  iPhone 15 Pro and newer with Apple Intelligence on (iOS 26); older phones keep the notes search. It is built in
-  behind "Antworten mit Apple Intelligence (Beta)", off by default. Yours to decide: offer it in the first
-  TestFlight build (still off until a student switches it on), and whether this replaces the paid model plan.
-- **AI key and budget**: which model (plan says Haiku 5.5, about €0.05 per busy student month), and who pays.
-  Until then the stand-in answers only from notes. Needs a small backend to keep the key off the phone (costs money).
-- **Price per school year** (critic's idea): about €9.99 per school year instead of €2.99/month, with only the AI
-  answers behind the paywall (deadlines, import, widget free). Fits how students think (one payment per year).
-- Run 3 critic: launch free first (widget, iCal sync, reminders, OCR notes), show no price until a real model
-  answers.
-- Final name (working title "Fächer-Assistent", home screen "Fächer") and price (€2.99/month, free 15 questions/day?).
 - Führerstand: you said "remove it completely". Deleting the repo is yours to do; this branch lives in the same repo,
   so move or keep it before deleting.

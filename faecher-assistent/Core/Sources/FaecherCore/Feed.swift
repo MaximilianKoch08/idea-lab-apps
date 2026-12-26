@@ -22,7 +22,8 @@ public struct AppData: Codable, Equatable, Sendable {
     public var allowance: DailyAllowance
     /// Oberstufe points. Missing in files saved before grades existed.
     public var grades: [Grade]
-    /// "Antworten mit Apple Intelligence (Beta)": off unless the student switches it on.
+    /// "Apple Intelligence nutzen": on by default (Max, 21 Dec: Apple's free on-device model first). It only answers
+    /// where the device can run it (`AnswerMode`); the student can switch it off. Missing in older files: on.
     public var answersWithAppleModel: Bool
     /// The student's Land, for the names of the Halbjahre. nil = not chosen: generic names (E1 … Q2.2).
     public var bundesland: Bundesland?
@@ -36,7 +37,7 @@ public struct AppData: Codable, Equatable, Sendable {
 
     public init(subjects: [Subject] = [], deadlines: [Deadline] = [], notes: [Note] = [], messages: [ChatMessage] = [],
                 calendarURL: String? = nil, lastImport: Date? = nil, lastSeenFeed: Date? = nil,
-                allowance: DailyAllowance = DailyAllowance(), grades: [Grade] = [], answersWithAppleModel: Bool = false,
+                allowance: DailyAllowance = DailyAllowance(), grades: [Grade] = [], answersWithAppleModel: Bool = true,
                 bundesland: Bundesland? = nil) {
         self.subjects = subjects
         self.deadlines = deadlines
@@ -92,7 +93,7 @@ public struct AppData: Codable, Equatable, Sendable {
         lastImport = try? c.decodeIfPresent(Date.self, forKey: .lastImport)
         lastSeenFeed = try? c.decodeIfPresent(Date.self, forKey: .lastSeenFeed)
         allowance = (try? c.decodeIfPresent(DailyAllowance.self, forKey: .allowance)) ?? DailyAllowance()
-        answersWithAppleModel = (try? c.decodeIfPresent(Bool.self, forKey: .answersWithAppleModel)) ?? false
+        answersWithAppleModel = (try? c.decodeIfPresent(Bool.self, forKey: .answersWithAppleModel)) ?? true
         // Missing (older files) or unknown (a newer build's code): not chosen.
         bundesland = try? c.decodeIfPresent(Bundesland.self, forKey: .bundesland)
     }
