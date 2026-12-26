@@ -22,7 +22,8 @@ enum BackgroundRefresh {
         guard let store else { return }
         store.reloadIfNeeded()
         // Locked before the first unlock: the data can't be read, so leave widget and reminders as they are.
-        guard store.isLoaded else { return }
+        // From a newer app version: read-only, leave everything as it is.
+        guard store.isLoaded, !store.isReadOnly else { return }
         await store.refreshCalendarIfDue()
         store.publishWidgetSnapshot()
         await Reminders.reschedule(store.data, now: Date())

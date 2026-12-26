@@ -232,6 +232,36 @@ final class TutorTests: XCTestCase {
         XCTAssertTrue(r.text.hasPrefix("Aus deinen Notizen:"), r.text)
     }
 
+    func testDateQuestionsMatchWholeWords() {
+        XCTAssertEqual(DateQuestion.classify("Wann ist die nächste Klausur?"), .dates)
+        XCTAssertEqual(DateQuestion.classify("Wann muss ich das Referat abgeben?"), .dates)
+        XCTAssertEqual(DateQuestion.classify("Welche Termine habe ich?"), .dates)
+        XCTAssertEqual(DateQuestion.classify("Wann ist der Abgabetermin?"), .dates)
+        XCTAssertEqual(DateQuestion.classify("Wann schreiben wir die Matheklausur?"), .dates)
+        // Used to be answered with a date: "termin" inside "Determinante", "wann" inside "gewann".
+        XCTAssertEqual(DateQuestion.classify("Was ist eine Determinante?"), .content)
+        XCTAssertEqual(DateQuestion.classify("Wer gewann die Wahl 1932?"), .content)
+        XCTAssertEqual(DateQuestion.classify("Wann begann die Weimarer Republik?"), .maybeDates)
+    }
+
+    func testWannQuestionAboutContentAsksTheNotesFirst() async {
+        let s = Subject(name: "Geschichte")
+        let n = Note(subjectID: s.id, title: "Weimarer Republik", body: "Die Weimarer Republik begann 1918 mit der Novemberrevolution.")
+        let exam = Deadline(subjectID: s.id, title: "Klausur Weimar", kind: .klausur, due: now.addingTimeInterval(5 * 86400))
+        let r = await NotesSearchTutor().reply(to: "Wann begann die Weimarer Republik?", subject: s, notes: [n], deadlines: [exam], now: now)
+        XCTAssertTrue(r.text.contains("1918"), r.text)
+        let none = await NotesSearchTutor().reply(to: "Wann ist Geschichte?", subject: s, notes: [n], deadlines: [exam], now: now)
+        XCTAssertTrue(none.text.hasPrefix("Klausur „Klausur Weimar“"), none.text)
+    }
+
+    func testDeterminanteIsSearchedNotDated() async {
+        let s = Subject(name: "Mathe")
+        let n = Note(subjectID: s.id, title: "Lineare Algebra", body: "Die Determinante einer 2x2-Matrix ist ad - bc.")
+        let exam = Deadline(subjectID: s.id, title: "Klausur LA", kind: .klausur, due: now.addingTimeInterval(86400))
+        let r = await NotesSearchTutor().reply(to: "Was ist eine Determinante?", subject: s, notes: [n], deadlines: [exam], now: now)
+        XCTAssertTrue(r.text.hasPrefix("Aus deinen Notizen:"), r.text)
+    }
+
     func testSampleWeekHasNoWeekendDates() {
         let cal = Schedule.germanCalendar()
         for offset in 0..<7 {

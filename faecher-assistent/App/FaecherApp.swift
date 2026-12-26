@@ -84,6 +84,7 @@ struct RootView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if store.isReadOnly { ReadOnlyBar() }
             if store.isSample { SampleBar() }
             tabs
         }
@@ -136,6 +137,21 @@ struct RootView: View {
                 .tabItem { Label("Termine", systemImage: "calendar") }
                 .tag(Tab.deadlines)
         }
+    }
+}
+
+/// Shown while the saved data comes from a newer version of the app and nothing can be saved.
+private struct ReadOnlyBar: View {
+    var body: some View {
+        Text("Daten aus einer neueren Version der App: nur ansehen. Änderungen werden nicht gespeichert.")
+            .font(.footnote)
+            .foregroundStyle(Palette.alert)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Palette.card)
+            .overlay(alignment: .bottom) { Rectangle().fill(Palette.rule).frame(height: 0.5) }
     }
 }
 

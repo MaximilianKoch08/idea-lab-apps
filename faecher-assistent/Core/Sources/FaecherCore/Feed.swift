@@ -22,10 +22,17 @@ public struct AppData: Codable, Equatable, Sendable {
     public var allowance: DailyAllowance
     /// Oberstufe points. Missing in files saved before grades existed.
     public var grades: [Grade]
+    /// "Antworten mit Apple Intelligence (Beta)": off unless the student switches it on.
+    public var answersWithAppleModel: Bool
+
+    /// Version of the file format, written into every save. Files from before it existed count as 1. Raise it
+    /// whenever an older build would lose something on save (a new enum case, a field it would drop): an older
+    /// build then opens the file read-only instead of saving over it (`open`).
+    public static let schemaVersion = 2
 
     public init(subjects: [Subject] = [], deadlines: [Deadline] = [], notes: [Note] = [], messages: [ChatMessage] = [],
                 calendarURL: String? = nil, lastImport: Date? = nil, lastSeenFeed: Date? = nil,
-                allowance: DailyAllowance = DailyAllowance(), grades: [Grade] = []) {
+                allowance: DailyAllowance = DailyAllowance(), grades: [Grade] = [], answersWithAppleModel: Bool = false) {
         self.subjects = subjects
         self.deadlines = deadlines
         self.notes = notes
@@ -35,10 +42,27 @@ public struct AppData: Codable, Equatable, Sendable {
         self.lastSeenFeed = lastSeenFeed
         self.allowance = allowance
         self.grades = grades
+        self.answersWithAppleModel = answersWithAppleModel
     }
 
     enum CodingKeys: String, CodingKey {
-        case subjects, deadlines, notes, messages, calendarURL, lastImport, lastSeenFeed, allowance, grades
+        case schemaVersion, subjects, deadlines, notes, messages, calendarURL, lastImport, lastSeenFeed, allowance, grades
+        case answersWithAppleModel
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(AppData.schemaVersion, forKey: .schemaVersion)
+        try c.encode(subjects, forKey: .subjects)
+        try c.encode(deadlines, forKey: .deadlines)
+        try c.encode(notes, forKey: .notes)
+        try c.encode(messages, forKey: .messages)
+        try c.encodeIfPresent(calendarURL, forKey: .calendarURL)
+        try c.encodeIfPresent(lastImport, forKey: .lastImport)
+        try c.encodeIfPresent(lastSeenFeed, forKey: .lastSeenFeed)
+        try c.encode(allowance, forKey: .allowance)
+        try c.encode(grades, forKey: .grades)
+        try c.encode(answersWithAppleModel, forKey: .answersWithAppleModel)
     }
 
     /// Tolerant where it is safe: one damaged deadline, note, message or grade is skipped instead of costing the
@@ -58,6 +82,7 @@ public struct AppData: Codable, Equatable, Sendable {
         lastImport = try? c.decodeIfPresent(Date.self, forKey: .lastImport)
         lastSeenFeed = try? c.decodeIfPresent(Date.self, forKey: .lastSeenFeed)
         allowance = (try? c.decodeIfPresent(DailyAllowance.self, forKey: .allowance)) ?? DailyAllowance()
+        answersWithAppleModel = (try? c.decodeIfPresent(Bool.self, forKey: .answersWithAppleModel)) ?? false
     }
 
     public func subject(_ id: UUID?) -> Subject? {
@@ -78,6 +103,35 @@ public struct AppData: Codable, Equatable, Sendable {
     /// must keep the file (see `unreadableCopyName`) before anything is saved over it.
     public static func decode(_ data: Data) throws -> AppData {
         try JSONDecoder().decode(AppData.self, from: data)
+    }
+
+    public enum Opened: Equatable, Sendable {
+        case current(AppData)
+        /// Written by a newer build: shown as far as this build understands it, never saved over.
+        case newer(AppData, version: Int)
+    }
+
+    /// Reads a saved file. Throws only when a file of this or an older version is not app data (see `decode`).
+    /// A newer file is read as far as possible (empty when nothing fits) and must be opened read-only.
+    public static func open(_ raw: Data) throws -> Opened {
+        let version = savedSchemaVersion(raw)
+        if version > schemaVersion { return .newer((try? decode(raw)) ?? AppData(), version: version) }
+        return .current(try decode(raw))
+    }
+
+    /// The version a file was written with: 1 when it has none; a value that is not a whole number counts as newer.
+    static func savedSchemaVersion(_ raw: Data) -> Int {
+        (try? JSONDecoder().decode(VersionProbe.self, from: raw))?.version ?? 1
+    }
+
+    struct VersionProbe: Decodable {
+        var version = 1
+        enum K: String, CodingKey { case schemaVersion }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: K.self)
+            guard c.contains(.schemaVersion), (try? c.decodeNil(forKey: .schemaVersion)) != true else { return }
+            version = (try? c.decode(Int.self, forKey: .schemaVersion)) ?? Int.max
+        }
     }
 
     /// Name for the copy of a saved file that could not be read: "faecher-unreadable-20261214-223015.json".

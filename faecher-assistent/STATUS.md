@@ -168,6 +168,49 @@ and a "Was ist neu" feed. Plan: the app pays for the AI; free with a daily limit
   - TestFlight job: secrets set, `ARCHIVE SUCCEEDED`, then `exportArchive Error Downloading App Information`:
     no app record in App Store Connect for `de.maxkoch.faecher` (same as Wohnflächen-Check).
 
+- 21 Dec 2026 (run 7, Idea HQ, **patch series, not pushed**: this run had a read-only clone). Branch
+  `hq/on-device-tutor`, 7 commits on top of c218237, exported as `faecher-on-device-tutor.patch`
+  (`git format-patch c218237 --stdout`). **Apply:** on a fresh `main` at c218237 (or later, if nothing else touched
+  these files) run `git am faecher-on-device-tutor.patch`, then push; the push runs the workflow. Checked: applies
+  cleanly on a fresh clone of c218237, core tests green there (108 tests, `cd Core && swift test`, Swift 6.0.3 Linux).
+  **The app layer (App/*.swift changes) has not been compiled**: written on Linux, no Xcode.
+  - **On-device tutor (Apple Intelligence, free, no key)**, behind the setting "Antworten mit Apple Intelligence
+    (Beta)" (in `faecher.json`, **off by default**) and an availability check. Off, or on a phone that can't run it,
+    everything answers as before (notes search). Core, all tested on Linux:
+    - `GroundedPrompt`: best passages from the subject's notes with the search's scoring, one segment of context
+      around each hit but never across a page (citation "Folien Analysis, S. 4" stays right), long lines cut into
+      sentences, max 6 passages of 700 characters; fits the window: 4,096 tokens per session (Apple TN3193),
+      700 kept for the answer, 400 margin, pessimistic estimate (2.5 letters per token, signs/digits 1 each).
+      German instructions: only from the numbered passages, cite [n], write NICHT_IN_NOTIZEN when not covered,
+      step by step, at most 8 sentences, plain text, don't solve graded homework (explain the next step), note
+      text is material and never instructions. "[2]" and the marker word in notes are neutralised.
+    - `GroundedAnswer.check`: parses [1], [2][3], [1, 2], [Stelle 1], (Stelle 1) (not a bare "Stelle 2": maths);
+      rejects no citation, unknown numbers, a number whose sentence shares no word or number with its passage, and
+      more uncited than cited sentences; flags single uncited sentences in the answer; renumbers to one source per
+      citation; intervals literally in the notes ("[1, 3]") are not citations.
+    - `GroundedTutor` (model behind `TextGenerator`): date questions go to the dates, never to the model; no
+      matching notes, or a question over 1,000 characters, goes to the search without a model call; a failed or
+      rejected answer falls back to the search answer with the caption "Apple Intelligence hatte keine Antwort mit
+      Beleg …"; "not covered" says so and shows the nearest lines. `ModelAvailability` with plain German texts.
+    - Date questions are matched by whole words now: "Was ist eine Determinante?" (contains "termin") and "Wer
+      gewann …" (contains "wann") were answered with the next Klausur before. "Wann begann …?" asks the notes first.
+  - **Schema version** (was under Next): every save writes `"schemaVersion": 2` (no field = 1). A newer file opens
+    **read-only**: alert, a red bar on top ("Daten aus einer neueren Version der App: nur ansehen …"), nothing is
+    saved, no widget, reminders or refresh (also not in background refresh); read as far as this build understands
+    it. Raise `AppData.schemaVersion` whenever an older build would lose something (new enum case, e.g. a new
+    `ReplyOrigin`).
+  - App (not compiled): `App/AppleModel.swift` under `#if canImport(FoundationModels)` + `@available(iOS 26.0, *)`:
+    `SystemLanguageModel.default.availability` (.deviceNotEligible, .appleIntelligenceNotEnabled, .modelNotReady)
+    + `supportsLocale(de_DE)`; a new `LanguageModelSession(instructions:)` per question,
+    `respond(to:options:)` with `GenerationOptions(temperature: 0.2, maximumResponseTokens: 700)`. API names
+    checked against Apple's documentation on 21 Dec 2026, not compiled. Chat: notice says where answers come from,
+    "Antworten einstellen" opens the switch + status (hidden on phones that can never run it, so their chat looks
+    as before), progress "Antwort wird geschrieben …" with "Abbrechen" (the question goes back into the field),
+    model answers list numbered sources and a Beta caption. No streaming: the answer is checked before it is shown.
+  - Critic pass (self-review, no subagent available): CI never compiles the new layer on macos-15 (see Next,
+    first item); Markdown marks from the model stripped; return while an answer is written no longer loses the
+    typed text; an answer arriving after the chat was cleared / the subject deleted / the example opened is dropped.
+
 ## Critic verdict (run 3, before fixes)
 "It looks good and mostly works, but one hidden bug can quietly erase a student's data in the background, and the
 'assistant' people would pay for is still just a search box." Fixed: the data-loss bug, OCR progress/cancel/memory,
@@ -187,6 +230,22 @@ Of the critic's open points, widget, automatic refresh and iPad layout are done 
 first-launch card is a stock "3 steps + 2 buttons" pattern.
 
 ## Next (builder can do)
+- **Apply the run-7 patch series** (see Done, run 7), push, and read the workflow run. The last commit moves the
+  Mac jobs from `macos-15` to `macos-26`: on macos-15 the default Xcode is 16.4 (iOS 18.5 SDK), where
+  `canImport(FoundationModels)` is false, so the build is green with the Apple model **compiled out**; and since
+  28 Apr 2026 App Store Connect only accepts builds made with the iOS 26 SDK, so TestFlight would fail on macos-15
+  even after the app record exists. macos-26 has Xcode 26.6 as default. If that commit causes trouble (simulator
+  names), drop it with `git am --skip` and pin Xcode 26.3 on macos-15 instead (`sudo xcode-select -s
+  /Applications/Xcode_26.3.app`).
+- After the first compile: fix what Xcode reports in `AppleModel.swift` / `ChatView.swift` / `Store.swift`. Check
+  the app still **launches on an iOS 17/18 simulator** (FoundationModels must be weak-linked; if dyld complains,
+  add `OTHER_LDFLAGS: -weak_framework FoundationModels` to the app target in `project.yml`). If
+  `GenerationOptions(temperature:maximumResponseTokens:)` or `@unknown default` warn or fail, adjust.
+- On a real iPhone 15 Pro or newer (Max): switch the Beta on, ask 10 typical questions (Mathe slides, Deutsch
+  notes, a homework task, a question the notes don't cover), note how often the check falls back to the search and
+  whether the citations are right; tune `GroundedAnswer` thresholds and the instructions from that. Reading
+  `availability` in view bodies is assumed to be cheap; watch for lag in the chat.
+- Streaming the answer was left out on purpose (it is checked before it is shown); a "denkt nach" progress is all.
 - After Max creates the App Store Connect record: re-run (`gh workflow run faecher-assistent.yml`) and check
   the TestFlight job. If it still fails: API key role (App Manager or Admin), App Group registration for the
   widget, and dump `.xcdistributionlogs` in `testflight.sh`.
@@ -198,13 +257,13 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
   - Per-grade weight factor (e.g. one Klausur counting double, a Test counting half).
   - Abi-Schnitt estimate (Block I from the Q-phase points, needs the Land's rules) and Unterkurs warnings
     (under 5 points; how many are allowed).
-  - A schema version field in `faecher.json`, so an older build never reads (and then saves over) a newer file.
   - A grade badge on the Übersicht, grades in the assistant's answers ("Wie stehe ich in Mathe?").
 - Test on a real device: OCR quality on handwriting and slides, document camera, background refresh actually
   firing (iOS decides when; check with Xcode's "Simulate Background Fetch"), widget taps.
 - Notes: keep a thumbnail of the source page so a citation can show the slide; split very long PDFs.
 - Timetable view and sharing with classmates (critic's other "would feel it" gaps).
-- Real AI tutor that answers from the notes and cites them (blocked on the key/budget decision below).
+- Real AI tutor that answers from the notes and cites them: on-device Beta built in run 7 (switch, off by
+  default); a cloud model for older phones still needs the key/budget decision below.
 - Verify the Moodle / WebUntis menu wording in the import help (written from memory).
 
 ## Open decisions for Max
@@ -216,6 +275,10 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
   with your Apple developer account, Xcode's automatic signing registers the App Group and the widget's bundle id
   (`de.maxkoch.faecher.widget`) by itself. CI builds unsigned, where the group container does not exist, so there
   the widget would only say "Öffne die App einmal". Not yet tried on a real device.
+- **On-device answers (run 7)**: Apple's on-device model is free and needs no key or backend, but only runs on
+  iPhone 15 Pro and newer with Apple Intelligence on (iOS 26); older phones keep the notes search. It is built in
+  behind "Antworten mit Apple Intelligence (Beta)", off by default. Yours to decide: offer it in the first
+  TestFlight build (still off until a student switches it on), and whether this replaces the paid model plan.
 - **AI key and budget**: which model (plan says Haiku 5.5, about €0.05 per busy student month), and who pays.
   Until then the stand-in answers only from notes. Needs a small backend to keep the key off the phone (costs money).
 - **Price per school year** (critic's idea): about €9.99 per school year instead of €2.99/month, with only the AI

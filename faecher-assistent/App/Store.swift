@@ -7,7 +7,10 @@ import FaecherCore
 @Observable
 final class Store {
     var data: AppData
-    var isAsking = false
+    /// The subject whose question is being answered: the chat shows progress and "Abbrechen" only there.
+    private(set) var askingSubject: UUID?
+    var isAsking: Bool { askingSubject != nil }
+    @ObservationIgnored private var replyTask: Task<TutorReply, Never>?
     var importMessage: String?
     var isImporting = false
     /// "Beispiel ansehen": sample data in memory only. Nothing is saved, fetched, scheduled or shown in the widget.
@@ -20,12 +23,22 @@ final class Store {
     /// background launch before the first unlock). Until it is read, nothing is saved, published or rescheduled,
     /// so an empty stand-in can never overwrite the student's data, widget or reminders.
     private(set) var isLoaded = true
+    /// The saved file was written by a newer version of the app (`AppData.schemaVersion`). It is shown, but nothing
+    /// is saved, published, rescheduled or refreshed, so this build can't overwrite what it doesn't understand.
+    private(set) var isReadOnly = false
     /// Set when the saved file could not be read as app data. Shown once as an alert on the root view.
     var loadProblem: String?
 
-    /// Stand-in until Max decides on the AI key and budget. Swap for the real model here.
-    let tutor: SubjectTutor = NotesSearchTutor()
-    /// The offline stand-in costs nothing, so it is not rationed. Set to false when the real model is plugged in.
+    /// The notes search, or Apple's on-device model when the student switched it on (off by default) and the
+    /// phone can run it right now. A paid cloud model would plug in here too.
+    var tutor: SubjectTutor {
+        if data.answersWithAppleModel, let model = AppleModel.tutor() { return model }
+        return NotesSearchTutor()
+    }
+    /// Switched on and ready: the chat labels its answers as Apple Intelligence (Beta).
+    var usesAppleModel: Bool { data.answersWithAppleModel && AppleModel.availability == .available }
+    /// Both the search and the on-device model cost nothing, so questions are not rationed. Set to false when a
+    /// paid model is plugged in.
     let tutorIsStandIn = true
     let schedule = Schedule()
     private let fileURL: URL?
@@ -56,10 +69,19 @@ final class Store {
         if !FileManager.default.fileExists(atPath: fileURL.path) {
             data = AppData()
             isLoaded = true
+            isReadOnly = false
         } else if let raw = try? Data(contentsOf: fileURL) {
-            if let decoded = try? AppData.decode(raw) {
+            if case let .newer(decoded, _)? = try? AppData.open(raw) {
+                // From a newer version of the app: show it, never save over it (no rewrite, no widget either).
                 data = decoded
                 isLoaded = true
+                isReadOnly = true
+                loadProblem = "Deine Daten wurden mit einer neueren Version der App gespeichert. Du kannst sie ansehen, aber diese Version speichert nichts, damit nichts verloren geht. Aktualisiere die App, dann geht alles wieder."
+                return
+            } else if let decoded = try? AppData.decode(raw) {
+                data = decoded
+                isLoaded = true
+                isReadOnly = false
                 // Older builds wrote with complete protection; rewrite once so background runs can read it.
                 try? raw.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             } else {
@@ -91,7 +113,7 @@ final class Store {
     /// Writes what the home-screen widget shows into the shared App Group container.
     /// Without the container (unsigned build, App Group not enabled) the widget says "open the app once".
     func publishWidgetSnapshot() {
-        guard fileURL != nil, !isSample, isLoaded,
+        guard fileURL != nil, !isSample, isLoaded, !isReadOnly,
               let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: WidgetSnapshot.appGroup)
         else { return }
         let snapshot = WidgetSnapshot.make(from: data, now: now, schedule: schedule)
@@ -107,7 +129,7 @@ final class Store {
     }
 
     func save() {
-        guard let fileURL, !isSample, isLoaded else { return }
+        guard let fileURL, !isSample, isLoaded, !isReadOnly else { return }
         let encoded = data.encoded()
         guard !encoded.isEmpty else { return }
         // Readable after the first unlock, so background refresh can read it while the phone is locked.
@@ -119,7 +141,7 @@ final class Store {
 
     /// Asked the first time the student has a real deadline (saved or imported), not on first launch.
     func askForRemindersIfNeeded() {
-        guard fixedNow == nil, !isSample, isLoaded, !data.deadlines.isEmpty else { return }
+        guard fixedNow == nil, !isSample, isLoaded, !isReadOnly, !data.deadlines.isEmpty else { return }
         let snapshot = data, at = now
         Task {
             await Reminders.requestPermission()
@@ -157,6 +179,7 @@ final class Store {
     func loadSample() {
         var sample = SampleData.make(now: now)
         sample.calendarURL = nil
+        sample.answersWithAppleModel = data.answersWithAppleModel
         data = sample
         isSample = true
     }
@@ -243,18 +266,43 @@ final class Store {
 
     var questionsLeft: Int { data.allowance.remaining(now: now) }
 
-    func ask(_ question: String, subject: Subject) async {
+    /// Returns false when the student cancelled: the question is taken out of the chat again and the chat puts
+    /// it back into the input field.
+    @discardableResult
+    func ask(_ question: String, subject: Subject) async -> Bool {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty, !isAsking else { return }
+        guard !q.isEmpty, !isAsking else { return true }
         if !tutorIsStandIn {
-            guard data.allowance.consume(now: now) else { return }
+            guard data.allowance.consume(now: now) else { return true }
         }
-        data.messages.append(ChatMessage(subjectID: subject.id, role: .student, text: q, at: now))
-        isAsking = true
-        let reply = await tutor.reply(to: q, subject: subject, notes: notes(for: subject.id),
-                                      deadlines: deadlines(for: subject.id), now: now)
-        data.messages.append(ChatMessage(subjectID: subject.id, role: .tutor, text: reply.text, sources: reply.sources, at: Date()))
-        isAsking = false
+        let asked = ChatMessage(subjectID: subject.id, role: .student, text: q, at: now)
+        data.messages.append(asked)
+        askingSubject = subject.id
+        let tutor = self.tutor, subjectNotes = notes(for: subject.id), subjectDeadlines = deadlines(for: subject.id), at = now
+        let task = Task { await tutor.reply(to: q, subject: subject, notes: subjectNotes, deadlines: subjectDeadlines, now: at) }
+        replyTask = task
+        let reply = await task.value
+        replyTask = nil
+        askingSubject = nil
+        if task.isCancelled {
+            data.messages.removeAll { $0.id == asked.id }
+            return false
+        }
+        // The model takes seconds: meanwhile the chat may have been cleared, the subject deleted or the example opened.
+        guard data.messages.contains(where: { $0.id == asked.id }) else { return true }
+        data.messages.append(ChatMessage(subjectID: subject.id, role: .tutor, text: reply.text, sources: reply.sources,
+                                         at: Date(), origin: reply.origin))
+        save()
+        return true
+    }
+
+    /// "Abbrechen" while an answer is being written.
+    func cancelAsking() {
+        replyTask?.cancel()
+    }
+
+    func setAnswersWithAppleModel(_ on: Bool) {
+        data.answersWithAppleModel = on
         save()
     }
 
@@ -277,7 +325,7 @@ final class Store {
     /// Fetches the saved link again on app start and when the app comes back, at most every 6 hours.
     /// Runs quietly: a failure shows nothing and simply tries again later.
     func refreshCalendarIfDue() async {
-        guard fixedNow == nil, !isSample, isLoaded, !isImporting, let link = data.calendarURL,
+        guard fixedNow == nil, !isSample, isLoaded, !isReadOnly, !isImporting, let link = data.calendarURL,
               AutoRefresh.isDue(hasLink: true, lastSuccess: data.lastImport, lastAttempt: lastAutoRefreshAttempt, now: now)
         else { return }
         lastAutoRefreshAttempt = now

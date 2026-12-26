@@ -164,6 +164,32 @@ final class LoadTests: XCTestCase {
         XCTAssertThrowsError(try AppData.decode(Data(#"{"deadlines":[]}"#.utf8)))
     }
 
+    func testSavesCarryTheSchemaVersionAndTheSetting() throws {
+        var data = AppData(subjects: [Subject(name: "Mathe")])
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data.encoded()) as? [String: Any])
+        XCTAssertEqual(json["schemaVersion"] as? Int, AppData.schemaVersion)
+        XCTAssertEqual(json["answersWithAppleModel"] as? Bool, false)
+        data.answersWithAppleModel = true
+        XCTAssertEqual(try AppData.decode(data.encoded()), data)
+        // Files from before: version 1, the switch off.
+        XCTAssertEqual(AppData.savedSchemaVersion(Data(#"{"subjects":[]}"#.utf8)), 1)
+        XCTAssertEqual(try AppData.open(Data(#"{"subjects":[]}"#.utf8)), .current(AppData()))
+    }
+
+    func testNewerFileOpensReadOnlyAndKeepsWhatItCanRead() throws {
+        let s = Subject(name: "Mathe")
+        var text = String(decoding: AppData(subjects: [s]).encoded(), as: UTF8.self)
+        text = text.replacingOccurrences(of: "\"schemaVersion\":\(AppData.schemaVersion)", with: "\"schemaVersion\":7")
+        XCTAssertEqual(try AppData.open(Data(text.utf8)), .newer(AppData(subjects: [s]), version: 7))
+        // Newer and not readable by this build at all: still read-only, never "damaged".
+        XCTAssertEqual(try AppData.open(Data(#"{"schemaVersion":9,"subjects":{"neu":true}}"#.utf8)), .newer(AppData(), version: 9))
+        // A version that is not a whole number is treated as newer, not as old.
+        XCTAssertEqual(AppData.savedSchemaVersion(Data(#"{"schemaVersion":"3","subjects":[]}"#.utf8)), Int.max)
+        XCTAssertEqual(AppData.savedSchemaVersion(Data(#"{"schemaVersion":null,"subjects":[]}"#.utf8)), 1)
+        // Older or current files that are damaged still throw (the store keeps a copy).
+        XCTAssertThrowsError(try AppData.open(Data(#"{"schemaVersion":2,"subjects":"nein"}"#.utf8)))
+    }
+
     func testUnreadableCopyName() {
         let cal = Schedule.germanCalendar(timeZone: TimeZone(identifier: "Europe/Berlin")!)
         let date = cal.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 9, minute: 5, second: 7))!

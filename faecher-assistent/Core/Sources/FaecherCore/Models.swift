@@ -152,16 +152,21 @@ public struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
     public var subjectID: UUID
     public var role: Role
     public var text: String
-    /// Titles of the notes the answer was built from.
+    /// Titles of the notes the answer was built from ("[1] Folien Analysis, S. 4" for model answers).
     public var sources: [String]
     public var at: Date
+    /// Tutor answers: where the answer came from. nil for questions and for answers saved before this existed.
+    /// Adding a case needs a new `AppData.schemaVersion` (an older build skips messages it can't read).
+    public var origin: ReplyOrigin?
 
-    public init(id: UUID = UUID(), subjectID: UUID, role: Role, text: String, sources: [String] = [], at: Date = Date()) {
+    public init(id: UUID = UUID(), subjectID: UUID, role: Role, text: String, sources: [String] = [], at: Date = Date(),
+                origin: ReplyOrigin? = nil) {
         self.id = id
         self.subjectID = subjectID
         self.role = role
         self.text = text
         self.sources = sources
         self.at = at
+        self.origin = origin
     }
 }
