@@ -71,6 +71,7 @@ struct ChatView: View {
                 .accessibilityLabel("Senden")
             }
             .padding(.horizontal, 12)
+            .frame(maxWidth: 680)
             Color.clear.frame(height: 6)
         }
         .background(Palette.paper)

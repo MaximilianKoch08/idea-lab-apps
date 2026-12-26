@@ -63,9 +63,12 @@ struct OverviewView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showImport = true } label: {
-                        Label(store.data.calendarURL == nil ? "Kalender verbinden" : "Kalender", systemImage: "calendar.badge.plus")
-                            .labelStyle(.titleAndIcon)
-                            .font(.subheadline.weight(.medium))
+                        // Not a Label: iOS 26 toolbars drop its title and leave a bare icon.
+                        HStack(spacing: 6) {
+                            Image(systemName: "calendar.badge.plus")
+                            Text(store.data.calendarURL == nil ? "Kalender verbinden" : "Kalender")
+                        }
+                        .font(.subheadline.weight(.medium))
                     }
                 }
             }

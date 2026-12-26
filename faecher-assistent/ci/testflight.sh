@@ -30,14 +30,21 @@ AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH"
 # Every upload needs a new build number: the GitHub run number always goes up.
 BUILD_NUMBER="${GITHUB_RUN_NUMBER:-1}"
 
-# Signed at archive time with the App Store Connect API key (automatic signing, development profile);
-# the export step below re-signs for distribution.
+# The archive is built unsigned and signed for distribution by the export step below (Apple's cloud signing).
+# Signing at archive time was tried on 26 Dec 2026 (run 51899598082): it needs a development profile, and Apple
+# refuses one while the team has no registered device ("Your team has no devices ...").
 xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/app.xcarchive" \
   DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-  "${AUTH[@]}" \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
   archive 2>&1 | tee archive.log | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" | sort -u || true
-grep -q "ARCHIVE SUCCEEDED" archive.log || { explain archive.log; echo "::error::Archive failed, see the lines above"; exit 1; }
+grep -q "ARCHIVE SUCCEEDED" archive.log || { echo "::error::Archive failed, see the lines above"; exit 1; }
+
+# An unsigned archive carries no entitlements, so the export would drop the App Group and the widget would stay
+# empty. An ad-hoc signature (no certificate) puts them in; the export replaces it with the real signature.
+APP_IN_ARCHIVE="$RUNNER_TEMP/app.xcarchive/Products/Applications/FaecherAssistent.app"
+codesign --force --sign - --entitlements Widget/FaecherWidget.entitlements "$APP_IN_ARCHIVE/PlugIns/FaecherWidget.appex"
+codesign --force --sign - --entitlements App/FaecherAssistent.entitlements "$APP_IN_ARCHIVE"
 
 cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

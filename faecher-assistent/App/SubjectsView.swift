@@ -134,7 +134,7 @@ private struct SubjectRow: View {
                     }
                 }
                 .font(.footnote)
-                .lineLimit(1)
+                .lineLimit(2)
             }
             Spacer(minLength: 4)
             if let halbjahr {

@@ -29,6 +29,11 @@ struct FaecherApp: App {
                      showImportPreview: scene == "noteimport")
                 .environment(store)
                 .tint(Palette.accent)
+                .task {
+                    // Screenshot scene "ask": a real question, answered by whatever this device can run.
+                    guard scene == "ask", let first = store.data.subjects.first else { return }
+                    await store.ask("Welchen Fehler macht man bei der Kettenregel oft?", subject: first)
+                }
         }
         .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) {
             await BackgroundRefresh.run()
@@ -68,7 +73,7 @@ struct RootView: View {
 
     static func tab(for scene: String?) -> Tab {
         switch scene {
-        case "subjects", "chat", "grades", "noteimport": return .subjects
+        case "subjects", "chat", "ask", "grades", "noteimport": return .subjects
         case "deadlines": return .deadlines
         default: return .overview
         }
@@ -76,7 +81,7 @@ struct RootView: View {
 
     static func subjectPart(for scene: String?) -> SubjectDetailView.Part? {
         switch scene {
-        case "chat": return .fragen
+        case "chat", "ask": return .fragen
         case "grades": return .noten
         default: return nil
         }
