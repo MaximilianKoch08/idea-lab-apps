@@ -315,7 +315,7 @@ private struct UndoBar: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.muted)
-            Text("„\(deadline.title)“ erledigt")
+            Text("Erledigt: \(deadline.title)")
                 .font(.subheadline)
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)

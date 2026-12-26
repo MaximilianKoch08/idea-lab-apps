@@ -287,6 +287,28 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
     Full signing logs are no longer uploaded as artifacts (public repo).
 
 
+- 26 Dec 2026 (run 11, Idea HQ): a fresh critic's five points, all confirmed in the code and fixed. Run 51912382846
+  (3f854ea): **146 core tests**, build and 18 screenshots green; TestFlight job red as before (Admin key).
+  - **Why Apple's model gave no answer in CI: it does not run there.** The simulator says `available`, but even a bare
+    "Nenne eine Farbe." without our instructions fails with `GenerationError Code=-1`, underlying
+    `ModelManagerServices.ModelManagerError Code=1026`. Our check never saw an answer. So the model path can only be
+    tested on a real device (or a Mac with Apple Intelligence).
+  - Error and rejected answer are told apart: `ReplyOrigin.notesAfterModelError` ("konnte gerade nicht antworten") and
+    `.notesAfterModel` ("keine Antwort mit Beleg"). File format version is now 3. `ModelDiagnosis` carries error, raw
+    answer and reasons; only debug builds write it, only in the screenshot scenes with sample data.
+  - `GroundedAnswer` works sentence by sentence. The model returns sentences with passage numbers (`@Generable`, guided
+    generation); the numbers are hints, the check finds the passage itself, so an answer without any marker can pass
+    too. A sentence stays when all its numbers are in the notes or the question and at least half of its content words
+    (two or more) are in one passage; a formula copied from the notes counts as two words. Others are left out and the
+    answer says how many. The note's line is quoted under each source.
+  - **Known limit, with a test:** the check compares words, not meaning. "Es ist kein Fehler, die innere Ableitung zu
+    vergessen" passes; the quoted line is what shows it. The other way round, good paraphrases in other words are dropped.
+  - Search: rare words weigh more, best line first, lines under 70 % of the best left out, "Ableitung", "Ableitungen"
+    and "ableiten" share a stem. "Nächste Abgabe?" answers with an Abgabe, or says there is none and names what is next.
+  - Übersicht: a tap opens the deadline or note, a circle ticks it off, "Rückgängig" for 8 seconds (30 with VoiceOver),
+    German VoiceOver labels. Not tried with VoiceOver on. The bar's wording was changed to "Erledigt: …" after the run
+    (the title cut off the word "erledigt"), so that one line has not been compiled yet.
+
 ## Critic verdict (run 3, before fixes)
 "It looks good and mostly works, but one hidden bug can quietly erase a student's data in the background, and the
 'assistant' people would pay for is still just a search box." Fixed: the data-loss bug, OCR progress/cancel/memory,
@@ -308,8 +330,8 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
 ## Next (builder can do)
 - After Max replaces the API key: re-run the workflow, check the TestFlight job, then check in the uploaded build that
   the App Group `group.de.maxkoch.faecher` is in the entitlements of the app and the widget.
-- Find out why the model gives no accepted answer in the `ask` scene: log the reason (generation error or which source
-  check failed) in debug builds only, then tune.
+- See a real model answer on a device with Apple Intelligence: guided generation, the quotes under the answer and the
+  thresholds in `GroundedAnswer.compare` have only been tested with invented answers.
 - Launch the app once on an iOS 17 or 18 simulator (weak linking is checked, a real start there is not; macos-26 has
   no such runtime installed).
 - CI: the screenshots take about 16 of 19 minutes. The status bar is still English ("4:20 PM") and has to be German
