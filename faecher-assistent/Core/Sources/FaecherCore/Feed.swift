@@ -24,15 +24,20 @@ public struct AppData: Codable, Equatable, Sendable {
     public var grades: [Grade]
     /// "Antworten mit Apple Intelligence (Beta)": off unless the student switches it on.
     public var answersWithAppleModel: Bool
+    /// The student's Land, for the names of the Halbjahre. nil = not chosen: generic names (E1 … Q2.2).
+    public var bundesland: Bundesland?
 
     /// Version of the file format, written into every save. Files from before it existed count as 1. Raise it
-    /// whenever an older build would lose something on save (a new enum case, a field it would drop): an older
-    /// build then opens the file read-only instead of saving over it (`open`).
+    /// whenever an older build would lose the student's data on save (a new enum case, a field holding data it
+    /// would drop): an older build then opens the file read-only instead of saving over it (`open`). Not raised for
+    /// `bundesland` (run 8): an older build only drops the choice, so the Halbjahre show generic names again and
+    /// every grade keeps its slot; a read-only app would be worse.
     public static let schemaVersion = 2
 
     public init(subjects: [Subject] = [], deadlines: [Deadline] = [], notes: [Note] = [], messages: [ChatMessage] = [],
                 calendarURL: String? = nil, lastImport: Date? = nil, lastSeenFeed: Date? = nil,
-                allowance: DailyAllowance = DailyAllowance(), grades: [Grade] = [], answersWithAppleModel: Bool = false) {
+                allowance: DailyAllowance = DailyAllowance(), grades: [Grade] = [], answersWithAppleModel: Bool = false,
+                bundesland: Bundesland? = nil) {
         self.subjects = subjects
         self.deadlines = deadlines
         self.notes = notes
@@ -43,11 +48,15 @@ public struct AppData: Codable, Equatable, Sendable {
         self.allowance = allowance
         self.grades = grades
         self.answersWithAppleModel = answersWithAppleModel
+        self.bundesland = bundesland
     }
+
+    /// Names of the Halbjahre for the chosen Land (generic when none is chosen).
+    public var halbjahrScheme: HalbjahrScheme { bundesland?.scheme ?? .generic }
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion, subjects, deadlines, notes, messages, calendarURL, lastImport, lastSeenFeed, allowance, grades
-        case answersWithAppleModel
+        case answersWithAppleModel, bundesland
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -63,6 +72,7 @@ public struct AppData: Codable, Equatable, Sendable {
         try c.encode(allowance, forKey: .allowance)
         try c.encode(grades, forKey: .grades)
         try c.encode(answersWithAppleModel, forKey: .answersWithAppleModel)
+        try c.encodeIfPresent(bundesland, forKey: .bundesland)
     }
 
     /// Tolerant where it is safe: one damaged deadline, note, message or grade is skipped instead of costing the
@@ -83,6 +93,8 @@ public struct AppData: Codable, Equatable, Sendable {
         lastSeenFeed = try? c.decodeIfPresent(Date.self, forKey: .lastSeenFeed)
         allowance = (try? c.decodeIfPresent(DailyAllowance.self, forKey: .allowance)) ?? DailyAllowance()
         answersWithAppleModel = (try? c.decodeIfPresent(Bool.self, forKey: .answersWithAppleModel)) ?? false
+        // Missing (older files) or unknown (a newer build's code): not chosen.
+        bundesland = try? c.decodeIfPresent(Bundesland.self, forKey: .bundesland)
     }
 
     public func subject(_ id: UUID?) -> Subject? {

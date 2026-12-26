@@ -13,10 +13,13 @@ struct GradesView: View {
         let current = match ?? subject
         let grades = GradeBook.grades(store.data, subjectID: subject.id, halbjahr: halbjahr)
         let average = GradeBook.average(store.data, subject: current, halbjahr: halbjahr)
+        let scheme = store.data.halbjahrScheme
         List {
             Section {
                 Picker("Halbjahr", selection: $halbjahr) {
-                    ForEach(Halbjahr.allCases, id: \.self) { h in Text(h.label).tag(h) }
+                    ForEach(GradeBook.pickableHalbjahre(store.data, selected: halbjahr), id: \.self) { h in
+                        Text(scheme.label(h)).tag(h)
+                    }
                 }
                 .pickerStyle(.menu)
                 .tint(Palette.ink)
@@ -29,7 +32,7 @@ struct GradesView: View {
             Section {
                 if grades.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Noch keine Noten in \(halbjahr.label).").font(.headline).foregroundStyle(Palette.ink)
+                        Text("Noch keine Noten in \(scheme.label(halbjahr)).").font(.headline).foregroundStyle(Palette.ink)
                         Button("Note eintragen") { editing = newGrade() }
                             .font(.subheadline.weight(.semibold))
                     }
@@ -54,12 +57,37 @@ struct GradesView: View {
                 Text("Gilt für alle Halbjahre in \(current.name). Gibt es nur Klausuren oder nur mündliche und sonstige Noten, zählen diese allein.")
             }
             .listRowBackground(Palette.card)
+
+            Section {
+                LandRow()
+            } footer: {
+                Text(Bundesland.pickerFooter(store.data.bundesland))
+            }
+            .listRowBackground(Palette.card)
         }
         .scrollContentBackground(.hidden)
     }
 
     private func newGrade() -> Grade {
         GradeBook.newGrade(for: subject.id, halbjahr: halbjahr, in: store.data, now: store.now)
+    }
+}
+
+/// "Bundesland": names the Halbjahre for every subject (a row of its own so `GradesView.body` stays quick to
+/// type-check).
+private struct LandRow: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        let selection = Binding<Bundesland?>(get: { store.data.bundesland }, set: { store.setBundesland($0) })
+        Picker("Bundesland", selection: selection) {
+            Text("Nicht gewählt").tag(Bundesland?.none)
+            ForEach(Bundesland.allCases) { land in
+                Text(land.name).tag(Bundesland?.some(land))
+            }
+        }
+        .pickerStyle(.menu)
+        .tint(Palette.ink)
     }
 }
 
@@ -216,7 +244,9 @@ struct GradeEditor: View {
                     DatePicker("Datum", selection: $grade.date, displayedComponents: [.date])
                         .environment(\.locale, Locale(identifier: "de_DE"))
                     Picker("Halbjahr", selection: $grade.halbjahr) {
-                        ForEach(Halbjahr.allCases, id: \.self) { h in Text(h.label).tag(h) }
+                        ForEach(GradeBook.pickableHalbjahre(store.data, selected: grade.halbjahr), id: \.self) { h in
+                            Text(store.data.halbjahrScheme.label(h)).tag(h)
+                        }
                     }
                     .onChange(of: grade.halbjahr) { _, h in
                         // A new grade moved to another Halbjahr gets a date inside it.

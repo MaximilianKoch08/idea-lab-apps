@@ -118,6 +118,7 @@ public enum SampleData {
         return AppData(subjects: [ma, de, en, bio, ge, ph], deadlines: deadlines, notes: notes, messages: [q, a],
                        calendarURL: "https://moodle.example-gymnasium.de/calendar/export_execute.php",
                        lastImport: earlier, lastSeenFeed: now.addingTimeInterval(-86400),
-                       allowance: DailyAllowance(limit: 15, day: "", used: 0), grades: grades)
+                       allowance: DailyAllowance(limit: 15, day: "", used: 0), grades: grades,
+                       bundesland: .hessen)
     }
 }

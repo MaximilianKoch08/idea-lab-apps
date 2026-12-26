@@ -242,6 +242,12 @@ final class Store {
         save()
     }
 
+    /// The Land only renames the Halbjahre; grades keep their stored slot.
+    func setBundesland(_ land: Bundesland?) {
+        data.bundesland = land
+        save()
+    }
+
     // MARK: Notes
 
     func upsert(_ n: Note) {

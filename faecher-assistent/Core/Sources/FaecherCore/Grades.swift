@@ -1,16 +1,19 @@
 import Foundation
 
-/// A half-year of the Oberstufe. Names differ a little between the Länder; these are the common ones
-/// (Einführungsphase E1/E2, Qualifikationsphase Q1.1 to Q2.2).
+/// A half-year of the Oberstufe as a slot: Einführungsphase E1/E2, Qualifikationsphase Q1.1 to Q2.2. Saved under
+/// these generic names in every Land; the names shown come from the Land's `HalbjahrScheme` (Q1 in Hessen, 12/1 in
+/// Bayern, J1.1 in Baden-Württemberg).
 public enum Halbjahr: String, Codable, CaseIterable, Sendable, Comparable {
     case e1 = "E1", e2 = "E2", q11 = "Q1.1", q12 = "Q1.2", q21 = "Q2.1", q22 = "Q2.2"
 
+    /// The generic name. Screens use `AppData.halbjahrScheme.label(_:)` instead.
     public var label: String { rawValue }
 
-    /// Unknown values (a newer build, a typo in old data) fall back to Q1.1 instead of losing the grade.
+    /// Generic names and unambiguous school names (`init(stored:)`) are read; anything else (a newer build, a typo)
+    /// falls back to Q1.1 instead of losing the grade. Always written under the generic name.
     public init(from decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)
-        self = Halbjahr(rawValue: raw) ?? .q11
+        self = Halbjahr(stored: raw) ?? .q11
     }
 
     public static func < (a: Halbjahr, b: Halbjahr) -> Bool {
@@ -222,11 +225,21 @@ public enum GradeBook {
     }
 
     /// The Halbjahr to show and to file a new grade under: the current one when there are grades, otherwise
-    /// guessed from the date (August to January first half, February to July second half; Q1 as the
-    /// likeliest year, the student can switch).
+    /// guessed from the date (August to January first half, February to July second half) in the first year of
+    /// the Qualifikationsphase, the likeliest year and one every scheme has (Q1 or Q2 in Hessen, 12/1 or 12/2 in
+    /// Bayern, J1.1 or J1.2 in Baden-Württemberg). The student can switch.
     public static func suggestedHalbjahr(_ data: AppData, now: Date, calendar: Calendar = Schedule.germanCalendar()) -> Halbjahr {
         if let h = currentHalbjahr(data) { return h }
-        return (2...7).contains(calendar.component(.month, from: now)) ? .q12 : .q11
+        let guess: Halbjahr = (2...7).contains(calendar.component(.month, from: now)) ? .q12 : .q11
+        return data.halbjahrScheme.halbjahre.contains(guess) ? guess : (data.halbjahrScheme.halbjahre.first ?? guess)
+    }
+
+    /// Halbjahre for a picker: the Land's, plus any that already hold grades (filed before the Land was chosen,
+    /// e.g. E2 in Bayern) and `selected`, so nothing saved disappears from the menu. School order.
+    public static func pickableHalbjahre(_ data: AppData, selected: Halbjahr? = nil) -> [Halbjahr] {
+        var all = Set(data.halbjahrScheme.halbjahre).union(data.grades.map(\.halbjahr))
+        if let selected { all.insert(selected) }
+        return all.sorted()
     }
 
     /// Date for a new grade in `halbjahr`: today for the current Halbjahr (or a later one); for an earlier one the

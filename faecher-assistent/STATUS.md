@@ -211,6 +211,42 @@ and a "Was ist neu" feed. Plan: the app pays for the AI; free with a daily limit
     first item); Markdown marks from the model stripped; return while an answer is written no longer loses the
     typed text; an answer arriving after the chat was cleared / the subject deleted / the example opened is dropped.
 
+- 21 Dec 2026 (run 8, Idea HQ, **patch series 2, not pushed**: read-only clone again). Branch `hq/grades-laender`,
+  4 commits on top of run 7's series (its tip f786a1d), exported as `faecher-grades-laender.patch`
+  (`git format-patch f786a1d --stdout`). **Apply after the run-7 patch:** on a fresh `main` at c218237
+  `git am faecher-on-device-tutor.patch && git am faecher-grades-laender.patch`, then push. Checked on a fresh clone of
+  c218237: both apply in that order, core tests green there (117 tests). **App changes not compiled** (no Xcode).
+  - **Halbjahr names per Bundesland.** Core `Laender.swift`: `Bundesland` (all 16, stored as "HE", "BY" …; missing or
+    unknown = not chosen) in `AppData.bundesland`; `HalbjahrScheme` gives the names: Hessen E1, E2, Q1–Q4; NRW EF.1,
+    EF.2, Q1.1–Q2.2; Bayern 12/1, 12/2, 13/1, 13/2 (G9; first G9 Abitur 2026, so this is 2026/27; Jgst. 11 has Noten,
+    not points, so no E slots); Baden-Württemberg J1.1–J2.2 (Kursstufe, Kurshalbjahre 1–4; class 10 has Noten);
+    everyone else, Niedersachsen included, the generic E1, E2, Q1.1–Q2.2.
+    Checked against official sources (4 searches): Bayern BayEUG Art. 9 Abs. 4 + km.bayern.de (12/13 Qualifikations-
+    phase in Ausbildungsabschnitten 12/1–13/2); BW Leitfaden Abitur 2028 (km.baden-wuerttemberg.de); Hessen
+    kultus.hessen.de / HKM (E1, E2, Q1 bis Q4); Niedersachsen VO-GO (Einführungsphase 11, Qualifikationsphase 12/13),
+    but **how Niedersachsen schools label the four Q-Halbjahre was not confirmed**, so it keeps the generic names.
+    **NRW was not checked** this run (EF/Q1/Q2 from general knowledge).
+  - **No migration needed, by design:** grades keep storing the generic slot ("Q1.1"), whatever the Land; the Land only
+    changes labels, so old files load unchanged, switching the Land never touches a grade, and older builds still read
+    every grade. Decoding also accepts unambiguous school names (EF.1, 13/2, J2.1, Q3, Q4) in case a later build or a
+    hand edit writes them; "Q2" and "12/1" are ambiguous between Länder and fall back like any unknown value (Q1.1).
+    Tests: run-7 file without a Land, round trip with a Land, unknown Land codes, school names, picker contents,
+    current Halbjahr in every Land, footer texts (9 new tests in `LaenderTests`).
+  - `schemaVersion` **not raised**: an older build would drop only the Land choice (labels go back to generic, no grade
+    changes); a read-only app would be worse. The rule in `AppData.schemaVersion` now says "loses the student's data".
+  - Current Halbjahr per scheme: the highest one with grades (unchanged, also a slot the Land doesn't offer, e.g. E2
+    grades in Bayern); without grades the first Q year by month (Q1/Q2 in Hessen, 12/1 or 12/2 in Bayern, J1.1/J1.2
+    in BW). Points → Note unchanged. Sample data is Hessian (Q1, Q2 labels in screenshots now).
+  - App (not compiled): "Bundesland" menu at the bottom of a subject's "Noten" page (own row view `LandRow`), footer
+    says what it does ("In Bayern heißen die Halbjahre 12/1 bis 13/2. Eingetragene Noten bleiben, wie sie sind.");
+    Halbjahr menus (page and entry sheet) list the Land's Halbjahre plus any that already hold grades; "Schnitt …",
+    "Noch keine Noten in …" and VoiceOver texts use the school names. `Store.setBundesland`.
+  - Per-grade weight factor: **not done** (would need a schema bump; see Next).
+  - Critic pass (self-review, no subagent available): "12/1" was read as Q1.1, wrong for Bayern G8 / BW G8 files
+    (removed); the footer promised school names for every Land (now names the four that have them); the picker went
+    into `GradesView.body` (moved to its own row, type-check time was the run-6 problem). Kept: the Land lives on a
+    subject page although it is global (see Next).
+
 ## Critic verdict (run 3, before fixes)
 "It looks good and mostly works, but one hidden bug can quietly erase a student's data in the background, and the
 'assistant' people would pay for is still just a search box." Fixed: the data-loss bug, OCR progress/cancel/memory,
@@ -252,9 +288,12 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
 - Grades screens on iPhone SE width (4-segment picker) and the wheel picker height in the entry sheet (no SE
   simulator in the screenshot loop yet).
 - Grades follow-ups:
-  - Bundesland scheme choice for the Halbjahr names: Hessen Q1–Q4, NRW EF + Q1.1–Q2.2, BW J1/J2, Bayern 12/13
-    (today the app has E1, E2, Q1.1–Q2.2 for everyone).
-  - Per-grade weight factor (e.g. one Klausur counting double, a Test counting half).
+  - Bundesland (run 8 done for BY, BW, HE, NW): ask for the Land in the first-launch flow too (today only at the
+    bottom of a subject's "Noten" page, easy to miss); Niedersachsen labels from an official source (12/1 … or
+    Q1 …?); check NRW against the APO-GOSt; the other 11 Länder (Berlin, RLP, Saarland, SH … mostly generic-like,
+    some with 11/12 or 12/13 naming). After the first compile: check the menus with Bayern chosen and old E2 grades.
+  - Per-grade weight factor (e.g. one Klausur counting double, a Test counting half). Raise `schemaVersion` with it:
+    an older build would drop the factor and change averages.
   - Abi-Schnitt estimate (Block I from the Q-phase points, needs the Land's rules) and Unterkurs warnings
     (under 5 points; how many are allowed).
   - A grade badge on the Übersicht, grades in the assistant's answers ("Wie stehe ich in Mathe?").

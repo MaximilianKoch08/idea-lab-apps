@@ -87,15 +87,16 @@ struct SubjectsView: View {
     }
 }
 
-/// "Q1.1 · alle Fächer": the mean of the subjects' Halbjahr points.
+/// "Schnitt Q1.1" (or the Land's name for it): the mean of the subjects' Halbjahr points.
 private struct OverallRow: View {
+    @Environment(Store.self) private var store
     let halbjahr: Halbjahr
     let average: GradeAverage
 
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Schnitt \(halbjahr.label)").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text("Schnitt \(store.data.halbjahrScheme.label(halbjahr))").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                 Text(average.count == 1 ? "aus 1 Fach mit Noten" : "aus \(average.count) Fächern mit Noten")
                     .font(.footnote).foregroundStyle(Palette.muted)
             }
@@ -138,9 +139,10 @@ private struct SubjectRow: View {
             Spacer(minLength: 4)
             if let halbjahr {
                 let average = GradeBook.average(store.data, subject: subject, halbjahr: halbjahr)
+                let name = store.data.halbjahrScheme.label(halbjahr)
                 let pointsText: String = average.map { String($0.points) } ?? "–"
-                let spoken: String = average.map { "Schnitt \(halbjahr.label): \($0.points) Punkte, Note \($0.note)" }
-                    ?? "Noch keine Noten in \(halbjahr.label)"
+                let spoken: String = average.map { "Schnitt \(name): \($0.points) Punkte, Note \($0.note)" }
+                    ?? "Noch keine Noten in \(name)"
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(pointsText)
                         .font(.subheadline.weight(.semibold))
