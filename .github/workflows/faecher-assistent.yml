@@ -82,11 +82,6 @@ jobs:
             UDID=$(find_device "$1")
             [ -n "$UDID" ] || UDID=$(find_device "${3:-$1}")
             [ -n "$UDID" ] || { echo "no simulator for $1"; return 0; }
-            # German simulator, set before the first boot, so the status bar and system texts match the app.
-            PREFS="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Preferences"
-            mkdir -p "$PREFS"
-            defaults write "$PREFS/.GlobalPreferences.plist" AppleLocale -string de_DE
-            defaults write "$PREFS/.GlobalPreferences.plist" AppleLanguages -array de-DE
             xcrun simctl boot "$UDID" || true
             xcrun simctl bootstatus "$UDID" -b
             xcrun simctl status_bar "$UDID" override --time "16:20" --batteryState charged --batteryLevel 100 --cellularBars 4 || true

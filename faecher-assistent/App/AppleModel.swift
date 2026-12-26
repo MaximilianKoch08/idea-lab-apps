@@ -7,7 +7,7 @@ import FoundationModels
 /// Apple's on-device model (Foundation Models framework, iOS 26, Apple Intelligence devices: iPhone 15 Pro and
 /// newer). Only the model call and its availability live here; passages, instructions, the citation check and the
 /// fallback to the notes search are in the core (`GroundedTutor`, tested on Linux).
-/// Written on Linux on 21 Dec 2026 and not compiled yet. Built with an SDK before iOS 26 (Xcode 16), `canImport`
+/// Built with an SDK before iOS 26 (Xcode 16), `canImport`
 /// is false and the app compiles without it: availability is then `.notInThisBuild`.
 enum AppleModel {
     /// The system model is Observable: a SwiftUI body that reads this updates when the download finishes.

@@ -3,7 +3,8 @@
 Memory between builder runs. Read this first, update it last.
 
 Pitch (#115): organiser for students 16+: every deadline, one assistant per subject that knows that subject's notes,
-and a "Was ist neu" feed. Plan: the app pays for the AI; free with a daily limit, or €2.99 a month.
+and a "Was ist neu" feed. Plan: launch free; Apple's on-device AI where the
+phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for AI answers (prepared, off).
 
 **Where the code lives:** `idea-lab-apps/faecher-assistent/` on `main` (moved here on 12 Dec 2026 from the
 `faecher-assistent` branch of F-heretsand; that branch is now only an old copy). Workflow:
@@ -168,14 +169,9 @@ and a "Was ist neu" feed. Plan: the app pays for the AI; free with a daily limit
   - TestFlight job: secrets set, `ARCHIVE SUCCEEDED`, then `exportArchive Error Downloading App Information`:
     no app record in App Store Connect for `de.maxkoch.faecher` (same as Wohnflächen-Check).
 
-- 21 Dec 2026 (run 7, Idea HQ, **patch series, not pushed**: this run had a read-only clone). Branch
-  `hq/on-device-tutor`, 7 commits on top of c218237, exported as `faecher-on-device-tutor.patch`
-  (`git format-patch c218237 --stdout`). **Apply:** on a fresh `main` at c218237 (or later, if nothing else touched
-  these files) run `git am faecher-on-device-tutor.patch`, then push; the push runs the workflow. Checked: applies
-  cleanly on a fresh clone of c218237, core tests green there (108 tests, `cd Core && swift test`, Swift 6.0.3 Linux).
-  **The app layer (App/*.swift changes) has not been compiled**: written on Linux, no Xcode.
+- 21 Dec 2026 (run 7, Idea HQ; on main since 26 Dec as b2b770b, first compiled in run 10):
   - **On-device tutor (Apple Intelligence, free, no key)**, behind the setting "Antworten mit Apple Intelligence
-    (Beta)" (in `faecher.json`, **off by default**) and an availability check. Off, or on a phone that can't run it,
+    (Beta)" (in `faecher.json`, on by default since run 9) and an availability check. Off, or on a phone that can't run it,
     everything answers as before (notes search). Core, all tested on Linux:
     - `GroundedPrompt`: best passages from the subject's notes with the search's scoring, one segment of context
       around each hit but never across a page (citation "Folien Analysis, S. 4" stays right), long lines cut into
@@ -199,11 +195,11 @@ and a "Was ist neu" feed. Plan: the app pays for the AI; free with a daily limit
     saved, no widget, reminders or refresh (also not in background refresh); read as far as this build understands
     it. Raise `AppData.schemaVersion` whenever an older build would lose something (new enum case, e.g. a new
     `ReplyOrigin`).
-  - App (not compiled): `App/AppleModel.swift` under `#if canImport(FoundationModels)` + `@available(iOS 26.0, *)`:
+  - App: `App/AppleModel.swift` under `#if canImport(FoundationModels)` + `@available(iOS 26.0, *)`:
     `SystemLanguageModel.default.availability` (.deviceNotEligible, .appleIntelligenceNotEnabled, .modelNotReady)
     + `supportsLocale(de_DE)`; a new `LanguageModelSession(instructions:)` per question,
     `respond(to:options:)` with `GenerationOptions(temperature: 0.2, maximumResponseTokens: 700)`. API names
-    checked against Apple's documentation on 21 Dec 2026, not compiled. Chat: notice says where answers come from,
+    checked against Apple's documentation on 21 Dec 2026. Chat: notice says where answers come from,
     "Antworten einstellen" opens the switch + status (hidden on phones that can never run it, so their chat looks
     as before), progress "Antwort wird geschrieben …" with "Abbrechen" (the question goes back into the field),
     model answers list numbered sources and a Beta caption. No streaming: the answer is checked before it is shown.
@@ -211,11 +207,7 @@ and a "Was ist neu" feed. Plan: the app pays for the AI; free with a daily limit
     first item); Markdown marks from the model stripped; return while an answer is written no longer loses the
     typed text; an answer arriving after the chat was cleared / the subject deleted / the example opened is dropped.
 
-- 21 Dec 2026 (run 8, Idea HQ, **patch series 2, not pushed**: read-only clone again). Branch `hq/grades-laender`,
-  4 commits on top of run 7's series (its tip f786a1d), exported as `faecher-grades-laender.patch`
-  (`git format-patch f786a1d --stdout`). **Apply after the run-7 patch:** on a fresh `main` at c218237
-  `git am faecher-on-device-tutor.patch && git am faecher-grades-laender.patch`, then push. Checked on a fresh clone of
-  c218237: both apply in that order, core tests green there (117 tests). **App changes not compiled** (no Xcode).
+- 21 Dec 2026 (run 8, Idea HQ; on main since 26 Dec as b3320e6, first compiled in run 10):
   - **Halbjahr names per Bundesland.** Core `Laender.swift`: `Bundesland` (all 16, stored as "HE", "BY" …; missing or
     unknown = not chosen) in `AppData.bundesland`; `HalbjahrScheme` gives the names: Hessen E1, E2, Q1–Q4; NRW EF.1,
     EF.2, Q1.1–Q2.2; Bayern 12/1, 12/2, 13/1, 13/2 (G9; first G9 Abitur 2026, so this is 2026/27; Jgst. 11 has Noten,
@@ -237,7 +229,7 @@ and a "Was ist neu" feed. Plan: the app pays for the AI; free with a daily limit
   - Current Halbjahr per scheme: the highest one with grades (unchanged, also a slot the Land doesn't offer, e.g. E2
     grades in Bayern); without grades the first Q year by month (Q1/Q2 in Hessen, 12/1 or 12/2 in Bayern, J1.1/J1.2
     in BW). Points → Note unchanged. Sample data is Hessian (Q1, Q2 labels in screenshots now).
-  - App (not compiled): "Bundesland" menu at the bottom of a subject's "Noten" page (own row view `LandRow`), footer
+  - App: "Bundesland" menu at the bottom of a subject's "Noten" page (own row view `LandRow`), footer
     says what it does ("In Bayern heißen die Halbjahre 12/1 bis 13/2. Eingetragene Noten bleiben, wie sie sind.");
     Halbjahr menus (page and entry sheet) list the Land's Halbjahre plus any that already hold grades; "Schnitt …",
     "Noch keine Noten in …" and VoiceOver texts use the school names. `Store.setBundesland`.
@@ -247,12 +239,7 @@ and a "Was ist neu" feed. Plan: the app pays for the AI; free with a daily limit
     into `GradesView.body` (moved to its own row, type-check time was the run-6 problem). Kept: the Land lives on a
     subject page although it is global (see Next).
 
-- 22 Dec 2026 (run 9, Idea HQ, **patch series 3, not pushed**: read-only clone again). Branch `hq/free-launch`,
-  2 commits on top of run 8's series (its tip 7450528), exported as `faecher-free-launch.patch`
-  (`git format-patch 7450528 --stdout`). **Apply after the run-7 and run-8 patches:** on a fresh `main` at c218237
-  `git am faecher-on-device-tutor.patch && git am faecher-grades-laender.patch && git am faecher-free-launch.patch`,
-  then push. Checked on a fresh clone of c218237: all three apply in that order, core tests green (132 tests, Swift
-  6.0.3 Linux). **App changes not compiled** (no Xcode).
+- 22 Dec 2026 (run 9, Idea HQ; on main since 26 Dec as d3fd8c6, first compiled in run 10):
   - Max's answers (21 Dec): Apple's on-device model first, instead of paying for Haiku (yes); launch free with no
     price shown, later about €9.99 per school year for AI answers only (yes); "Fächer – Oberstufenplaner" as the store
     name (no); he creates the App Store Connect record himself (yes); repo access for the daily task (yes, not done yet).
@@ -271,16 +258,34 @@ and a "Was ist neu" feed. Plan: the app pays for the AI; free with a daily limit
     `passCoversOnDeviceAnswers` = true (Max: "AI answers only" includes the on-device ones; false keeps them free).
     Pass proposal: product id `de.maxkoch.faecher.schuljahr`, 12 months from purchase, no auto-renew (StoreKit
     non-renewing subscription); one bought before the old one ends starts when it ends (`SchoolYearPass.from`).
-    The shape is an open question for Max (ask `faecher-pass-12m`).
+    Max said yes to the 12-month shape at €9.99; it stays off.
   - **Guard test**: while `showsPrice` is false, no string literal in App/ or Widget/ may contain a price word (€,
     EUR, Preis, kaufen, Abo, Pass, kostenlos, gratis, Premium, Plus). "kostenlos" removed from the settings footer
     (it would read as a promise once the pass exists).
-  - App (not compiled): `Store.answerMode`, `aiAccess`, `pass` (always nil until StoreKit comes with the pass
+  - App: `Store.answerMode`, `aiAccess`, `pass` (always nil until StoreKit comes with the pass
     phase); `ask` counts a free answer only in the pass phase; the old "Noch N Fragen heute" counter,
     `tutorIsStandIn` and `questionsLeft` removed; the chat notice and the switch read `AnswerMode`; the switch is
     now "Apple Intelligence nutzen (Beta)", shown off and disabled on devices that can never run it.
-  - CI screenshots: a simulator on a GitHub runner will probably report Apple Intelligence as unavailable, so chat
-    screenshots show the search notice with its reason. Expected, not a bug.
+
+- 26 Dec 2026 (run 10, Idea HQ): the three patches are **on main and compile** (Xcode 26.6, iOS 26.5 SDK, no fixes needed).
+  - Run 51901805945 (0ceb7d3): core tests green (**132 tests**), simulator build, widget check and 16 screenshots
+    green, TestFlight job red (signing rights, below). Run 51899598082 before it: same picture, 14 screenshots.
+  - Workflow: Mac jobs on `macos-26`, iPhone 17 family + iPad Pro 13. Deployment target stays iOS 17. New check:
+    FoundationModels must be **weak-linked** (it is, `minos 17.0`), otherwise the app would not start before iOS 26.
+  - iOS 26 look fixed after viewing the screenshots: the calendar toolbar button had lost its text (iOS 26 drops a
+    Label's title; now an HStack), subject rows cut off after two words on iPhone (now two lines), the chat's input
+    bar on iPad is as wide as the chat.
+  - Screenshot scene `ask`: asks a real question when the app starts. The CI simulator reports Apple Intelligence as
+    available, but both devices showed the search answer with "Apple Intelligence hatte keine Antwort mit Beleg".
+    So the **fallback works live; an answer written by the model has never been seen**. Not known whether the model
+    failed on the runner or its answer was rejected by the source check.
+  - **TestFlight**: own script `ci/testflight.sh` (the shared one is untouched). Signing at archive time was tried
+    once: Apple refuses the development profile because the team has no registered device. Back to unsigned archive +
+    signing on export, which fails with "You haven't been given access to cloud-managed distribution certificates".
+    The job says so in plain words. The script now adds the App Group entitlements (ad-hoc signature) before the
+    export, because an unsigned archive has none and the widget would stay empty; untested until an export works.
+    Full signing logs are no longer uploaded as artifacts (public repo).
+
 
 ## Critic verdict (run 3, before fixes)
 "It looks good and mostly works, but one hidden bug can quietly erase a student's data in the background, and the
@@ -301,19 +306,15 @@ Of the critic's open points, widget, automatic refresh and iPad layout are done 
 first-launch card is a stock "3 steps + 2 buttons" pattern.
 
 ## Next (builder can do)
-- **Apply the three patch series in order** (run 7, run 8, run 9; commands under Done, run 9), push, and read
-  the workflow run. Notes on the run-7 series: The last commit moves the
-  Mac jobs from `macos-15` to `macos-26`: on macos-15 the default Xcode is 16.4 (iOS 18.5 SDK), where
-  `canImport(FoundationModels)` is false, so the build is green with the Apple model **compiled out**; and since
-  28 Apr 2026 App Store Connect only accepts builds made with the iOS 26 SDK, so TestFlight would fail on macos-15
-  even after the app record exists. macos-26 has Xcode 26.6 as default. If that commit causes trouble (simulator
-  names), drop it with `git am --skip` and pin Xcode 26.3 on macos-15 instead (`sudo xcode-select -s
-  /Applications/Xcode_26.3.app`).
-- After the first compile: fix what Xcode reports in `AppleModel.swift` / `ChatView.swift` / `Store.swift`. Check
-  the app still **launches on an iOS 17/18 simulator** (FoundationModels must be weak-linked; if dyld complains,
-  add `OTHER_LDFLAGS: -weak_framework FoundationModels` to the app target in `project.yml`). If
-  `GenerationOptions(temperature:maximumResponseTokens:)` or `@unknown default` warn or fail, adjust.
-- On a real iPhone 15 Pro or newer (Max): switch the Beta on, ask 10 typical questions (Mathe slides, Deutsch
+- After Max replaces the API key: re-run the workflow, check the TestFlight job, then check in the uploaded build that
+  the App Group `group.de.maxkoch.faecher` is in the entitlements of the app and the widget.
+- Find out why the model gives no accepted answer in the `ask` scene: log the reason (generation error or which source
+  check failed) in debug builds only, then tune.
+- Launch the app once on an iOS 17 or 18 simulator (weak linking is checked, a real start there is not; macos-26 has
+  no such runtime installed).
+- CI: the screenshots take about 16 of 19 minutes. The status bar is still English ("4:20 PM") and has to be German
+  for App Store shots.
+- On a real iPhone 15 Pro or newer (Max): ask 10 typical questions (Mathe slides, Deutsch
   notes, a homework task, a question the notes don't cover), note how often the check falls back to the search and
   whether the citations are right; tune `GroundedAnswer` thresholds and the instructions from that. Reading
   `availability` in view bodies is assumed to be cheap; watch for lag in the chat.
@@ -324,16 +325,13 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
   `AccessPolicy.current` to `.schoolYearPass` in the same update (the guard test then switches itself off). With an
   auto-renewing subscription instead, use the transaction's `expirationDate`.
 - Streaming the answer was left out on purpose (it is checked before it is shown); a "denkt nach" progress is all.
-- After Max creates the App Store Connect record: re-run (`gh workflow run faecher-assistent.yml`) and check
-  the TestFlight job. If it still fails: API key role (App Manager or Admin), App Group registration for the
-  widget, and dump `.xcdistributionlogs` in `testflight.sh`.
 - Grades screens on iPhone SE width (4-segment picker) and the wheel picker height in the entry sheet (no SE
   simulator in the screenshot loop yet).
 - Grades follow-ups:
   - Bundesland (run 8 done for BY, BW, HE, NW): ask for the Land in the first-launch flow too (today only at the
     bottom of a subject's "Noten" page, easy to miss); Niedersachsen labels from an official source (12/1 … or
     Q1 …?); check NRW against the APO-GOSt; the other 11 Länder (Berlin, RLP, Saarland, SH … mostly generic-like,
-    some with 11/12 or 12/13 naming). After the first compile: check the menus with Bayern chosen and old E2 grades.
+    some with 11/12 or 12/13 naming). Check the menus with Bayern chosen and old E2 grades.
   - Per-grade weight factor (e.g. one Klausur counting double, a Test counting half). Raise `schemaVersion` with it:
     an older build would drop the factor and change averages.
   - Abi-Schnitt estimate (Block I from the Q-phase points, needs the Land's rules) and Unterkurs warnings
@@ -343,26 +341,19 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
   firing (iOS decides when; check with Xcode's "Simulate Background Fetch"), widget taps.
 - Notes: keep a thumbnail of the source page so a citation can show the slide; split very long PDFs.
 - Timetable view and sharing with classmates (critic's other "would feel it" gaps).
-- Real AI tutor that answers from the notes and cites them: on-device Beta built in run 7 (switch, off by
-  default); a cloud model for older phones still needs the key/budget decision below.
 - Verify the Moodle / WebUntis menu wording in the import help (written from memory).
 
 ## Open decisions for Max
 - **Decided 21 Dec** (Idea HQ): Apple's on-device model first (done in run 9: default on); launch free with no price,
   later about €9.99 per school year for AI answers only (structure in run 9, no price in the app); not "Fächer –
-  Oberstufenplaner"; Max creates the App Store Connect record; Max recreates the daily task with repo access.
+  Oberstufenplaner". 12-month pass at €9.99 prepared: yes, stays off. No paid AI key.
 - **App Store name** (Max decides): 5 options in the release pack (22 Dec): Kursheft, Klausurklar, Abilotse,
   Fächerheft, Oberstufenheft. None has a same-named app in the German App Store (iTunes Search API, 22 Dec); no
   trademark register was searched. The home screen stays "Fächer" unless he picks otherwise.
-- **Pass shape** (later; ask `faecher-pass-12m`): a 12-month pass that doesn't renew by itself (built as the default)
-  or an auto-renewing yearly subscription (Apple handles renewals; students must cancel).
-- **App Store Connect record** (Max said yes, 21 Dec): Apps → + → New App, iOS, bundle ID `de.maxkoch.faecher`, name
-  = the chosen store name (or "Fächer-Assistent" for now; it can change until the first release), SKU `faecher`. If
-  the bundle ID isn't in the list, register it first under developer.apple.com → Identifiers (with App Groups:
-  `group.de.maxkoch.faecher`). Then tell the builder to re-run.
-- **Repo access for the daily task** (Max said yes, 21 Dec; not done as of 22 Dec): in a new chat on claude.ai, ask
-  Claude to add every repo the Idea HQ task needs (idea-lab-apps at least), then replace the scheduled task with
-  one created there.
+- **Admin API key** (blocks TestFlight): the current App Store Connect API key may not use Apple's cloud-managed
+  distribution certificate. App Store Connect → Users and Access → Integrations → create a key with the role Admin,
+  then replace the GitHub secrets `ASC_KEY_ID` and `ASC_KEY_P8` (issuer ID and team ID stay). Never paste the key in a chat.
+- App Store Connect record: the "app information" error of 16 Dec no longer appears, so it seems to exist.
 - **Cloud model for older iPhones** (AI key and budget): not needed for launch. Only if the pass should also give
   AI answers on phones without Apple Intelligence (needs a key, a small backend and a spend cap).
 - **Signing the widget**: the widget reads its data through the App Group `group.de.maxkoch.faecher`. When you sign
