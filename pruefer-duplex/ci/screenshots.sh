@@ -73,6 +73,7 @@ for scene in $SCENES; do
     grep -q "autoplay OK" "$FILE" || { echo "::error::the typed exam did not run through"; FAILED=1; }
     xcrun simctl io "$UDID" screenshot "shots/$SHOT-$scene-end.png"
   elif [ "$name" = trialmodel ]; then
+    # Not in the CI list: on 28 Dec 2026 the simulator claimed "ready" and every request failed (error 1026).
     # Only informative: a simulator may claim to have the model and still not answer.
     shoot "$scene" 8 -screenshotScene trialmodel
     FILE="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents/trialmodel.txt"

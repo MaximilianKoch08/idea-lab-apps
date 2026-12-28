@@ -13,6 +13,7 @@ The live queue, scores and Max's Build/Park/Kill stamps are on the Idea Lab boar
 | #115 | Fächer-Assistent: deadlines, Moodle/WebUntis import, notes from photos/PDFs, an assistant per subject (iOS) | [`faecher-assistent/`](faecher-assistent/) | MVP done. Grades tracker (Oberstufe points, Halbjahr averages) added 14 Dec (core tests green; app build waits for GitHub Actions billing). **Waiting on Max:** Actions billing, AI key and budget, name/price, test on his iPhone |
 | #108 | Vereinsprotokoll: record a club meeting, minutes in the standard German form with quorum and votes, all on the device (iOS) | [`vereinsprotokoll-offline/`](vereinsprotokoll-offline/) | MVP written 15 Dec (core tests green; the app has not been compiled yet, waits for GitHub Actions billing). **Waiting on Max:** name/price, Apple Intelligence iPhone test, TestFlight app record, legal wording check |
 | #110 | Wohnflächen-Check: scan a flat with LiDAR, living area under the WoFlV, gap to the rental contract, PDF report (iOS) | [`wohnflaechen-check/`](wohnflaechen-check/) | II. BV mode for pre-2004 contracts added 14 Dec (core tests green; app build waits for GitHub Actions billing). Next: edit scanned corners |
+| – | Prüfer-Duplex: an AI examiner for the oral law Staatsexamen and the medical M3 that cuts in (iOS) | [`pruefer-duplex/`](pruefer-duplex/) | First version 28 Dec (core tests, Mac build and screenshots green). **Not tried on an iPhone.** Cases not checked by a lawyer or doctor |
 
 ## Ideas in the queue (stamped Build, not started)
 

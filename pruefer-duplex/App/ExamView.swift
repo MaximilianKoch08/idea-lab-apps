@@ -33,7 +33,7 @@ struct ExamView: View {
                 VStack(spacing: 0) {
                     examiner.frame(height: g.size.height * share)
                     VoiceEdge(level: model.phase == .listening && model.mode == .speak ? model.level : 0, color: ground).background(Side.candidate)
-                    candidate.frame(maxHeight: .infinity).background(Side.candidate)
+                    candidate.frame(maxHeight: .infinity).background(Side.candidate).clipped()
                 }
             }
             .background { VStack(spacing: 0) { ground; Side.candidate }.ignoresSafeArea() }
@@ -67,7 +67,7 @@ struct ExamView: View {
             .foregroundStyle(Side.onExaminer).padding(.top, 4)
             Spacer(minLength: 4)
             ScrollView {
-                Text(model.line).font(.examiner(model.phase == .listening ? .title3 : model.cutIn ? .largeTitle : .title)).fontWeight(.medium)
+                Text(model.line).font(.examiner(model.phase == .listening ? .title3 : model.cutIn && !typeSize.isAccessibilitySize ? .largeTitle : .title)).fontWeight(.medium)
                     .foregroundStyle(Side.onExaminer).frame(maxWidth: .infinity, alignment: .leading)
                     .contentTransition(.opacity).textSelection(.enabled)
             }

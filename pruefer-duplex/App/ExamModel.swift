@@ -184,7 +184,7 @@ final class ExamModel {
         saved.state = await live.engine.state
         saved.readByModel = baseRead.0 + (await live.readByModel)
         saved.keywordsOnly = baseRead.1 + (await live.keywordsOnly)
-        questionNumber = saved.state.finished.count + 1
+        questionNumber = saved.state.finished.count + (saved.state.ended ? 0 : 1)
         store?.save(saved)
     }
 }

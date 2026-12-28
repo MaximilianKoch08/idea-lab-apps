@@ -84,7 +84,7 @@ jobs:
       matrix:
         include:
           - { shot: iphone, device: "iPhone 17", fallback: "iPhone 1", scenes: "start case listening cut danger typing paused autoplay start-dark" }
-          - { shot: more, device: "iPhone 17", fallback: "iPhone 1", scenes: "result resultm3 trial cut-dark listening-dark result-dark case-large cut-large listening-large result-large trialmodel" }
+          - { shot: more, device: "iPhone 17", fallback: "iPhone 1", scenes: "result resultm3 trial cut-dark listening-dark result-dark case-large cut-large listening-large result-large" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
