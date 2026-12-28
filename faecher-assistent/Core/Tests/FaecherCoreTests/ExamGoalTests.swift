@@ -69,9 +69,9 @@ final class ExamGoalTests: XCTestCase {
     }
 
     func testTexts() {
-        XCTAssertEqual(GradeBook.examGoalText(.needs(13)), "Dafür brauchst du mindestens 13 Punkte (Note 1-).")
-        XCTAssertEqual(GradeBook.examGoalText(.needs(1)), "Dafür brauchst du mindestens 1 Punkt (Note 5-).")
-        XCTAssertEqual(GradeBook.examGoalText(.needs(15)), "Dafür brauchst du 15 Punkte (Note 1+).")
+        XCTAssertEqual(GradeBook.examGoalText(.needs(13)), "Dafür brauchst du mindestens 13 Punkte (Note\u{00A0}1-).")
+        XCTAssertEqual(GradeBook.examGoalText(.needs(1)), "Dafür brauchst du mindestens 1 Punkt (Note\u{00A0}5-).")
+        XCTAssertEqual(GradeBook.examGoalText(.needs(15)), "Dafür brauchst du 15 Punkte (Note\u{00A0}1+).")
         XCTAssertEqual(GradeBook.examGoalText(.outOfReach(best: 11)), "Das reicht mit einer Klausur nicht mehr. Mit 15 Punkten kommst du auf 11.")
     }
 

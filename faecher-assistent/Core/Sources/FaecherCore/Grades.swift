@@ -244,7 +244,7 @@ public enum GradeBook {
         switch result {
         case let .needs(p):
             let atLeast = p == GradeScale.range.upperBound ? "" : "mindestens "
-            return "Dafür brauchst du \(atLeast)\(points(p)) (Note \(GradeScale.note(for: p)))."
+            return "Dafür brauchst du \(atLeast)\(points(p)) (Note\u{00A0}\(GradeScale.note(for: p)))."
         case .safe:
             return "Die hast du sicher, egal wie die Klausur läuft."
         case let .outOfReach(best):

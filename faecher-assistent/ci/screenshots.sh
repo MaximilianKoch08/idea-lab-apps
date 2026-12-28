@@ -49,7 +49,7 @@ shoot () { # name, seconds to wait, launch arguments
   xcrun simctl io "$UDID" screenshot "shots/$SHOT-$name.png"
   # A picture this small is still the empty launch screen: the runner was slow, take it again and say so.
   local tries=0
-  while [ "$(stat -f %z "shots/$SHOT-$name.png")" -lt 120000 ]; do
+  while [ "$(stat -f %z "shots/$SHOT-$name.png")" -lt 180000 ]; do
     tries=$((tries + 1))
     [ "$tries" -le 8 ] || { echo "::warning::$SHOT-$name is still empty"; break; }
     echo "$SHOT-$name: empty after launch, try $tries"
