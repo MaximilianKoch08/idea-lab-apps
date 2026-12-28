@@ -1,0 +1,108 @@
+name: Prüfer-Duplex
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "pruefer-duplex/**"
+      - "!pruefer-duplex/STATUS.md"
+      - ".github/workflows/pruefer-duplex.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: pruefer-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: pruefer-duplex
+
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    container: swift:6.0-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Core tests (Swift, Linux)
+        run: cd Core && swift test
+
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project PrueferDuplex.xcodeproj -scheme PrueferDuplex \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning: .*\.swift|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log || { grep -E "error:" build.log | sort -u; exit 1; }
+          test -d build/Build/Products/Debug-iphonesimulator/PrueferDuplex.app
+      - name: Release configuration compiles too
+        run: |
+          xcodebuild -project PrueferDuplex.xcodeproj -scheme PrueferDuplex -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > release.log 2>&1 || { grep -E "error:" release.log | sort -u; exit 1; }
+      - name: Check FoundationModels is weak-linked (the app must still launch on iOS 17)
+        run: |
+          APP=build/Build/Products/Debug-iphonesimulator/PrueferDuplex.app
+          for bin in "$APP/PrueferDuplex" "$APP/PrueferDuplex.debug.dylib"; do
+            [ -f "$bin" ] || continue
+            echo "$bin"; xcrun vtool -show-build "$bin" | grep -E "minos|sdk"
+            otool -l "$bin" | grep -B3 "FoundationModels.framework" | grep -E "cmd LC|name" || true
+          done > links.txt
+          cat links.txt
+          grep -q "LC_LOAD_WEAK_DYLIB" links.txt
+          ! grep -q "LC_LOAD_DYLIB" links.txt
+      - name: Pack the simulator app
+        run: tar -czf app.tar.gz -C build/Build/Products/Debug-iphonesimulator PrueferDuplex.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pruefer-simulator-app
+          path: pruefer-duplex/app.tar.gz
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: pruefer-build-log
+          path: pruefer-duplex/build.log
+
+  # The simulators run in German. "-dark" and "-large" are the same scene in dark mode and with large text.
+  screenshots:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shot: iphone, device: "iPhone 17", fallback: "iPhone 1", scenes: "start case listening cut danger typing paused autoplay start-dark" }
+          - { shot: more, device: "iPhone 17", fallback: "iPhone 1", scenes: "result resultm3 trial cut-dark listening-dark result-dark case-large cut-large result-large" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pruefer-simulator-app
+          path: pruefer-duplex
+      - name: Screenshots
+        env:
+          SHOT: ${{ matrix.shot }}
+          DEVICE: ${{ matrix.device }}
+          FALLBACK: ${{ matrix.fallback }}
+          SCENES: ${{ matrix.scenes }}
+        run: |
+          tar -xzf app.tar.gz
+          ci/screenshots.sh PrueferDuplex.app de.maxkoch.prueferduplex
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pruefer-screenshots-${{ matrix.shot }}
+          path: pruefer-duplex/shots
+

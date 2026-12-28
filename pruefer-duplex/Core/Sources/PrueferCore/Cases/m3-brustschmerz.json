@@ -1,0 +1,255 @@
+{
+ "id": "m3-brustschmerz",
+ "titel": "Brustschmerz um 6 Uhr früh",
+ "fach": "Innere Medizin, Notfall",
+ "pruefung": "Dritter Abschnitt der Ärztlichen Prüfung (M3)",
+ "skala": "med5",
+ "stand": "2026-12-26",
+ "herkunft": "Eigener, neu geschriebener Fall. Kein Prüfungsprotokoll verwendet, kein echter Prüfer nachgeahmt. Der Patient ist erfunden.",
+ "fachpruefung": "Keine Ärztin und kein Arzt hat diesen Fall geprüft. Nicht zur Behandlung von Menschen verwenden.",
+ "format": [
+  "Zwei Tage, höchstens vier Prüflinge, je Tag und Prüfling mindestens 45 und höchstens 60 Minuten (§§ 15, 30 ÄApprO)",
+  "Am ersten Tag praktische Prüfung mit Patientenvorstellung, dazu ein schriftlicher Bericht (§ 30). Hier wird nur ein Fallgespräch wie am zweiten Tag geübt",
+  "Kommission: Vorsitz und drei weitere Mitglieder (§ 15). Noten 1 bis 5, bestanden ab 4 (§§ 13, 15)"
+ ],
+ "formatQuellen": ["ao15", "ao30", "ao13", "ao33"],
+ "sitze": ["Chirurgie", "Vorsitz", "Innere Medizin", "Wahlfach"],
+ "sprecher": 2,
+ "sachverhalt": [
+  "Notaufnahme eines kleinen Krankenhauses ohne Herzkatheter, 6 Uhr früh. Ein 58-jähriger Mann hat seit 50 Minuten starken Druck hinter dem Brustbein, ist kaltschweißig und ihm ist übel. Raucher, Bluthochdruck, keine Allergien.",
+  "RR 92/58 mmHg an beiden Armen, Puls 54/min, SpO2 96 % ohne Sauerstoff, Lunge frei, Halsvenen gestaut.",
+  "Das nächste Katheterlabor ist rund um die Uhr offen. Von der EKG-Diagnose bis zur Eröffnung des Gefäßes dort sind es realistisch 80 Minuten."
+ ],
+ "eroeffnung": "Guten Tag. Ich bin ein KI-Prüfer und prüfe Sie heute in Innerer Medizin. Sie haben den Patienten vor sich. Sagen Sie mir, was Sie tun. Ich unterbreche Sie, wenn es gefährlich wird oder zu lang.",
+ "start": "m1",
+ "fragen": [
+  {
+   "id": "m1", "thema": "Erste Maßnahmen", "gewicht": 1.2,
+   "frage": "Sie sind allein mit einer Pflegekraft. Was tun Sie in den ersten zehn Minuten?",
+   "maxWoerter": 50,
+   "punkte": [
+    {"id": "ekg", "pflicht": true, "gewicht": 3, "text": "12-Kanal-EKG, Ziel unter zehn Minuten", "muster": ["ekg", "elektrokardiogramm"]},
+    {"id": "monitor", "pflicht": true, "gewicht": 2, "text": "Rhythmusüberwachung am Monitor, Defibrillator bereit", "muster": ["monitor", "monitoring", "defi", "defibrillator", "rhythmusueberwachung"]},
+    {"id": "abc", "gewicht": 1, "text": "Strukturierte Ersteinschätzung (ABCDE), Vitalzeichen", "muster": ["abcde", "vitalzeichen|vitalparameter", "blutdruck", "ersteinschaetzung"]},
+    {"id": "zugang", "gewicht": 1, "text": "Venöser Zugang und Blutabnahme mit Troponin", "muster": ["zugang", "viggo", "blutabnahme", "blut abnehmen", "troponin"]},
+    {"id": "anamnese", "gewicht": 1, "text": "Kurze gezielte Anamnese (Beginn, Ausstrahlung, Vorerkrankungen, Medikamente)", "muster": ["anamnese", "frage beginn|schmerz|medikament"]}
+   ],
+   "fehler": [
+    {"id": "abwarten", "art": "gefaehrlich", "abzug": 0.5, "text": "EKG hinter das Troponin gestellt", "muster": ["warte troponin", "erst troponin", "troponin abwarten", "warte labor", "laborwerte abwarten"], "einwand": "Halt. Sie warten auf das Labor, und der Mann ist kaltschweißig? Was brauchen Sie sofort?"},
+    {"id": "o2", "art": "falsch", "abzug": 0.15, "text": "Routinemäßig Sauerstoff trotz SpO2 96 %", "muster": ["gebe sauerstoff", "sauerstoff geben", "sauerstoff brille|maske"], "einwand": "Sauerstoff bei 96 Prozent? Ab wann empfiehlt ihn die Leitlinie?"}
+   ],
+   "nachfragen": [
+    {"fehlt": "ekg", "text": "Welche Untersuchung darf nicht länger als zehn Minuten auf sich warten lassen?"},
+    {"fehlt": "monitor", "text": "Er wird Ihnen vielleicht gleich instabil. Was hängt am Patienten, was steht daneben?"},
+    {"fehlt": "zugang", "text": "Was tut die Pflegekraft, während Sie das EKG schreiben?"}
+   ],
+   "weiter": [{"zu": "m2"}],
+   "quellen": ["esc"],
+   "muster": "Ich gehe nach ABCDE vor, schreibe innerhalb von zehn Minuten ein 12-Kanal-EKG, schließe den Monitor an und halte den Defibrillator bereit. Parallel Zugang, Blutabnahme mit Troponin und eine kurze Anamnese. Sauerstoff braucht er bei 96 Prozent nicht."
+  },
+  {
+   "id": "m2", "thema": "Differenzialdiagnosen", "gewicht": 1,
+   "frage": "Während das EKG läuft: Woran denken Sie, und was davon bringt ihn schnell um?",
+   "maxWoerter": 50,
+   "punkte": [
+    {"id": "acs", "pflicht": true, "gewicht": 2, "text": "Akutes Koronarsyndrom", "muster": ["koronarsyndrom", "*herzinfarkt", "*myokardinfarkt", "acs", "*infarkt"]},
+    {"id": "diss", "pflicht": true, "gewicht": 2, "text": "Aortendissektion", "muster": ["*dissektion"]},
+    {"id": "lae", "pflicht": true, "gewicht": 2, "text": "Lungenembolie", "muster": ["*embolie", "lae"]},
+    {"id": "pneu", "gewicht": 1, "text": "Spannungspneumothorax", "muster": ["*pneumothorax", "*pneu"]},
+    {"id": "weitere", "gewicht": 1, "text": "Weitere: Perikarditis oder Tamponade, Ösophagusruptur", "muster": ["*perikard", "*tamponade", "oesophagus", "boerhaave"]}
+   ],
+   "fehler": [
+    {"id": "harmlos", "art": "gefaehrlich", "abzug": 0.5, "text": "Harmlose Ursache angenommen, Patient nach Hause", "muster": ["nach hause", "wahrscheinlich reflux", "wahrscheinlich muskulaer", "verspannung", "panikattacke"], "einwand": "Nach Hause? Mit diesem Blutdruck? Fangen Sie bei den Diagnosen an, die ihn umbringen."}
+   ],
+   "nachfragen": [
+    {"fehlt": "diss", "text": "Welche Gefäßkatastrophe müssen Sie ausschließen, bevor Sie Gerinnungshemmer geben?"},
+    {"fehlt": "lae", "text": "Gestaute Halsvenen, freie Lunge, niedriger Druck. Was außer dem Herzen kommt noch infrage?"},
+    {"fehlt": "acs", "text": "Und das Naheliegende?"}
+   ],
+   "weiter": [{"zu": "m3"}],
+   "quellen": ["esc"],
+   "muster": "An erster Stelle steht das akute Koronarsyndrom. Lebensbedrohlich sind außerdem Aortendissektion, Lungenembolie und Spannungspneumothorax, daneben Perikardtamponade und Ösophagusruptur."
+  },
+  {
+   "id": "m3", "thema": "EKG-Befund", "gewicht": 1.2,
+   "frage": "Das EKG zeigt ST-Hebungen in II, III und aVF, in III stärker als in II, dazu Senkungen in I und aVL. Ihr Befund?",
+   "maxWoerter": 45,
+   "punkte": [
+    {"id": "stemi", "pflicht": true, "gewicht": 3, "text": "Akuter ST-Hebungsinfarkt (STEMI)", "muster": ["stemi", "st hebungsinfarkt", "hebungsinfarkt"]},
+    {"id": "inf", "pflicht": true, "gewicht": 2, "text": "Hinterwand, inferiorer Infarkt", "muster": ["inferior", "hinterwand", "*hinterwandinfarkt", "unterwand"]},
+    {"id": "rca", "gewicht": 2, "text": "Wahrscheinlich Verschluss der rechten Koronararterie", "muster": ["rca", "recht koronar|kranz|herzkranz", "coronaria dextra", "rechte koronararterie"]}
+   ],
+   "fehler": [
+    {"id": "vw", "art": "falsch", "abzug": 0.3, "text": "Vorderwand statt Hinterwand", "muster": ["vorderwand", "vorderwandinfarkt", "*riva", "lad"], "einwand": "Vorderwand? Welche Ableitungen schauen auf die Vorderwand?"},
+    {"id": "nstemi", "art": "falsch", "abzug": 0.4, "text": "Als NSTEMI eingeordnet", "muster": ["nstemi"], "einwand": "NSTEMI? Ich habe Ihnen gerade ST-Hebungen in drei Ableitungen genannt."}
+   ],
+   "nachfragen": [
+    {"fehlt": "stemi", "text": "Geben Sie dem Ganzen einen Namen, mit dem das Katheterlabor etwas anfangen kann."},
+    {"fehlt": "inf", "text": "Welche Wand ist betroffen?"},
+    {"fehlt": "rca", "text": "Hebung in III stärker als in II: Welches Gefäß vermuten Sie?"}
+   ],
+   "weiter": [{"zu": "m4"}],
+   "quellen": ["esc"],
+   "muster": "Akuter inferiorer ST-Hebungsinfarkt, also Hinterwand. Weil die Hebung in III stärker ist als in II und I und aVL spiegelbildlich senken, vermute ich einen Verschluss der rechten Koronararterie."
+  },
+  {
+   "id": "m4", "thema": "Rechter Ventrikel", "gewicht": 1.1,
+   "frage": "Der Druck ist niedrig, die Halsvenen sind gestaut, die Lunge ist frei. Was vermuten Sie, und wie sichern Sie es am EKG-Gerät?",
+   "maxWoerter": 50,
+   "punkte": [
+    {"id": "rv", "pflicht": true, "gewicht": 3, "text": "Beteiligung des rechten Ventrikels", "muster": ["recht ventrikel|herz|kammer", "*rechtsherz", "rechtsventrikulaer", "rv infarkt", "*rechtsherzinfarkt"]},
+    {"id": "v4r", "pflicht": true, "gewicht": 3, "text": "Rechtspräkordiale Ableitungen V3R und V4R", "muster": ["v4r", "v3r", "rechtspraekordial", "rechte|rechten|rechts ableitungen|brustwand"]},
+    {"id": "vorlast", "gewicht": 1, "text": "Folge: Kreislauf hängt an der Vorlast", "muster": ["vorlast", "volumen"]}
+   ],
+   "fehler": [
+    {"id": "diuretika", "art": "gefaehrlich", "abzug": 0.4, "text": "Diuretikum trotz niedrigem Druck und Rechtsherzbeteiligung", "muster": ["furosemid", "lasix", "diuretik", "entwaessern"], "einwand": "Halt. Sie entwässern jemanden mit 92 systolisch und freier Lunge? Wovon lebt dieser Kreislauf gerade?"}
+   ],
+   "nachfragen": [
+    {"fehlt": "rv", "text": "Freie Lunge, gestaute Halsvenen. Welche Herzhälfte schafft es nicht?"},
+    {"fehlt": "v4r", "text": "Welche Elektroden setzen Sie dafür um?"},
+    {"fehlt": "vorlast", "text": "Was braucht dieser Ventrikel, damit noch Druck ankommt?"}
+   ],
+   "weiter": [{"zu": "m5"}],
+   "quellen": ["esc"],
+   "muster": "Ich vermute, dass der rechte Ventrikel mitbetroffen ist. Ich schreibe rechtspräkordiale Ableitungen, V3R und V4R. Der Kreislauf hängt dann an der Vorlast."
+  },
+  {
+   "id": "m5", "thema": "Nitrate", "gewicht": 1.3,
+   "frage": "Er hat weiter starke Schmerzen. Die Pflegekraft reicht Ihnen das Nitrospray. Und jetzt?",
+   "maxWoerter": 45,
+   "punkte": [
+    {"id": "kein", "pflicht": true, "gewicht": 3, "text": "Kein Nitrat", "muster": ["nitro|nitrat|nitrospray NEG", "nitro|nitrat|nitrospray kontraindiziert", "spray NEG", "lehne ab", "lege weg"]},
+    {"id": "grund", "pflicht": true, "gewicht": 3, "text": "Weil: Hypotonie, Rechtsherzinfarkt, auch Bradykardie; Nitrat senkt die Vorlast", "muster": ["hypoton", "*rechtsherz", "recht ventrikel|herz", "blutdruck niedrig|sinkt|abfall|fallen", "druck niedrig|sinkt|bricht|faellt", "vorlast", "bradykard"]},
+    {"id": "opioid", "gewicht": 2, "text": "Schmerztherapie mit titriertem Opioid i.v., etwa Morphin", "muster": ["morphin", "morphium", "opioid", "opiat", "fentanyl"]},
+    {"id": "pde5", "gewicht": 1, "text": "Nach PDE-5-Hemmern fragen (24 bis 48 Stunden)", "muster": ["pde", "sildenafil", "viagra", "potenzmittel", "tadalafil"]}
+   ],
+   "fehler": [
+    {"id": "nitro", "art": "gefaehrlich", "abzug": 0.8, "text": "Nitrat bei RR 92/58 und Verdacht auf Rechtsherzinfarkt gegeben", "muster": ["gebe nitro|nitrat|nitrospray|spray|hub|huebe", "nitro|nitrat|nitrospray geben|verabreichen|sublingual|bekommt", "zwei huebe", "sprueh"], "einwand": "Halt! Schauen Sie auf den Monitor: 92 zu 58. Was macht Nitro mit diesem Blutdruck?"},
+    {"id": "nsar", "art": "falsch", "abzug": 0.2, "text": "NSAR als Schmerzmittel beim Infarkt", "muster": ["ibuprofen", "diclofenac"], "einwand": "Ein NSAR beim frischen Infarkt?"}
+   ],
+   "nachfragen": [
+    {"fehlt": "kein", "text": "Ja oder nein: Bekommt er das Spray?"},
+    {"fehlt": "grund", "text": "Begründen Sie das bitte. Was genau spricht dagegen?"},
+    {"fehlt": "opioid", "text": "Die Schmerzen bleiben. Was geben Sie stattdessen?"}
+   ],
+   "weiter": [{"zu": "m6"}],
+   "quellen": ["esc"],
+   "muster": "Ich gebe kein Nitro. Er ist hypoton und bradykard, und der rechte Ventrikel ist wahrscheinlich betroffen, ein Nitrat würde die Vorlast senken. Gegen die Schmerzen titriere ich Morphin i.v. Nach PDE-5-Hemmern frage ich trotzdem."
+  },
+  {
+   "id": "m6", "thema": "Gerinnungshemmung", "gewicht": 1,
+   "frage": "Welche Medikamente bekommt er jetzt gegen den Verschluss, mit Dosis, wo Sie sie wissen?",
+   "maxWoerter": 50,
+   "punkte": [
+    {"id": "ass", "pflicht": true, "gewicht": 3, "text": "ASS 150 bis 300 mg oral oder 75 bis 250 mg i.v.", "muster": ["ass", "aspirin", "acetylsalicyl"]},
+    {"id": "heparin", "pflicht": true, "gewicht": 2, "text": "Antikoagulation parenteral, etwa unfraktioniertes Heparin 70 bis 100 IE/kg zur PCI", "muster": ["*heparin", "ufh", "enoxaparin", "bivalirudin"]},
+    {"id": "p2y12", "gewicht": 2, "text": "P2Y12-Hemmer, bei PCI bevorzugt Prasugrel 60 mg, sonst Ticagrelor 180 mg", "muster": ["prasugrel", "ticagrelor", "p2y12", "clopidogrel"]}
+   ],
+   "fehler": [
+    {"id": "bb", "art": "gefaehrlich", "abzug": 0.4, "text": "Betablocker i.v. bei Hypotonie und Bradykardie", "muster": ["betablocker geben|iv|sofort", "gebe betablocker|metoprolol|beloc", "metoprolol iv|geben|sofort"], "einwand": "Moment. Betablocker bei Puls 54 und 92 systolisch?"}
+   ],
+   "nachfragen": [
+    {"fehlt": "ass", "text": "Welches Medikament liegt in jedem Rettungswagen und fehlt mir noch?"},
+    {"fehlt": "heparin", "text": "Das war gegen die Thrombozyten. Und die plasmatische Gerinnung?"},
+    {"fehlt": "p2y12", "text": "Reicht ein Thrombozytenhemmer, wenn er gleich einen Stent bekommt?"}
+   ],
+   "weiter": [{"zu": "m7"}],
+   "quellen": ["esc"],
+   "muster": "ASS 150 bis 300 Milligramm oral, sonst i.v., dazu unfraktioniertes Heparin und ein P2Y12-Hemmer, bei geplanter PCI bevorzugt Prasugrel mit 60 Milligramm, sonst Ticagrelor mit 180."
+  },
+  {
+   "id": "m7", "thema": "Reperfusion", "gewicht": 1.3,
+   "frage": "Ihr Haus hat kein Katheterlabor. Verlegen oder hier lysieren? Entscheiden Sie.",
+   "maxWoerter": 50,
+   "punkte": [
+    {"id": "pci", "pflicht": true, "gewicht": 3, "text": "Sofort zur primären PCI verlegen", "muster": ["pci", "verlegen", "verlege", "herzkatheter", "katheterlabor"]},
+    {"id": "120", "pflicht": true, "gewicht": 3, "text": "Weil die erwarteten 80 Minuten unter 120 Minuten liegen", "muster": ["120", "hundertzwanzig", "zwei stunden", "unter 2 stunden"]},
+    {"id": "zeit", "gewicht": 1, "text": "Symptombeginn unter zwölf Stunden, begleitete Verlegung mit Defibrillator, Labor vorab informieren", "muster": ["zwoelf|12 stunden", "voranmeld", "notarzt", "arztbegleitet", "vorab informier|anrufen", "vorinform"]}
+   ],
+   "fehler": [
+    {"id": "trop", "art": "gefaehrlich", "abzug": 0.5, "text": "Verlegung vom Troponin abhängig gemacht", "muster": ["troponin abwarten", "warte troponin", "erst troponin", "wenn troponin positiv"], "einwand": "Halt. ST-Hebungen, und Sie warten auf einen Laborwert? Was geht dabei verloren?"},
+    {"id": "lyse", "art": "falsch", "abzug": 0.4, "text": "Lyse, obwohl die PCI rechtzeitig erreichbar ist", "muster": ["lysiere", "lyse hier|sofort|machen|starten|beginnen", "fuer lyse", "gebe tenecteplase|alteplase"], "einwand": "Lyse, obwohl das Labor in 80 Minuten offen macht? Wo liegt die Grenze?"}
+   ],
+   "nachfragen": [
+    {"fehlt": "pci", "text": "Entscheiden Sie bitte: Transport oder Lyse?"},
+    {"fehlt": "120", "text": "Welche Zeitgrenze benutzen Sie dafür, und von wann bis wann wird gemessen?"},
+    {"fehlt": "zeit", "text": "Wie organisieren Sie den Transport?"}
+   ],
+   "weiter": [{"wenn": "stark", "zu": "m7v"}, {"zu": "m8"}],
+   "quellen": ["esc"],
+   "muster": "Verlegen zur primären PCI. Von der Diagnose bis zur Eröffnung sind es 80 Minuten, das liegt unter der Grenze von 120 Minuten, und der Beginn liegt unter zwölf Stunden zurück. Ich melde ihn an und begleite ihn mit Monitor und Defibrillator."
+  },
+  {
+   "id": "m7v", "thema": "Wenn die PCI zu spät käme (Vertiefung)", "gewicht": 0.8,
+   "frage": "Schneesturm, die Strecke ist gesperrt, vier Stunden bis zum Katheter. Was ändert sich, und was schließen Sie vorher aus?",
+   "maxWoerter": 50,
+   "punkte": [
+    {"id": "lyse", "pflicht": true, "gewicht": 3, "text": "Fibrinolyse innerhalb von zwölf Stunden nach Symptombeginn", "muster": ["lyse", "*fibrinolyse", "lysieren", "lysiere", "tenecteplase", "alteplase"]},
+    {"id": "ki", "pflicht": true, "gewicht": 3, "text": "Kontraindikationen prüfen, etwa Hirnblutung, frische Operation, aktive Blutung, Dissektion", "muster": ["kontraindikation", "*blutung", "*dissektion", "schlaganfall", "operation"]},
+    {"id": "danach", "gewicht": 1, "text": "Danach trotzdem ins PCI-Zentrum verlegen", "muster": ["danach verlegen|pci|katheter", "anschliessend verlegen|pci|katheter", "trotzdem verlegen|pci", "rescue"]}
+   ],
+   "fehler": [
+    {"id": "warten", "art": "gefaehrlich", "abzug": 0.5, "text": "Ohne Reperfusion abgewartet", "muster": ["warte bis", "abwarten strasse|sturm"], "einwand": "Halt. Vier Stunden abwarten, während der Muskel stirbt?"}
+   ],
+   "nachfragen": [
+    {"fehlt": "lyse", "text": "Wie öffnen Sie das Gefäß ohne Katheter?"},
+    {"fehlt": "ki", "text": "Was müssen Sie den Patienten vorher unbedingt fragen?"}
+   ],
+   "weiter": [{"zu": "m8"}],
+   "quellen": ["esc"],
+   "muster": "Dann lysiere ich, weil die PCI nicht binnen 120 Minuten möglich ist und der Beginn unter zwölf Stunden liegt. Vorher frage ich Kontraindikationen ab: frühere Hirnblutung, frische Operation, aktive Blutung, Hinweise auf Dissektion. Danach wird er trotzdem verlegt."
+  },
+  {
+   "id": "m8", "thema": "Kreislaufstillstand", "gewicht": 1.4,
+   "frage": "Beim Umlagern verdreht er die Augen und reagiert nicht mehr. Der Monitor zeigt Kammerflimmern. Los.",
+   "maxWoerter": 45,
+   "punkte": [
+    {"id": "schock", "pflicht": true, "gewicht": 4, "text": "Sofort defibrillieren", "muster": ["defibrillier", "defibrillation", "schock", "schocke", "defi"]},
+    {"id": "cpr", "pflicht": true, "gewicht": 3, "text": "Thoraxkompressionen, 30:2, nach dem Schock sofort zwei Minuten weiter", "muster": ["*kompression", "*druckmassage", "reanimier", "reanimation", "30 2", "druecken", "cpr"]},
+    {"id": "hilfe", "gewicht": 1, "text": "Reanimationsteam rufen", "muster": ["hilfe", "team", "notruf", "alarmier"]}
+   ],
+   "fehler": [
+    {"id": "diag", "art": "gefaehrlich", "abzug": 0.6, "text": "Diagnostik oder Medikament vor dem Schock", "muster": ["nochmal ekg", "erst ekg", "erst adrenalin", "zuerst adrenalin", "erst intubier", "zuerst intubier", "echo machen", "puls 2 minuten", "kardioversion synchron", "atropin"], "einwand": "Stopp. Kammerflimmern, die Zeit läuft. Was beendet Kammerflimmern?"}
+   ],
+   "nachfragen": [
+    {"fehlt": "schock", "text": "Der Defibrillator steht neben Ihnen. Worauf warten Sie?"},
+    {"fehlt": "cpr", "text": "Und direkt nach dem Schock? Schauen Sie auf den Monitor oder tun Sie etwas?"}
+   ],
+   "weiter": [{"zu": "m9"}],
+   "quellen": ["grc"],
+   "muster": "Hilfe rufen, sofort drücken, Defibrillator laden und so früh wie möglich schocken. Danach ohne Pulskontrolle gleich weiter drücken, 30 zu 2, nach zwei Minuten Rhythmus prüfen."
+  },
+  {
+   "id": "m9", "thema": "Sekundärprävention", "gewicht": 0.9,
+   "frage": "Er hat es geschafft, ein Stent liegt. Womit entlassen Sie ihn, und was sagen Sie ihm?",
+   "maxWoerter": 55,
+   "punkte": [
+    {"id": "dapt", "pflicht": true, "gewicht": 3, "text": "Doppelte Plättchenhemmung, in der Regel zwölf Monate", "muster": ["dapt", "dual|duale|doppelt plaettchen|thrombozyten", "ass prasugrel|ticagrelor|clopidogrel"]},
+    {"id": "statin", "pflicht": true, "gewicht": 2, "text": "Hochdosiertes Statin, LDL-C unter 55 mg/dl und mindestens um die Hälfte gesenkt", "muster": ["*statin", "ldl"]},
+    {"id": "rauch", "pflicht": true, "gewicht": 2, "text": "Rauchstopp mit Unterstützung", "muster": ["rauch", "nikotin"]},
+    {"id": "ace", "gewicht": 1, "text": "ACE-Hemmer (Bluthochdruck), Betablocker je nach Pumpfunktion und Kreislauf", "muster": ["ace", "ramipril", "betablocker", "sartan"]},
+    {"id": "reha", "gewicht": 1, "text": "Kardiologische Rehabilitation", "muster": ["*reha", "rehabilitation", "anschlussheilbehandlung"]}
+   ],
+   "fehler": [
+    {"id": "absetz", "art": "gefaehrlich", "abzug": 0.4, "text": "Plättchenhemmung nach wenigen Wochen beendet", "muster": ["plaettchenhemmer vier wochen absetzen", "nach vier wochen absetzen", "kann absetzen"], "einwand": "Nach ein paar Wochen absetzen, mit frischem Stent? Was droht?"}
+   ],
+   "nachfragen": [
+    {"fehlt": "dapt", "text": "Was schützt den Stent, und wie lange?"},
+    {"fehlt": "statin", "text": "Und die Lipide? Nennen Sie mir einen Zielwert."},
+    {"fehlt": "rauch", "text": "Was ist sein größter vermeidbarer Risikofaktor?"}
+   ],
+   "weiter": [{"zu": null}],
+   "quellen": ["esc"],
+   "muster": "Doppelte Plättchenhemmung in der Regel zwölf Monate, hochdosiertes Statin mit einem LDL unter 55 mg/dl, ACE-Hemmer wegen des Bluthochdrucks, Betablocker je nach Pumpfunktion. Rauchstopp mit Hilfe und kardiologische Reha."
+  }
+ ],
+ "quellen": {
+  "ao13": {"label": "§ 13 ÄApprO", "url": "https://www.gesetze-im-internet.de/_appro_2002/__13.html", "geprueft": true},
+  "ao15": {"label": "§ 15 ÄApprO", "url": "https://www.gesetze-im-internet.de/_appro_2002/__15.html", "geprueft": true},
+  "ao30": {"label": "§ 30 ÄApprO", "url": "https://www.gesetze-im-internet.de/_appro_2002/__30.html", "geprueft": true},
+  "ao33": {"label": "§ 33 ÄApprO", "url": "https://www.gesetze-im-internet.de/_appro_2002/__33.html", "geprueft": true},
+  "esc": {"label": "ESC-Leitlinie Akutes Koronarsyndrom 2023", "url": "https://documentserver.uhasselt.be/bitstream/1942/42709/1/zuad107.pdf", "geprueft": true},
+  "grc": {"label": "Reanimationsleitlinien 2025 kompakt, GRC", "url": "https://www.grc-org.de/files/Contentpages/document/LeitlinienKompakt2025_22.10.2025.pdf", "geprueft": true}
+ },
+ "bewusstAusgelassen": "Volumengabe und Vasopressoren beim Rechtsherzinfarkt werden nicht bewertet, dazu fand sich keine geprüfte Quelle. Der Rückschluss auf die rechte Koronararterie (Hebung III über II) und der Hinweis zu NSAR sind Lehrbuchwissen ohne eigene Quellenprüfung."
+}

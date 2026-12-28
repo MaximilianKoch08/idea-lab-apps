@@ -1,0 +1,10 @@
+{
+"hinweis":"Sechs NEUE umschreibende Antworten für Runde 2. Geschrieben, bevor Synonymgruppen entworfen wurden und ohne die Muster erneut zu öffnen. Einschränkung: derselbe Autor hat in Runde 1 die Muster geschrieben, der Test ist also nicht wirklich blind. 'soll' = Punkte, die eine faire Prüferin als genannt werten würde, vorab festgelegt.",
+"antworten":[
+{"id":"n1","fall":"zivilrecht-lastenrad","frage":"z4","text":"Das bleibt an Herrn Vogt hängen. Taucht ein Defekt binnen der ersten zwölf Monate auf, unterstellt das Gesetz, dass er schon beim Aushändigen vorhanden war. Diese Annahme müsste der Ladeninhaber erschüttern, und das kann er nicht.","soll":["477","jahr","vogt"]},
+{"id":"n2","fall":"zivilrecht-lastenrad","frage":"z6","text":"Eher nicht. Sie hätte ihm erst Bescheid geben und ein paar Wochen Zeit einräumen müssen, damit er das Rad selbst richten kann. Weil sie gleich zu jemand anderem gegangen ist, bleibt sie auf der Rechnung sitzen.","soll":["nein","frist"]},
+{"id":"n3","fall":"zivilrecht-lastenrad","frage":"z9","text":"Ja, über § 823, denn sie wurde verletzt und ihre Kleidung ging kaputt. Schwerer ist es, weil ihr hier keine gesetzliche Unterstellung hilft: Dass er unachtsam war, hat sie selbst darzulegen.","soll":["823","gut","beweis"]},
+{"id":"n4","fall":"m3-brustschmerz","frage":"m4","text":"Die Pumpe auf der rechten Seite macht schlapp. Ich klebe die Elektroden spiegelverkehrt auf die andere Brustkorbseite und schreibe noch einmal. Er braucht genug Füllung, sonst kommt links nichts an.","soll":["rv","v4r","vorlast"]},
+{"id":"n5","fall":"m3-brustschmerz","frage":"m8","text":"Ich rufe laut nach Unterstützung, lege die Paddles an und gebe sofort einen Stromstoß ab. Gleich danach pumpe ich auf dem Brustkorb weiter, ohne nach dem Puls zu tasten.","soll":["schock","cpr","hilfe"]},
+{"id":"n6","fall":"m3-brustschmerz","frage":"m9","text":"Zwei Blutplättchenhemmer für ein Jahr, damit sich der Stent nicht zusetzt, einen kräftigen Cholesterinsenker, und die Zigaretten müssen weg. Danach soll er in eine Kur für Herzpatienten.","soll":["dapt","statin","rauch","reha"]}
+]}

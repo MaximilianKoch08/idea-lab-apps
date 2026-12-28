@@ -1,0 +1,186 @@
+import AVFoundation
+import SwiftUI
+import PrueferCore
+
+/// The table. Above the edge the examiner, below it the candidate.
+struct ExamView: View {
+    @Bindable var model: ExamModel
+    /// For pictures: shows the state as it is, nothing runs.
+    var frozen = false
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var showsFacts = false
+    @FocusState private var typing: Bool
+
+    private var share: CGFloat {
+        if reduceMotion || typeSize.isAccessibilitySize { return 0.5 }
+        switch model.phase {
+        case .listening: return typing ? 0.44 : 0.4
+        case .considering: return 0.48
+        case .examiner where model.cutIn: return 0.7
+        default: return 0.6
+        }
+    }
+    private var ground: Color { model.cutIn ? Side.cut : Side.examiner }
+
+    var body: some View {
+        if model.phase == .over {
+            NavigationStack { ResultView(exam: model.saved, close: { dismiss() }) }.tint(Side.onCandidate)
+        } else {
+            GeometryReader { g in
+                VStack(spacing: 0) {
+                    examiner.frame(height: g.size.height * share)
+                    VoiceEdge(level: model.phase == .listening && model.mode == .speak ? model.level : 0, color: ground)
+                    candidate.frame(maxHeight: .infinity)
+                }
+            }
+            .background { VStack(spacing: 0) { ground; Side.candidate }.ignoresSafeArea() }
+            .sheet(isPresented: $showsFacts) {
+                ScrollView { FactsText(examCase: model.examCase).padding(22).padding(.top, 12) }
+                    .foregroundStyle(Side.onCandidate).presentationBackground(Side.candidate).presentationDetents([.medium, .large])
+            }
+            .onAppear { if !frozen { model.start() } else if model.mode == .type { typing = true } }
+            .onDisappear { model.leave() }
+            .onChange(of: scenePhase) { _, p in if p == .background { model.pause() } }
+            .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { n in
+                if n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue { model.pause() }
+            }
+            .onChange(of: model.phase) { _, p in typing = p == .listening && model.mode == .type }
+        }
+    }
+
+    // MARK: The examiner's side
+
+    private var examiner: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Panel(seats: model.examCase.sitze, speaker: model.examCase.sprecher)
+            HStack {
+                Text(model.cutIn ? "Unterbrechung, Frage \(model.questionNumber)" : "Frage \(model.questionNumber)").font(.subheadline.weight(.semibold))
+                Spacer()
+                Button { showsFacts = true } label: { Image(systemName: "doc.text").frame(width: 44, height: 44) }.accessibilityLabel("Sachverhalt lesen")
+                Button { model.pause() } label: { Image(systemName: "pause.fill").frame(width: 44, height: 44) }.accessibilityLabel("Prüfung anhalten")
+            }
+            .foregroundStyle(Side.onExaminer).padding(.top, 4)
+            Spacer(minLength: 4)
+            ScrollView {
+                Text(model.line).font(.examiner(model.phase == .listening ? .title3 : .title)).fontWeight(.medium)
+                    .foregroundStyle(Side.onExaminer).frame(maxWidth: .infinity, alignment: .leading)
+                    .contentTransition(.opacity).textSelection(.enabled)
+            }
+            .defaultScrollAnchor(typeSize.isAccessibilitySize ? .top : .bottom).scrollBounceBehavior(.basedOnSize)
+            .accessibilityLabel("Prüfer: " + model.line)
+        }
+        .padding(.horizontal, 22).padding(.bottom, 16)
+        .background(ground)
+    }
+
+    // MARK: The candidate's side
+
+    private var candidate: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let n = model.notice { Text(n).font(.footnote).foregroundStyle(Side.onCandidateDim) }
+            switch model.phase {
+            case .paused: paused
+            case .listening where model.mode == .type: typed
+            default: words
+            }
+            Spacer(minLength: 0)
+            if model.phase != .paused { controls }
+        }
+        .padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 10)
+        .foregroundStyle(Side.onCandidate)
+    }
+
+    @ViewBuilder private var words: some View {
+        if model.phase == .examiner, let cut = model.cutOff {
+            // The sentence ends where the examiner came in.
+            Text(cut.split(separator: " ").suffix(16).joined(separator: " ") + " –").font(.title3).lineLimit(typeSize.isAccessibilitySize ? 3 : 5)
+                .truncationMode(.head).accessibilityLabel("Sie wurden unterbrochen bei: " + cut)
+        } else if model.phase == .preparing {
+            ProgressView().tint(Side.onCandidate)
+        } else {
+            ScrollView {
+                Text(shown).font(.title3).foregroundStyle(model.heard.isEmpty ? Side.onCandidateDim : Side.onCandidate)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .defaultScrollAnchor(.bottom).scrollBounceBehavior(.basedOnSize)
+        }
+    }
+    private var shown: String {
+        switch model.phase {
+        case .listening: model.heard.isEmpty ? "Sie haben das Wort." : model.heard
+        case .considering: model.mode == .type || model.heard.isEmpty ? "Der Prüfer denkt nach." : model.heard
+        default: "Der Prüfer spricht."
+        }
+    }
+
+    private var typed: some View {
+        TextField("Ihre Antwort", text: $model.draft, prompt: Text("Sie haben das Wort.").foregroundStyle(Side.onCandidateDim), axis: .vertical)
+            .font(.title3).focused($typing).lineLimit(1...8).tint(Side.warning)
+    }
+
+    private var paused: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Die Prüfung ruht.").font(.title2.weight(.bold))
+            Text("Ihr Stand ist gespeichert. Beim Fortsetzen wiederholt der Prüfer seine letzte Frage.").font(.body)
+            Button("Fortsetzen") { model.resume() }.buttonStyle(TableButton())
+            Button("Prüfungsraum verlassen") { model.leave(); dismiss() }.buttonStyle(TableButton(kind: .outline))
+        }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 10) {
+            Button("Antwort beenden") { model.finishAnswer() }.buttonStyle(TableButton())
+                .disabled(model.phase != .listening || (model.mode == .type && model.draft.isEmpty))
+            HStack(spacing: 10) {
+                Button("Weiß ich nicht") { model.giveUp() }.buttonStyle(TableButton(kind: .outline)).disabled(model.phase != .listening)
+                Button { model.switchMode() } label: { Label(model.mode == .speak ? "Tippen" : "Sprechen", systemImage: model.mode == .speak ? "keyboard" : "mic.fill") }
+                    .buttonStyle(TableButton(kind: .outline)).disabled(model.phase != .listening)
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+}
+
+/// Who sits at the table. Only one of them speaks in this version.
+struct Panel: View {
+    let seats: [String]
+    let speaker: Int
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            Text(seats[speaker]).font(.caption.weight(.bold)).foregroundStyle(Side.onExaminer)
+        } else {
+            HStack(alignment: .top, spacing: 8) {
+                ForEach(seats.indices, id: \.self) { i in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Rectangle().frame(height: i == speaker ? 4 : 1)
+                        Text(seats[i]).font(.caption.weight(i == speaker ? .bold : .regular)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(i == speaker ? Side.onExaminer : Side.onExaminerDim)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .accessibilityElement().accessibilityLabel("Es prüft: \(seats[speaker])")
+        }
+    }
+}
+
+/// The edge of the table moves with the candidate's voice, so one can see that it is being heard.
+struct VoiceEdge: View {
+    let level: Float
+    let color: Color
+    var body: some View {
+        Canvas { c, size in
+            let n = 48, w = size.width / CGFloat(n)
+            for i in 0..<n {
+                // Louder in the middle, uneven like speech, but steady from frame to frame.
+                let x = CGFloat(i) / CGFloat(n - 1), shape = sin(x * .pi) * (0.55 + 0.45 * abs(sin(Double(i) * 2.4)))
+                c.fill(Path(CGRect(x: CGFloat(i) * w, y: 0, width: w + 0.5, height: 2 + (size.height - 2) * shape * CGFloat(level))), with: .color(color))
+            }
+        }
+        .frame(height: 26).animation(.linear(duration: 0.2), value: level).accessibilityHidden(true)
+    }
+}

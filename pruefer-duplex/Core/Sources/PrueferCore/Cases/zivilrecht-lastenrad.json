@@ -1,0 +1,288 @@
+{
+ "id": "zivilrecht-lastenrad",
+ "titel": "Das gebrochene Lastenrad",
+ "fach": "Zivilrecht",
+ "pruefung": "Erste Juristische Staatsprüfung, mündlicher Teil (Bayern)",
+ "skala": "jura18",
+ "stand": "2026-12-26",
+ "herkunft": "Eigener, neu geschriebener Fall. Kein Prüfungsprotokoll verwendet, kein echter Prüfer nachgeahmt.",
+ "fachpruefung": "Keine Juristin und kein Jurist hat diesen Fall geprüft.",
+ "format": [
+  "Etwa 35 Minuten je Prüfling, höchstens fünf Prüflinge zusammen, in der Regel drei Prüfende (§ 32 JAPO)",
+  "Drei Einzelnoten: Zivilrecht, Strafrecht, Öffentliches Recht. Ihre Summe geteilt durch drei ist die mündliche Gesamtnote (§ 33 JAPO)",
+  "Skala 0 bis 18 Punkte. Hier wird nur eine Einzelnote Zivilrecht geübt"
+ ],
+ "formatQuellen": ["japo32", "japo33", "notenskala"],
+ "sitze": ["Öffentliches Recht", "Zivilrecht", "Strafrecht"],
+ "sprecher": 1,
+ "sachverhalt": [
+  "Frau Kern kauft am 12. August 2026 für private Fahrten beim Fahrradhändler Vogt in dessen Laden ein gebrauchtes E-Lastenrad für 2.900 Euro. Sie nimmt es sofort mit.",
+  "Im Kaufvertrag steht vorgedruckt: „Gekauft wie gesehen, jede Gewährleistung ist ausgeschlossen.“",
+  "Am 14. Dezember 2026 bricht bei normaler Fahrt die Lenksäule. Frau Kern stürzt, bricht sich das Handgelenk, ihr Mantel zerreißt. Warum die Lenksäule brach, lässt sich nicht mehr klären. Herr Vogt sagt nur: „Davon wusste ich nichts.“"
+ ],
+ "eroeffnung": "Guten Tag. Ich bin ein KI-Prüfer und prüfe Sie heute im Zivilrecht. Den Sachverhalt haben Sie vor sich. Sprechen Sie frei, ich gehe dazwischen, wenn es nötig ist.",
+ "start": "z1",
+ "fragen": [
+  {
+   "id": "z1", "thema": "Anspruch auf Nacherfüllung", "gewicht": 1.2,
+   "frage": "Frau Kern will zunächst nur, dass das Rad wieder in Ordnung kommt. Worauf kann sie das stützen?",
+   "maxWoerter": 45,
+   "obersatz": {"abWoertern": 28, "muster": ["kern koennte", "k koennte", "kern hat|haette anspruch", "anspruch nacherfuellung", "anspruch gegen", "anspruch auf reparatur", "kann verlangen nacherfuellung"], "einwand": "Moment. Wer will was von wem woraus? Bilden Sie bitte zuerst den Obersatz."},
+   "punkte": [
+    {"id": "norm", "pflicht": true, "gewicht": 3, "text": "Anspruchsgrundlage: §§ 437 Nr. 1, 439 Abs. 1 BGB", "muster": ["437 439", "437 nr 1"]},
+    {"id": "nacherf", "gewicht": 2, "text": "Ziel des Anspruchs: Nacherfüllung", "muster": ["nacherfuellung", "nachbesserung", "reparatur verlangen"]},
+    {"id": "vertrag", "gewicht": 1, "text": "Wirksamer Kaufvertrag, § 433 BGB", "muster": ["kaufvertrag", "433"]},
+    {"id": "mangel", "pflicht": true, "gewicht": 2, "text": "Sachmangel bei Gefahrübergang", "muster": ["mangel gefahruebergang", "mangel uebergabe", "sachmangel", "mangelhaft"]}
+   ],
+   "fehler": [
+    {"id": "delikt", "art": "falsche_norm", "abzug": 0.3, "text": "Reparatur auf Deliktsrecht gestützt", "muster": ["reparatur 823", "nacherfuellung 823", "stuetze 823", "ergibt 823", "aus 823"], "einwand": "§ 823? Sie wollen die Reparatur der Kaufsache. Gibt es da nicht etwas Näheres?"},
+    {"id": "werk", "art": "falsche_norm", "abzug": 0.3, "text": "Werkvertragsrecht statt Kaufrecht", "muster": ["634", "635", "werkvertrag"], "einwand": "Werkvertrag? Lesen Sie noch einmal, was die beiden vereinbart haben."}
+   ],
+   "nachfragen": [
+    {"fehlt": "norm", "text": "Nennen Sie mir bitte die Anspruchsgrundlage, genau mit Nummer und Absatz."},
+    {"fehlt": "mangel", "text": "Und welche Voraussetzung muss das Rad erfüllen, damit § 437 überhaupt aufgeht?"},
+    {"fehlt": "nacherf", "text": "Wie nennt das Gesetz das, was sie will?"}
+   ],
+   "weiter": [{"zu": "z2"}],
+   "quellen": ["437", "439", "433"],
+   "muster": "Frau Kern könnte gegen Herrn Vogt einen Anspruch auf Nacherfüllung aus §§ 437 Nr. 1, 439 Abs. 1 BGB haben. Voraussetzung ist ein wirksamer Kaufvertrag nach § 433 BGB und ein Sachmangel bei Gefahrübergang."
+  },
+  {
+   "id": "z2", "thema": "Verbrauchsgüterkauf", "gewicht": 0.8,
+   "frage": "Schauen Sie sich die beiden Personen an. Gelten hier besondere Regeln?",
+   "maxWoerter": 45,
+   "punkte": [
+    {"id": "474", "pflicht": true, "gewicht": 3, "text": "Verbrauchsgüterkauf, § 474 Abs. 1 BGB", "muster": ["verbrauchsgueterkauf", "474"]},
+    {"id": "verbr", "pflicht": true, "gewicht": 2, "text": "Käuferin ist Verbraucherin (§ 13), Verkäufer ist Unternehmer (§ 14)", "muster": ["verbraucher unternehmer", "13 14", "privat gewerblich|haendler"]},
+    {"id": "gebraucht", "gewicht": 1, "text": "Gilt auch für gebrauchte Ware (Ausnahme nur bestimmte öffentlich zugängliche Versteigerungen)", "muster": ["auch gebraucht", "gebraucht aendert NEG", "gebraucht egal", "gebraucht trotzdem"]}
+   ],
+   "fehler": [
+    {"id": "nurneu", "art": "falsch", "abzug": 0.3, "text": "Verbrauchsgüterkauf auf Neuware beschränkt", "muster": ["nur neuware|neue|neu", "gebraucht gilt NEG"], "einwand": "Nur für Neuware? Wo steht das in § 474?"}
+   ],
+   "nachfragen": [
+    {"fehlt": "474", "text": "Wie heißt dieser Vertragstyp im Gesetz, und wo steht er?"},
+    {"fehlt": "verbr", "text": "Subsumieren Sie: Was ist Frau Kern, was ist Herr Vogt?"},
+    {"fehlt": "gebraucht", "text": "Das Rad ist gebraucht. Ändert das etwas?"}
+   ],
+   "weiter": [{"zu": "z3"}],
+   "quellen": ["474", "13", "14"],
+   "muster": "Ja, es ist ein Verbrauchsgüterkauf nach § 474 Abs. 1 BGB: Frau Kern kauft als Verbraucherin, § 13, Herr Vogt verkauft als Unternehmer, § 14. Dass das Rad gebraucht ist, ändert daran nichts."
+  },
+  {
+   "id": "z3", "thema": "Sachmangel", "gewicht": 1,
+   "frage": "Dann zum Mangel. Woran messen Sie, ob das Rad mangelhaft war?",
+   "maxWoerter": 50,
+   "punkte": [
+    {"id": "434", "pflicht": true, "gewicht": 2, "text": "§ 434 BGB als Maßstab", "muster": ["434"]},
+    {"id": "anford", "gewicht": 2, "text": "Subjektive und objektive Anforderungen (dazu Montageanforderungen)", "muster": ["subjektiv objektiv"]},
+    {"id": "gewoehnlich", "negEgal": true, "pflicht": true, "gewicht": 2, "text": "Eignung für die gewöhnliche Verwendung, übliche Beschaffenheit samt Haltbarkeit und Sicherheit", "muster": ["gewoehnlich verwendung", "ueblich beschaffenheit", "haltbarkeit", "*sicherheit erwarten", "normal fahren"]},
+    {"id": "zeit", "gewicht": 1, "text": "Maßgeblicher Zeitpunkt: Gefahrübergang", "muster": ["gefahruebergang", "zeitpunkt uebergabe", "bei uebergabe"]}
+   ],
+   "fehler": [
+    {"id": "vorrang", "art": "falsch", "abzug": 0.2, "text": "Alter Rechtsstand: Beschaffenheitsvereinbarung gehe immer vor", "muster": ["vorrang subjektiv", "subjektiv vor objektiv", "nur vereinbarung"], "einwand": "Ein Vorrang der Vereinbarung? Welche Fassung des § 434 haben Sie vor Augen?"}
+   ],
+   "nachfragen": [
+    {"fehlt": "434", "text": "Aus welcher Vorschrift nehmen Sie diesen Maßstab?"},
+    {"fehlt": "gewoehnlich", "text": "Über das Rad wurde nichts Besonderes vereinbart. Was darf man trotzdem erwarten?"},
+    {"fehlt": "zeit", "text": "Zu welchem Zeitpunkt muss der Mangel vorliegen?"}
+   ],
+   "weiter": [{"zu": "z4"}],
+   "quellen": ["434"],
+   "muster": "Maßstab ist § 434 BGB. Die Sache muss bei Gefahrübergang den subjektiven und den objektiven Anforderungen entsprechen. Ein Lastenrad, dessen Lenksäule bei normaler Fahrt bricht, eignet sich nicht für die gewöhnliche Verwendung und ist nicht so haltbar und sicher, wie man es erwarten darf."
+  },
+  {
+   "id": "z4", "thema": "Beweislast", "gewicht": 1.2,
+   "frage": "Niemand weiß, warum die Lenksäule brach. Vier Monate sind vergangen. Wer verliert, wenn das offen bleibt?",
+   "maxWoerter": 50,
+   "punkte": [
+    {"id": "477", "pflicht": true, "gewicht": 3, "text": "Vermutung des § 477 Abs. 1 BGB", "muster": ["477", "beweislastumkehr", "vermut mangel", "vermut uebergabe|gefahruebergang"]},
+    {"id": "jahr", "pflicht": true, "gewicht": 2, "text": "Zeigt sich der Mangel binnen eines Jahres seit Gefahrübergang", "muster": ["ein|eines|einem|1 jahr|jahres", "zwoelf|12 monat"]},
+    {"id": "vogt", "gewicht": 2, "text": "Der Händler muss das Gegenteil beweisen und verliert, wenn es offen bleibt", "muster": ["vogt|haendler|verkaeufer|unternehmer beweisen|widerlegen|beweis|beweislast", "geht lasten vogt|haendler|verkaeufer", "vogt|haendler|verkaeufer verliert"]}
+   ],
+   "fehler": [
+    {"id": "sechs", "art": "falsch", "abzug": 0.3, "text": "Alte Frist von sechs Monaten", "muster": ["sechs|6 monat"], "einwand": "Sechs Monate? Das war einmal. Wie lang ist die Frist heute?"},
+    {"id": "kaeufer", "art": "falsch", "abzug": 0.4, "text": "Beweislast bei der Verbraucherin gesehen", "muster": ["kern|kaeuferin|kaeufer muss beweisen", "kern|kaeuferin|kaeufer traegt beweislast", "kern|kaeuferin|kaeufer verliert"], "einwand": "Frau Kern soll das beweisen? Auch beim Verbrauchsgüterkauf?"}
+   ],
+   "nachfragen": [
+    {"fehlt": "477", "text": "Hilft ihr das Gesetz mit einer Vermutung? Wo steht sie?"},
+    {"fehlt": "jahr", "text": "Wie lange gilt diese Vermutung?"},
+    {"fehlt": "vogt", "text": "Und was müsste Herr Vogt tun, um da herauszukommen?"}
+   ],
+   "weiter": [{"zu": "z5"}],
+   "quellen": ["477"],
+   "muster": "Herr Vogt. Nach § 477 Abs. 1 BGB wird vermutet, dass die Ware schon bei Gefahrübergang mangelhaft war, wenn sich der Mangel binnen eines Jahres zeigt. Vier Monate liegen darin. Der Händler muss das Gegenteil beweisen."
+  },
+  {
+   "id": "z5", "thema": "Gewährleistungsausschluss", "gewicht": 1,
+   "frage": "Im Vertrag steht aber: „Gekauft wie gesehen, jede Gewährleistung ist ausgeschlossen.“ Ist Frau Kern damit draußen?",
+   "maxWoerter": 50,
+   "punkte": [
+    {"id": "476", "pflicht": true, "gewicht": 3, "text": "§ 476 Abs. 1 BGB", "muster": ["476"]},
+    {"id": "berufen", "pflicht": true, "gewicht": 2, "text": "Der Unternehmer kann sich auf den Ausschluss nicht berufen", "muster": ["berufen NEG", "ausschluss unwirksam", "ausschluss NEG", "klausel unwirksam", "hilft ihm NEG", "klausel gilt NEG"]},
+    {"id": "abweich", "gewicht": 2, "text": "Abweichung von objektiven Anforderungen nur mit eigenem Hinweis und ausdrücklicher, gesonderter Vereinbarung", "muster": ["ausdruecklich gesondert", "eigens hinweis|hingewiesen|informiert", "gesondert verein"]}
+   ],
+   "fehler": [
+    {"id": "wirksam", "art": "falsch", "abzug": 0.5, "text": "Ausschluss für wirksam gehalten", "muster": ["ausschluss wirksam", "klausel wirksam", "vertragsfreiheit", "gewaehrleistung ausgeschlossen weil|deshalb|damit", "keine rechte mehr", "damit draussen"], "einwand": "Wirksam? Gegenüber einer Verbraucherin? Schauen Sie in die §§ 474 folgende."}
+   ],
+   "nachfragen": [
+    {"fehlt": "476", "text": "Welche Vorschrift steht Herrn Vogt da im Weg?"},
+    {"fehlt": "berufen", "text": "Und die Rechtsfolge? Was kann Herr Vogt mit der Klausel anfangen?"},
+    {"fehlt": "abweich", "text": "Könnte ein Händler die objektiven Anforderungen überhaupt wirksam absenken?"}
+   ],
+   "weiter": [{"wenn": "stark", "zu": "z5v"}, {"zu": "z6"}],
+   "quellen": ["476"],
+   "muster": "Nein. Nach § 476 Abs. 1 BGB kann sich der Unternehmer auf eine Vereinbarung, die vor Mitteilung des Mangels zum Nachteil der Verbraucherin abweicht, nicht berufen. Von objektiven Anforderungen darf er nur abweichen, wenn er eigens darauf hinweist und das ausdrücklich und gesondert vereinbart wird."
+  },
+  {
+   "id": "z5v", "thema": "Ausschluss von Schadensersatz (Vertiefung)", "gewicht": 0.8,
+   "frage": "Gut. Dann eine Stufe schwerer: Gilt das auch, soweit die Klausel Schadensersatz ausschließt?",
+   "maxWoerter": 55,
+   "punkte": [
+    {"id": "476iii", "pflicht": true, "gewicht": 3, "text": "§ 476 Abs. 3 BGB nimmt Schadensersatz vom Verbot aus", "muster": ["476 abs 3", "476 absatz 3", "476 iii", "schadensersatz ausgenommen", "schadensersatz NEG 476", "gilt schadensersatz NEG"]},
+    {"id": "agb", "pflicht": true, "gewicht": 2, "text": "Es bleibt die AGB-Kontrolle, §§ 307 bis 309 BGB (vorgedruckte Klausel)", "muster": ["agb|agbs", "allgemeine geschaeftsbedingungen", "307", "309"]},
+    {"id": "koerper", "gewicht": 2, "text": "§ 309 Nr. 7 BGB: kein Ausschluss bei schuldhafter Körperverletzung", "muster": ["309 nr 7", "309 koerper", "ausschluss koerper|gesundheit|leben"]}
+   ],
+   "fehler": [],
+   "nachfragen": [
+    {"fehlt": "476iii", "text": "Lesen Sie § 476 bis zum Ende. Was sagt der dritte Absatz?"},
+    {"fehlt": "agb", "text": "Die Klausel ist vorgedruckt. Welche Kontrolle bleibt?"},
+    {"fehlt": "koerper", "text": "Es geht um ein gebrochenes Handgelenk. Fällt Ihnen ein bestimmtes Klauselverbot ein?"}
+   ],
+   "weiter": [{"zu": "z6"}],
+   "quellen": ["476", "309"],
+   "muster": "Nein, § 476 Abs. 3 BGB nimmt Schadensersatz aus. Die vorgedruckte Klausel unterliegt aber der AGB-Kontrolle. Nach § 309 Nr. 7 BGB kann die Haftung für schuldhafte Körperverletzungen so nicht ausgeschlossen werden."
+  },
+  {
+   "id": "z6", "thema": "Selbstvornahme", "gewicht": 1.1,
+   "frage": "Variante: Frau Kern lässt das Rad ohne ein Wort an Herrn Vogt in einer anderen Werkstatt für 480 Euro reparieren. Bekommt sie das Geld von ihm?",
+   "maxWoerter": 55,
+   "punkte": [
+    {"id": "nein", "pflicht": true, "gewicht": 2, "text": "Grundsätzlich nein: Vorrang der Nacherfüllung, der Verkäufer muss Gelegenheit bekommen", "muster": ["vorrang nacherfuellung", "recht zweite|zweiten andienung", "gelegenheit nacherfuellung|reparatur|geben", "grundsaetzlich nein", "bekommt NEG", "kein anspruch", "keinen anspruch"]},
+    {"id": "frist", "pflicht": true, "gewicht": 3, "text": "Schadensersatz statt der Leistung, §§ 437 Nr. 3, 280 Abs. 1 und 3, 281: Frist fehlt", "muster": ["281", "frist NEG", "ohne frist", "frist setzen", "fristsetzung"]},
+    {"id": "475d", "gewicht": 2, "text": "Entbehrlichkeit nur in den Fällen des § 475d BGB, hier nicht ersichtlich", "muster": ["475d", "entbehrlich"]},
+    {"id": "bgh", "gewicht": 1, "text": "Auch keine Anrechnung ersparter Aufwendungen analog § 326 Abs. 2 Satz 2 BGB (BGH VIII ZR 100/04)", "muster": ["326", "ersparte aufwendungen", "bgh"]}
+   ],
+   "fehler": [
+    {"id": "637", "art": "falsche_norm", "abzug": 0.3, "text": "Selbstvornahmerecht aus dem Werkvertragsrecht übertragen", "muster": ["637", "recht selbstvornahme"], "einwand": "Ein Recht zur Selbstvornahme? Das kennt das Werkvertragsrecht. Kennt es auch das Kaufrecht?"},
+    {"id": "ja", "art": "falsch", "abzug": 0.4, "text": "Kostenersatz ohne Frist bejaht", "muster": ["muss vogt zahlen", "vogt muss kosten|geld|480 erstatten|zahlen|ersetzen", "bekommt geld natuerlich|klar|selbstverstaendlich", "ja bekommt"], "einwand": "Einfach so? Herr Vogt hat von dem Schaden noch nie gehört."}
+   ],
+   "nachfragen": [
+    {"fehlt": "frist", "text": "Was hätte sie vorher tun müssen? Bitte mit Norm."},
+    {"fehlt": "nein", "text": "Also: bekommt sie das Geld oder nicht?"},
+    {"fehlt": "475d", "text": "Gibt es Fälle, in denen das beim Verbrauchsgüterkauf überflüssig ist?"}
+   ],
+   "weiter": [{"zu": "z7"}],
+   "quellen": ["437", "281", "475d", "bgh100"],
+   "muster": "Grundsätzlich nein. Kostenersatz wäre Schadensersatz statt der Leistung, §§ 437 Nr. 3, 280 Abs. 1 und 3, 281 BGB. Dafür hätte sie eine Frist setzen und Herrn Vogt Gelegenheit zur Nacherfüllung geben müssen. Ein Fall des § 475d BGB ist nicht ersichtlich. Auch ersparte Aufwendungen analog § 326 Abs. 2 Satz 2 BGB lehnt der BGH ab."
+  },
+  {
+   "id": "z7", "thema": "Schadensersatz für das Handgelenk", "gewicht": 1.3,
+   "frage": "Zurück zum Ausgangsfall. Frau Kern verlangt Ersatz der Behandlungskosten und Schmerzensgeld. Vertraglich: woraus?",
+   "maxWoerter": 60,
+   "obersatz": {"abWoertern": 32, "muster": ["kern koennte", "kern hat|haette anspruch", "anspruch schadensersatz", "anspruch aus", "anspruch gegen"], "einwand": "Bitte erst der Obersatz. Welcher Anspruch, gegen wen, aus welcher Norm?"},
+   "punkte": [
+    {"id": "280", "pflicht": true, "gewicht": 3, "text": "§§ 437 Nr. 3, 280 Abs. 1 BGB", "muster": ["437 280", "437 nr 3", "280"]},
+    {"id": "neben", "pflicht": true, "gewicht": 2, "text": "Schadensersatz neben der Leistung, deshalb keine Frist nötig", "muster": ["neben leistung", "mangelfolgeschaden", "frist NEG", "keine frist"]},
+    {"id": "vertreten", "pflicht": true, "gewicht": 2, "text": "Vertretenmüssen wird nach § 280 Abs. 1 Satz 2 BGB vermutet, Vogt muss sich entlasten", "muster": ["vertretenmuessen vermut", "verschulden vermut", "280 satz 2", "280 1 2", "entlasten", "exkulpieren", "vermut vertreten"]},
+    {"id": "schmerz", "gewicht": 1, "text": "Schmerzensgeld über § 253 Abs. 2 BGB", "muster": ["253"]}
+   ],
+   "fehler": [
+    {"id": "frist", "art": "falsch", "abzug": 0.3, "text": "Frist für den Körperschaden verlangt", "muster": ["muss frist setzen", "frist erforderlich", "erst frist", "haette frist"], "einwand": "Eine Frist, damit das Handgelenk rückwirkend heilt? Überlegen Sie, was die Nacherfüllung hier noch retten kann."},
+    {"id": "278", "art": "falsche_norm", "abzug": 0.3, "text": "Verschulden des Herstellers dem Händler zugerechnet", "muster": ["hersteller erfuellungsgehilfe", "verschulden hersteller zurechnen|zugerechnet", "278 hersteller"], "einwand": "Der Hersteller als Erfüllungsgehilfe des Händlers? Was sagt der BGH dazu?"}
+   ],
+   "nachfragen": [
+    {"fehlt": "280", "text": "Die Norm bitte. § 437 hat drei Nummern."},
+    {"fehlt": "vertreten", "text": "Herr Vogt sagt, er habe davon nichts gewusst. Wer muss zum Verschulden etwas beweisen?"},
+    {"fehlt": "neben", "text": "Statt der Leistung oder neben der Leistung? Und was folgt daraus?"},
+    {"fehlt": "schmerz", "text": "Und das Schmerzensgeld, woher kommt das?"}
+   ],
+   "weiter": [{"wenn": "schwach", "zu": "z7h"}, {"zu": "z8"}],
+   "quellen": ["437", "280", "253", "bgh46"],
+   "muster": "Frau Kern könnte gegen Herrn Vogt einen Anspruch aus §§ 437 Nr. 3, 280 Abs. 1 BGB haben. Es geht um einen Mangelfolgeschaden, also Schadensersatz neben der Leistung, eine Frist ist nicht nötig. Das Vertretenmüssen wird nach § 280 Abs. 1 Satz 2 vermutet, Herr Vogt muss sich entlasten. Das Schmerzensgeld folgt aus § 253 Abs. 2."
+  },
+  {
+   "id": "z7h", "thema": "Statt oder neben der Leistung (Hilfsfrage)", "gewicht": 0.4,
+   "frage": "Ich helfe Ihnen. Wenn Herr Vogt morgen ein tadelloses neues Rad hinstellt: Welcher Schaden ist dann weg, und welcher bleibt?",
+   "maxWoerter": 45,
+   "punkte": [
+    {"id": "bleibt", "pflicht": true, "gewicht": 2, "text": "Das gebrochene Handgelenk bleibt, dieser Schaden steht neben der Leistung", "muster": ["handgelenk bleibt", "handgelenk weiterhin", "arztkosten bleiben", "koerperschaden bleibt", "neben leistung", "verletzung bleibt", "behandlungskosten bleiben"]},
+    {"id": "weg", "gewicht": 1, "text": "Der Minderwert des Rades ist behoben, dieser Schaden steht statt der Leistung", "muster": ["rad behoben", "minderwert", "statt leistung", "rad weg", "defekt weg"]}
+   ],
+   "fehler": [],
+   "nachfragen": [{"fehlt": "bleibt", "text": "Und das Handgelenk?"}],
+   "weiter": [{"zu": "z8"}],
+   "quellen": ["280", "281"],
+   "muster": "Der Defekt am Rad ist weg, das wäre Schadensersatz statt der Leistung. Das gebrochene Handgelenk bleibt, das ist Schadensersatz neben der Leistung und braucht keine Frist."
+  },
+  {
+   "id": "z8", "thema": "Verjährung nach Reparatur (Recht seit 31. Juli 2026)", "gewicht": 0.9,
+   "frage": "Herr Vogt repariert die Lenksäule nun doch kostenlos. Wie lange kann Frau Kern wegen Mängeln noch gegen ihn vorgehen?",
+   "maxWoerter": 55,
+   "punkte": [
+    {"id": "zwei", "pflicht": true, "gewicht": 2, "text": "Ausgangspunkt: zwei Jahre ab Ablieferung, § 438 Abs. 1 Nr. 3, Abs. 2 BGB", "muster": ["438", "zwei|2 jahre|jahren ablieferung|uebergabe|verjaehrung", "zwei|2 jahre"]},
+    {"id": "zwoelf", "pflicht": true, "gewicht": 3, "text": "Nach einer Reparatur verlängert sich die Frist einmalig um zwölf Monate, § 475e Abs. 5 BGB", "muster": ["475e", "verlaenger zwoelf|12|jahr", "zwoelf|12 monate laenger|zusaetzlich|dazu|mehr"]},
+    {"id": "stichtag", "gewicht": 1, "text": "Gilt für Verbraucherverträge ab dem 31. Juli 2026, dieser Vertrag ist vom 12. August", "muster": ["31 juli", "neue|neuen|neuem recht|regel|gesetz", "recht auf reparatur", "stichtag"]},
+    {"id": "info", "gewicht": 1, "text": "Der Händler muss vorher auf Wahlrecht und Verlängerung hinweisen, § 475 Abs. 4 BGB", "muster": ["475 abs 4", "475 absatz 4", "475 iv", "hinweisen", "informieren", "hinweispflicht", "informationspflicht"]}
+   ],
+   "fehler": [
+    {"id": "neubeginn", "art": "falsch", "abzug": 0.25, "text": "Vollständigen Neubeginn der Verjährung angenommen", "muster": ["beginnt neu", "neu zu laufen", "von vorne", "neubeginn"], "einwand": "Die ganze Frist von vorn? Steht das so im Gesetz?"}
+   ],
+   "nachfragen": [
+    {"fehlt": "zwoelf", "text": "Ändert die Reparatur etwas an der Frist? Denken Sie an die Reform dieses Sommers."},
+    {"fehlt": "zwei", "text": "Von welcher Grundfrist gehen Sie aus, und ab wann läuft sie?"},
+    {"fehlt": "info", "text": "Musste Herr Vogt ihr vor der Reparatur etwas sagen?"}
+   ],
+   "weiter": [{"zu": "z9"}],
+   "quellen": ["438", "475e", "475", "ihk"],
+   "muster": "Die Ansprüche verjähren in zwei Jahren ab Ablieferung, § 438 Abs. 1 Nr. 3, Abs. 2 BGB. Weil durch Reparatur nacherfüllt wurde, verlängert sich die Frist nach § 475e Abs. 5 BGB einmalig um zwölf Monate. Der Vertrag wurde nach dem 31. Juli 2026 geschlossen. Darauf musste Herr Vogt nach § 475 Abs. 4 vorher hinweisen."
+  },
+  {
+   "id": "z9", "thema": "Deliktische Haftung", "gewicht": 1,
+   "frage": "Letzte Frage. Haftet Herr Vogt für Handgelenk und Mantel auch ohne Vertrag? Wo ist es für Frau Kern schwerer?",
+   "maxWoerter": 55,
+   "punkte": [
+    {"id": "823", "pflicht": true, "gewicht": 2, "text": "§ 823 Abs. 1 BGB, neben dem Vertrag anwendbar", "muster": ["823"]},
+    {"id": "gut", "gewicht": 2, "text": "Verletzte Rechtsgüter: Körper und Eigentum am Mantel", "muster": ["koerper eigentum", "gesundheit eigentum"]},
+    {"id": "beweis", "pflicht": true, "gewicht": 3, "text": "Sie muss Pflichtverletzung und Verschulden selbst beweisen, keine Vermutung wie in § 280 Abs. 1 Satz 2", "muster": ["verschulden beweisen|nachweisen", "beweislast kern|geschaedigte|glaeubigerin", "kern beweisen", "vermutung NEG", "keine vermutung", "verschulden vermut NEG"]}
+   ],
+   "fehler": [
+    {"id": "477d", "art": "falsch", "abzug": 0.3, "text": "Vermutung des Kaufrechts auf das Deliktsrecht übertragen", "muster": ["477 auch delikt", "vermutung gilt auch", "477 gilt auch"], "einwand": "§ 477 im Deliktsrecht? Wo steht die Vorschrift?"}
+   ],
+   "nachfragen": [
+    {"fehlt": "823", "text": "Die Norm?"},
+    {"fehlt": "beweis", "text": "Und das Verschulden: Hilft ihr hier jemand mit einer Vermutung?"},
+    {"fehlt": "gut", "text": "Welche Rechtsgüter sind verletzt? Vergessen Sie den Mantel nicht."}
+   ],
+   "weiter": [{"zu": null}],
+   "quellen": ["823", "280"],
+   "muster": "Ja, § 823 Abs. 1 BGB kommt daneben in Betracht. Verletzt sind Körper und Eigentum am Mantel. Schwerer ist es, weil Frau Kern Pflichtverletzung und Verschulden selbst beweisen muss, eine Vermutung wie in § 280 Abs. 1 Satz 2 gibt es nicht."
+  }
+ ],
+ "quellen": {
+  "japo32": {"label": "§ 32 JAPO", "url": "https://www.gesetze-bayern.de/Content/Document/BayJAPO-32", "geprueft": true},
+  "japo33": {"label": "§ 33 JAPO", "url": "https://www.gesetze-bayern.de/Content/Pdf/BayJAPO-33?all=False", "geprueft": true},
+  "notenskala": {"label": "Noten- und Punkteskala § 1", "url": "https://www.gesetze-im-internet.de/jurprnotskv/__1.html", "geprueft": true},
+  "13": {"label": "§ 13 BGB", "url": "https://www.gesetze-im-internet.de/bgb/__13.html", "geprueft": false},
+  "14": {"label": "§ 14 BGB", "url": "https://www.gesetze-im-internet.de/bgb/__14.html", "geprueft": false},
+  "253": {"label": "§ 253 BGB", "url": "https://www.gesetze-im-internet.de/bgb/__253.html", "geprueft": false},
+  "280": {"label": "§ 280 BGB", "url": "https://www.gesetze-im-internet.de/bgb/__280.html", "geprueft": true},
+  "281": {"label": "§ 281 BGB", "url": "https://www.gesetze-im-internet.de/bgb/__281.html", "geprueft": true},
+  "309": {"label": "§ 309 BGB", "url": "https://www.gesetze-im-internet.de/bgb/__309.html", "geprueft": true},
+  "433": {"label": "§ 433 BGB", "url": "https://www.gesetze-im-internet.de/bgb/__433.html", "geprueft": true},
+  "434": {"label": "§ 434 BGB", "url": "https://www.gesetze-im-internet.de/bgb/__434.html", "geprueft": true},
+  "437": {"label": "§ 437 BGB", "url": "https://www.gesetze-im-internet.de/bgb/__437.html", "geprueft": true},
+  "438": {"label": "§ 438 BGB", "url": "https://www.gesetze-im-internet.de/bgb/__438.html", "geprueft": true},
+  "439": {"label": "§ 439 BGB", "url": "https://www.gesetze-im-internet.de/bgb/__439.html", "geprueft": true},
+  "474": {"label": "§ 474 BGB", "url": "https://www.gesetze-im-internet.de/bgb/__474.html", "geprueft": true},
+  "475": {"label": "§ 475 BGB", "url": "https://www.gesetze-im-internet.de/bgb/__475.html", "geprueft": true},
+  "475d": {"label": "§ 475d BGB", "url": "https://www.gesetze-im-internet.de/bgb/__475d.html", "geprueft": true},
+  "475e": {"label": "§ 475e BGB", "url": "https://www.gesetze-im-internet.de/bgb/__475e.html", "geprueft": true},
+  "476": {"label": "§ 476 BGB", "url": "https://www.gesetze-im-internet.de/bgb/__476.html", "geprueft": true},
+  "477": {"label": "§ 477 BGB (Jahresfrist nur über IT-Recht Kanzlei geprüft)", "url": "https://www.it-recht-kanzlei.de/beweislastumkehr-sachmangel.html", "geprueft": false},
+  "823": {"label": "§ 823 BGB", "url": "https://www.gesetze-im-internet.de/bgb/__823.html", "geprueft": true},
+  "bgh100": {"label": "BGH, 23.02.2005, VIII ZR 100/04", "url": "https://lorenz.userweb.mwn.de/urteile/viiizr100_04.htm", "geprueft": true},
+  "bgh46": {"label": "BGH, 02.04.2014, VIII ZR 46/13", "url": "https://lorenz.userweb.mwn.de/urteile/viiizr46_13.htm", "geprueft": true},
+  "ihk": {"label": "IHK zum Stichtag 31. Juli 2026", "url": "https://www.ihk.de/bodensee-oberschwaben/recht/gesetzliche-vorgaben-fuers-gewerb-/recht-auf-reparatur-ab-2026-7126308", "geprueft": true}
+ },
+ "bewusstAusgelassen": "Herstellerhaftung und das neue Produkthaftungsgesetz 2026 werden nicht gefragt."
+}
