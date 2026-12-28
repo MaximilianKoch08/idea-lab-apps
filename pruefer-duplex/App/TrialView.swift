@@ -6,6 +6,7 @@ import PrueferCore
 struct TrialView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var rows: [OwnWordsTrial.Row] = []
+    @State private var verdicts: [OwnWordsTrial.Verdict] = []
     @State private var current: String?
     @State private var work: Task<Void, Never>?
     /// For CI: starts at once and writes the report to Documents.
@@ -24,7 +25,7 @@ struct TrialView: View {
                     .disabled(current != nil || AppleFinder.availability != .ready)
                 Button("Run with keywords only") { start(model: false) }.buttonStyle(TableButton(kind: .outline)).disabled(current != nil).padding(.top, 10)
                 if !rows.isEmpty, current == nil {
-                    ShareLink("Share the result as text", item: OwnWordsTrial.report(rows, device: UIDevice.current.systemName + " " + UIDevice.current.systemVersion)).padding(.vertical, 16)
+                    ShareLink("Share the result as text", item: OwnWordsTrial.report(rows, verdicts: verdicts, device: UIDevice.current.systemName + " " + UIDevice.current.systemVersion)).padding(.vertical, 16)
                 }
                 ForEach(rows) { Rule(); TrialRow(row: $0) }
             }
@@ -42,13 +43,14 @@ struct TrialView: View {
             Text("\(s.hits) of \(OwnWordsTrial.total)").font(.system(size: 64, weight: .semibold, design: .serif)).monospacedDigit()
             Text(current != nil ? "Running" : s.passed ? "Passed" : "Not passed").font(.title3.weight(.bold)).foregroundStyle(s.passed || current != nil ? Side.onCandidate : Side.warning)
             Text("Wrong answers credited: \(s.wrongCredits). Quotes rejected: \(s.rejected). Errors: \(s.errors). Slowest answer: \(s.slowest, format: .number.precision(.fractionLength(1))) s")
+            if !verdicts.isEmpty { Text("Errors judged right: \(verdicts.filter(\.isRight).count) of \(verdicts.count)") }
         }
         .padding(.bottom, 18)
     }
 
     private func start(model: Bool) {
         guard let trial else { return }
-        rows = []
+        rows = []; verdicts = []
         let finder = model ? AppleFinder.make() : nil
         work = Task {
             for i in trial.items {
@@ -56,10 +58,11 @@ struct TrialView: View {
                 current = i.id
                 rows.append(await trial.run(i, finder: finder))
             }
+            if let finder, !Task.isCancelled { current = "eight error checks"; verdicts = await OwnWordsTrial.judge(with: finder) }
             current = nil
             #if DEBUG
             if startsWithModel == true {
-                let text = "availability: \(AppleFinder.availability)\n" + OwnWordsTrial.report(rows, device: "simulator")
+                let text = "availability: \(AppleFinder.availability)\n" + OwnWordsTrial.report(rows, verdicts: verdicts, device: "simulator")
                 try? text.write(to: URL.documentsDirectory.appending(path: "trialmodel.txt"), atomically: true, encoding: .utf8)
             }
             #endif
@@ -77,7 +80,7 @@ private struct TrialRow: View {
             ForEach(row.hits, id: \.id) { Text("Found: \(name($0.id)). Quote: \($0.quote)") }
             ForEach(row.missed) { Text("Missed: \($0.text)").foregroundStyle(Side.warning) }
             ForEach(row.extra, id: \.id) { Text("Credited but not expected: \(name($0.id)). Quote: \($0.quote)").foregroundStyle(Side.warning) }
-            ForEach(Array(row.rejected.enumerated()), id: \.offset) { Text("Rejected, quote not in the answer: \($1.quote)") }
+            ForEach(Array(row.rejected.enumerated()), id: \.offset) { Text("Rejected, quote missing, empty or not confirmed: \($1.quote)") }
         }
         .font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14)
     }

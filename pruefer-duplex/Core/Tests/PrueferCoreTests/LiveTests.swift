@@ -3,7 +3,16 @@ import Testing
 @testable import PrueferCore
 
 struct FixedFinder: PointFinder {
+    /// Says yes to every second question unless told otherwise: the weakest model that still answers.
+    var supported: @Sendable (SupportCheck) async throws -> Bool = { _ in true }
+    var advocated: @Sendable (ErrorCheck) async throws -> Bool = { _ in true }
     let answer: @Sendable (PointSheet) async throws -> [ClaimedPoint]
+    func supports(_ pairs: [SupportCheck]) async throws -> [Bool] {
+        var out: [Bool] = []
+        for p in pairs { out.append(try await supported(p)) }
+        return out
+    }
+    func advocates(_ check: ErrorCheck) async throws -> Bool { try await advocated(check) }
     func claims(_ sheet: PointSheet) async throws -> [ClaimedPoint] { try await answer(sheet) }
 }
 
@@ -79,7 +88,7 @@ struct FixedFinder: PointFinder {
         #expect(d.reason == .dangerous)
     }
     @Test func finishedAnswerIsReadByTheModel() async throws {
-        let l = try live(FixedFinder { s in (1...s.points.count).map { .init(number: $0, quote: "haengen bleibt") } })
+        let l = try live(FixedFinder { s in [.init(number: 1, quote: "Gesetz da eben etwas annimmt"), .init(number: 2, quote: "verkauft hat"), .init(number: 3, quote: "haengen bleibt")] })
         #expect(await l.hear(.init(text: Self.long, finished: true)) == .consider)
         #expect(await l.conclude()?.action == .next)
         #expect(await l.engine.state.finished[0].points.count == 3)
@@ -93,6 +102,33 @@ struct FixedFinder: PointFinder {
             #expect(await l.keywordsOnly == 1)
             #expect(await l.lastModelError != nil)
         }
+    }
+    @Test func anUnsupportedQuoteNeedsTheSecondReading() async throws {
+        for verdict in [true, false] {
+            let l = try live(FixedFinder(supported: { _ in verdict }) { _ in [.init(number: 1, quote: "Gesetz da eben etwas annimmt")] })
+            _ = await l.hear(.init(text: Self.long, finished: true)); _ = await l.conclude()
+            #expect(await (l.engine.state.current.points["477"] != nil) == verdict)
+        }
+    }
+    @Test func anErrorTheModelDoesNotConfirmCostsNothing() async throws {
+        let said = "Ich gebe Furosemid und dann schauen wir weiter"
+        for real in [true, false] {
+            let l = LiveExam(engine: try engine("m3-brustschmerz", at: "m4"), finder: FixedFinder(advocated: { _ in try await Task.sleep(nanoseconds: 50_000_000); return real }) { _ in [] })
+            guard case .speak = await l.hear(.init(text: said, finished: false)) else { Issue.record("no interruption"); return }
+            #expect(await l.engine.state.current.errors["diuretika"] != nil)
+            _ = await l.hear(.init(text: "Der rechte Ventrikel, ich schreibe V4R", finished: true)); _ = await l.conclude()
+            let state = await l.engine.state, record = try #require((state.finished + [state.current]).first)
+            #expect((record.errors["diuretika"] != nil) == real)
+            #expect(record.interruptions.count == 1)
+            let f = LiveExam(engine: try engine("m3-brustschmerz", at: "m4"), finder: FixedFinder(advocated: { _ in real }) { _ in [] })
+            _ = await f.hear(.init(text: said, finished: true)); _ = await f.conclude()
+            #expect(await (f.engine.state.current.errors["diuretika"] != nil) == real)
+        }
+    }
+    @Test func withoutAWorkingModelTheErrorStands() async throws {
+        let l = LiveExam(engine: try engine("m3-brustschmerz", at: "m4"), finder: FixedFinder(advocated: { _ in throw Offline() }) { _ in [] })
+        _ = await l.hear(.init(text: "Ich gebe Furosemid", finished: true)); _ = await l.conclude()
+        #expect(await l.engine.state.current.errors["diuretika"] != nil)
     }
     /// The app's path (spoken form, no model) gives every written candidate the same grade as the reference engine.
     @Test func sameGradesAsReferenceWithoutModel() async throws {
@@ -153,7 +189,61 @@ struct FixedFinder: PointFinder {
         var rows: [OwnWordsTrial.Row] = []
         for i in t.items { rows.append(await t.run(i, finder: yes)) }
         let s = OwnWordsTrial.summary(rows)
+        // Before 28 December the same nonsense quote for every point scored 18 of 18.
+        #expect(s.hits < OwnWordsTrial.needed && s.rejected > 0 && !s.passed)
+        #expect(OwnWordsTrial.report(rows, device: "Test").contains("Found \(s.hits) of 18"))
+    }
+    /// A yes-man with good quotes: the controls have to catch him.
+    @Test func aYesManWithGoodQuotesFailsAtTheWrongAnswers() async throws {
+        let t = try OwnWordsTrial(), yes = FixedFinder { s in s.points.indices.map { .init(number: $0 + 1, quote: s.answer) } }
+        var rows: [OwnWordsTrial.Row] = []
+        for i in t.items { rows.append(await t.run(i, finder: yes)) }
+        let s = OwnWordsTrial.summary(rows)
         #expect(s.hits == 18 && s.wrongCredits > 0 && !s.passed)
-        #expect(OwnWordsTrial.report(rows, device: "Test").contains("Found 18 of 18"))
+        #expect(await OwnWordsTrial.judge(with: yes).filter(\.isRight).count == 3)
+    }
+    /// The quote check itself must not throw out answers in own words: every sentence of the six correct answers survives it.
+    @Test func ownWordsSurviveTheQuoteCheck() throws {
+        for i in try OwnWordsTrial().items where !i.isControl {
+            let s = PointSheet(question: i.question, answer: i.text), n = s.answer.split(separator: " ").count
+            #expect(n > 3)
+            for clause in s.answer.split(whereSeparator: { ".,;:!?".contains($0) }) where clause.split(separator: " ").count >= 4 && clause != " und das kann er nicht" {
+                #expect(s.check([.init(number: 1, quote: String(clause))]).accepted.count == 1, "\(i.id): \(clause)")
+            }
+        }
+    }
+}
+
+@Suite struct HearingTests {
+    /// The voice said "nicht" 0.2 s ago, the recogniser is a second behind and still at "Nitro".
+    @Test func recogniserLagIsNoSilence() throws {
+        var t = TurnTracker(), e = try engine("m3-brustschmerz", at: "m5"); t.beginTurn(at: 0)
+        let words = timed("Ich gebe Nitro", from: 0), end = words.last!.end
+        func action(_ silence: TimeInterval, _ quiet: TimeInterval) -> Decision.Action {
+            let o = t.observe(.init(words: words, audioTime: end + silence), quietFor: quiet)
+            return e.hear(o, analysis: keywords(e.question, o.text)).action
+        }
+        #expect(action(1.2, 0.2) == .wait)   // speaking right now
+        #expect(action(1.9, 1.0) == .wait)   // quiet again, but the last word has not arrived
+        #expect(action(1.3, 1.2) == .interrupt)
+    }
+    @Test func anAnswerDoesNotEndWhileTheVoiceIsHeard() {
+        var t = TurnTracker(); t.beginTurn(at: 0)
+        let w = timed("eins zwei drei vier fünf", from: 0), end = w.last!.end
+        #expect(!t.observe(.init(words: w, audioTime: end + 5), quietFor: 0.5).finished)
+        #expect(t.observe(.init(words: w, audioTime: end + 9), quietFor: 0.5).finished)  // noisy room
+    }
+    @Test func aLoudVoiceWithoutWordsIsNeverGraded() {
+        func deaf(_ steps: [(text: String, voiced: TimeInterval, finished: Bool)]) -> Bool {
+            var h = HearingCheck(), last = false
+            for s in steps { last = h.isDeaf(text: s.text, voiced: s.voiced, finished: s.finished) }
+            return last
+        }
+        #expect(!deaf([("", 5, false)]))
+        #expect(deaf([("", 6, false)]))
+        #expect(deaf([("", 1.2, true)]))
+        #expect(!deaf([("", 0.3, true)]))  // true silence may be graded
+        #expect(!deaf([("Frau Kern", 2, false), ("Frau Kern", 3, true)]))
+        #expect(deaf([("Frau Kern", 2, false), ("Frau Kern", 8, false)]))  // died in the middle
     }
 }

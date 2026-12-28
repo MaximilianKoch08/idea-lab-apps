@@ -2,6 +2,8 @@
 public struct Tokens: Sendable {
     public var words: [String] = []
     public var breaks: [Bool] = []
+    /// A sentence ends after this word, not only a clause.
+    var stops: [Bool] = []
     /// Extra meanings per word, filled in by a lexicon.
     var aliases: [[String]] = []
 
@@ -13,11 +15,19 @@ public struct Tokens: Sendable {
         for i in c.indices {
             if isWord(c[i]) { word.unicodeScalars.append(c[i]); continue }
             if c[i] == ".", digit(i - 1), digit(i + 1), digit(i + 2), digit(i + 3) { continue }  // 2.900
-            if !word.isEmpty { words.append(word); breaks.append(false); word = "" }
+            if !word.isEmpty { words.append(word); breaks.append(false); stops.append(false); word = "" }
             if ".,;:!?".unicodeScalars.contains(c[i]), !words.isEmpty { breaks[breaks.count - 1] = true }
+            if ".;!?".unicodeScalars.contains(c[i]), !words.isEmpty, !Self.abbreviations.contains(words.last!) { stops[stops.count - 1] = true }
         }
-        if !word.isEmpty { words.append(word); breaks.append(false) }
+        if !word.isEmpty { words.append(word); breaks.append(false); stops.append(false) }
         aliases = Array(repeating: [], count: words.count)
+    }
+    private static let abbreviations: Set = ["abs", "nr", "s", "z", "b", "i", "v"]
+
+    func slice(_ r: Range<Int>) -> Tokens {
+        var out = self
+        out.words = Array(words[r]); out.breaks = Array(breaks[r]); out.stops = Array(stops[r]); out.aliases = Array(aliases[r])
+        return out
     }
 }
 
@@ -55,7 +65,7 @@ struct Pattern {
     }
 }
 
-private func stemMatches(_ stems: [String], _ word: String) -> Bool {
+func stemMatches(_ stems: [String], _ word: String) -> Bool {
     stems.contains { s in
         if s.hasPrefix("*") { return word.contains(String(s.dropFirst())) }
         if s.count <= 3 || s.contains(where: \.isNumber) { return word == s }
@@ -71,7 +81,13 @@ func firstMatch(_ patterns: [String], in t: Tokens, strict: Bool, ignoreNegation
 }
 
 private func match(_ p: Pattern, in t: Tokens, strict: Bool, ignoreNegation: Bool) -> Int? {
+    spans(p, in: t, strict: strict).first { p.containsNegation || ignoreNegation || negated(t, $0.from, $0.to) == p.wantsNegation }?.to
+}
+
+/// Every place where all parts of a pattern are found.
+func spans(_ p: Pattern, in t: Tokens, strict: Bool) -> [(from: Int, to: Int)] {
     let n = t.words.count, window = strict ? Window.error : Window.point
+    var out: [(from: Int, to: Int)] = []
     func hit(_ k: Int, _ i: Int) -> Bool { stemMatches(p.parts[k], t.words[i]) || t.aliases[i].contains { stemMatches(p.parts[k], $0) } }
     for i in 0..<n {
         // Strict patterns run in order and stay inside one clause. Loose ones only have to be close together.
@@ -86,12 +102,12 @@ private func match(_ p: Pattern, in t: Tokens, strict: Bool, ignoreNegation: Boo
                 j += 1
             }
         }
-        if ok && (p.containsNegation || ignoreNegation || negated(t, i, end) == p.wantsNegation) { return end }
+        if ok { out.append((i, end)) }
     }
-    return nil
+    return out
 }
 
-private func negated(_ t: Tokens, _ from: Int, _ to: Int) -> Bool {
+func negated(_ t: Tokens, _ from: Int, _ to: Int) -> Bool {
     if (from...to).contains(where: { GermanCue.negation.contains(t.words[$0]) }) { return true }
     var i = from - 1
     while i >= max(0, from - 4) {

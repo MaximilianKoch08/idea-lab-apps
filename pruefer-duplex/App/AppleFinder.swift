@@ -5,7 +5,7 @@ import FoundationModels
 #endif
 
 /// Apple's on-device model (iOS 26, iPhone 15 Pro and newer with Apple Intelligence). It only says which expected
-/// points an answer covers, with a quote. The core checks the quotes and makes every decision.
+/// points an answer covers, with a quote, and whether an error found by keywords was really meant. The core checks the quotes and makes every decision.
 /// Never run by CI: GitHub's simulators have no model. The own-words test (TrialView) is the check.
 enum AppleFinder {
     enum Availability: Equatable { case ready, systemTooOld, deviceTooOld, switchedOff, downloading, noGerman, unknown }
@@ -66,6 +66,36 @@ struct OnDeviceFinder: PointFinder {
         let options = GenerationOptions(sampling: .greedy, maximumResponseTokens: 700)
         let r = try await session.respond(to: sheet.prompt, generating: Bogen.self, options: options)
         return r.content.eintraege.filter(\.erfuellt).map { ClaimedPoint(number: $0.nummer, quote: $0.zitat) }
+    }
+
+    @Generable
+    struct Paare {
+        @Guide(description: "Für jedes Paar genau ein Eintrag, in derselben Reihenfolge")
+        var paare: [Paar]
+    }
+    @Generable
+    struct Paar {
+        @Guide(description: "Nummer des Paars")
+        var nummer: Int
+        @Guide(description: "true nur, wenn der Satz des Prüflings aussagt, was die Erwartung verlangt")
+        var stimmtUeberein: Bool
+    }
+    func supports(_ pairs: [SupportCheck]) async throws -> [Bool] {
+        let session = LanguageModelSession(instructions: SupportCheck.instructions)
+        let options = GenerationOptions(sampling: .greedy, maximumResponseTokens: 200)
+        let r = try await session.respond(to: SupportCheck.prompt(pairs), generating: Paare.self, options: options)
+        return pairs.indices.map { i in r.content.paare.contains { $0.nummer == i + 1 && $0.stimmtUeberein } }
+    }
+
+    @Generable
+    struct Haltung {
+        @Guide(description: "true, wenn der Prüfling den Fehler selbst vertritt; false, wenn er ihn ablehnt, einschränkt oder nur erwähnt")
+        var vertritt: Bool
+    }
+    func advocates(_ check: ErrorCheck) async throws -> Bool {
+        let session = LanguageModelSession(instructions: ErrorCheck.instructions)
+        let options = GenerationOptions(sampling: .greedy, maximumResponseTokens: 40)
+        return try await session.respond(to: check.prompt, generating: Haltung.self, options: options).content.vertritt
     }
 }
 #endif

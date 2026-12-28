@@ -22,6 +22,8 @@ struct SceneView: View {
             $0.phase = .examiner; $0.cutIn = true; $0.line = q.fehler.first { $0.art == .gefaehrlich }!.einwand
             $0.cutOff = "Ich gebe zwei Hübe Nitro unter die Zunge, das nimmt sofort"
         }
+        case "startkeywords": StartView(availability: .deviceTooOld)
+        case "unheard": exam("zivilrecht-lastenrad", "j-gut", until: "z4") { $0.phase = .paused; $0.problem = .voiceWithoutWords }
         case "typing": exam("m3-brustschmerz", "m-gut", until: "m2") { $0.mode = .type; $0.phase = .listening; $0.draft = "Ich denke an ein akutes Koronarsyndrom, eine Aortendissektion und eine" }
         case "paused": exam("zivilrecht-lastenrad", "j-gut", until: "z3") { $0.phase = .paused }
         case "result": NavigationStack { ResultView(exam: Rehearsal.play("zivilrecht-lastenrad", "j-mittel"), close: {}) }

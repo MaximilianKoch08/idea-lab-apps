@@ -15,10 +15,11 @@ struct ExamView: View {
     @FocusState private var typing: Bool
 
     private var share: CGFloat {
-        if reduceMotion || typeSize.isAccessibilitySize { return typing ? 0.4 : 0.5 }
+        if reduceMotion || typeSize.isAccessibilitySize { return typing ? 0.4 : model.phase == .paused ? 0.3 : typeSize.isAccessibilitySize ? 0.56 : 0.5 }
         switch model.phase {
         case .listening: return typing ? 0.42 : 0.4
         case .considering: return 0.48
+        case .paused: return 0.42
         case .examiner where model.cutIn: return 0.7
         default: return 0.6
         }
@@ -42,7 +43,9 @@ struct ExamView: View {
                     .foregroundStyle(Side.onCandidate).presentationBackground(Side.candidate).presentationDetents([.medium, .large])
             }
             .onAppear { if !frozen { model.start() } else if model.mode == .type { typing = true } }
-            .onDisappear { model.leave() }
+            .onDisappear { model.leave(); keepAwake(false) }
+            // Nobody touches the screen while speaking. Without this the phone locks in the middle of an answer.
+            .onChange(of: model.phase, initial: true) { _, p in keepAwake(p != .paused && p != .over) }
             .onChange(of: scenePhase) { _, p in if p == .background { model.pause() } }
             .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { n in
                 if n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue { model.pause() }
@@ -50,6 +53,8 @@ struct ExamView: View {
             .onChange(of: model.phase) { _, p in typing = p == .listening && model.mode == .type }
         }
     }
+
+    private func keepAwake(_ on: Bool) { UIApplication.shared.isIdleTimerDisabled = on && !frozen }
 
     // MARK: The examiner's side
 
@@ -66,16 +71,26 @@ struct ExamView: View {
             }
             .foregroundStyle(Side.onExaminer).padding(.top, 4)
             Spacer(minLength: 4)
-            ScrollView {
-                Text(model.line).font(.examiner(model.phase == .listening ? .title3 : model.cutIn && !typeSize.isAccessibilitySize ? .largeTitle : .title)).fontWeight(.medium)
-                    .foregroundStyle(Side.onExaminer).frame(maxWidth: .infinity, alignment: .leading)
-                    .contentTransition(.opacity).textSelection(.enabled)
+            // The whole question has to be readable at once: as large as fits, never cut without a sign that there is more.
+            ViewThatFits(in: .vertical) {
+                line(model.phase == .listening ? .title3 : model.cutIn && !typeSize.isAccessibilitySize ? .largeTitle : .title)
+                line(.title3)
+                line(.body)
+                line(.body).dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                line(.body).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                ScrollView { line(.body).dynamicTypeSize(...DynamicTypeSize.accessibility1) }
+                    .defaultScrollAnchor(typeSize.isAccessibilitySize ? .top : .bottom).scrollIndicators(.visible).scrollIndicatorsFlash(onAppear: true)
             }
-            .defaultScrollAnchor(typeSize.isAccessibilitySize ? .top : .bottom).scrollBounceBehavior(.basedOnSize)
             .accessibilityLabel("Prüfer: " + model.line)
         }
         .padding(.horizontal, 22).padding(.bottom, 16)
         .background(ground)
+    }
+
+    private func line(_ style: Font.TextStyle) -> some View {
+        Text(model.line).font(.examiner(style)).fontWeight(.medium)
+            .foregroundStyle(Side.onExaminer).frame(maxWidth: .infinity, alignment: .leading)
+            .contentTransition(.opacity).textSelection(.enabled)
     }
 
     // MARK: The candidate's side
@@ -131,9 +146,16 @@ struct ExamView: View {
 
     private var paused: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Die Prüfung ruht.").font(.title2.weight(.bold))
-            Text("Ihr Stand ist gespeichert. Beim Fortsetzen wiederholt der Prüfer seine letzte Frage.").font(.body)
-            Button("Fortsetzen") { model.resume() }.buttonStyle(TableButton())
+            if let p = model.problem {
+                Text(p == .nobodyThere ? "Sind Sie noch da?" : "Ich verstehe Sie nicht.").font(.title2.weight(.bold))
+                Text(p.text + " Der Prüfer wiederholt seine Frage.").font(.body)
+                Button("Noch einmal versuchen") { model.resume() }.buttonStyle(TableButton())
+                Button("Tippen") { model.typeInstead() }.buttonStyle(TableButton(kind: .outline))
+            } else {
+                Text("Die Prüfung ruht.").font(.title2.weight(.bold))
+                Text("Ihr Stand ist gespeichert. Beim Fortsetzen wiederholt der Prüfer seine letzte Frage.").font(.body)
+                Button("Fortsetzen") { model.resume() }.buttonStyle(TableButton())
+            }
             Button("Prüfungsraum verlassen") { model.leave(); dismiss() }.buttonStyle(TableButton(kind: .outline))
         }
     }
@@ -153,7 +175,7 @@ struct ExamView: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
     private var done: some View {
-        Button(typing ? "Beenden" : "Antwort beenden") { model.finishAnswer() }.buttonStyle(TableButton()).disabled(model.mode == .type && model.draft.isEmpty)
+        Button("Fertig") { model.finishAnswer() }.buttonStyle(TableButton()).disabled(model.mode == .type && model.draft.isEmpty)
     }
     private var dontKnow: some View { Button("Weiß ich nicht") { model.giveUp() }.buttonStyle(TableButton(kind: .outline)) }
     private var switchMode: some View {

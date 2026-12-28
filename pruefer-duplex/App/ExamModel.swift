@@ -21,6 +21,10 @@ final class ExamModel {
     var draft = ""
     var level: Float = 0
     var notice: String?
+    /// Why the exam stopped by itself. The unheard answer is not graded.
+    var problem: SpeechProblem?
+    /// No language model on this iPhone: the examiner is a keyword search and must not call itself an AI.
+    let keywordsOnly: Bool
     var questionNumber = 1
     private(set) var saved: SavedExam
 
@@ -32,6 +36,8 @@ final class ExamModel {
     @ObservationIgnored private var finishAsked = false
     @ObservationIgnored private var dontKnow = false
     @ObservationIgnored private var tracker = TurnTracker()
+    @ObservationIgnored private var hearing = HearingCheck()
+    @ObservationIgnored private var silentTurns = 0
     @ObservationIgnored private let baseRead: (Int, Int)
     /// Off for the automatic run on CI, which has no speaker and no time.
     @ObservationIgnored var speaksAloud = true
@@ -42,6 +48,7 @@ final class ExamModel {
         self.saved = saved; self.mode = mode; self.store = store
         examCase = engine.examCase
         line = saved.state.spoken
+        keywordsOnly = finder == nil
         live = LiveExam(engine: engine, finder: finder)
         baseRead = (saved.readByModel, saved.keywordsOnly)
         questionNumber = saved.state.finished.count + 1
@@ -72,7 +79,7 @@ final class ExamModel {
         voice.stop(); input?.stop(); input = nil
         phase = .paused
     }
-    func resume() { finishAsked = false; dontKnow = false; phase = .preparing; start() }
+    func resume() { problem = nil; silentTurns = 0; finishAsked = false; dontKnow = false; phase = .preparing; start() }
     func leave() { run?.cancel(); run = nil; voice.stop(); input?.stop(); input = nil }
 
     func switchMode() {
@@ -104,9 +111,9 @@ final class ExamModel {
         if Task.isCancelled { input?.stop(); input = nil; return }
         let fresh = saved.state.finished.isEmpty && saved.state.current.turns.isEmpty
         if fresh, speaksAloud {
-            line = examCase.eroeffnung
+            line = keywordsOnly ? examCase.eroeffnung.replacingOccurrences(of: "ein KI-Prüfer", with: "ein Computerprogramm ohne KI-Modell") : examCase.eroeffnung
             phase = .examiner
-            await say(examCase.eroeffnung)
+            await say(line)
         }
         var text = await live.engine.state.spoken
         while !Task.isCancelled {
@@ -133,6 +140,7 @@ final class ExamModel {
     /// One turn of the candidate. Nil if the exam was paused.
     private func listen() async -> Decision? {
         heard = ""; draft = mode == .type ? draft : ""; finishAsked = false; dontKnow = false
+        hearing = HearingCheck()
         if let input { input.open(); tracker.beginTurn(at: input.turnStart) }
         withAnimation(.smooth(duration: 0.45)) { phase = .listening }
         while true {
@@ -141,6 +149,7 @@ final class ExamModel {
             if finishAsked, !dontKnow, let input { await input.settle() }
             if Task.isCancelled { return nil }
             let o = observe()
+            if let p = trouble(o) { stop(because: p); return nil }
             switch await live.hear(o) {
             case .wait: continue
             case .verify:
@@ -161,6 +170,24 @@ final class ExamModel {
         }
     }
 
+    /// Before anything is graded: did the phone really hear this turn?
+    private func trouble(_ o: Heard) -> SpeechProblem? {
+        guard mode == .speak, !dontKnow, let input else { return nil }
+        if let p = input.problem { return p }
+        if hearing.isDeaf(text: o.text, voiced: input.voiced, finished: o.finished) { return .voiceWithoutWords }
+        guard o.finished else { return nil }
+        silentTurns = o.text.isEmpty ? silentTurns + 1 : 0
+        return silentTurns >= 2 ? .nobodyThere : nil
+    }
+
+    /// Pauses with a reason. The question is asked again after "Noch einmal versuchen" or "Tippen".
+    private func stop(because p: SpeechProblem) {
+        pause()
+        problem = p
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+    }
+    func typeInstead() { mode = .type; draft = heard; resume() }
+
     private func observe() -> Heard {
         if dontKnow {
             let said = mode == .type ? draft : heard
@@ -172,11 +199,9 @@ final class ExamModel {
             return Heard(text: whole, finished: finishAsked)
         }
         let p = input.transcript
-        var o = tracker.observe(p, finished: finishAsked)
+        let o = tracker.observe(p, finished: finishAsked, quietFor: input.quietFor)
         level = input.level
         heard = o.text
-        // The recogniser is a moment behind. As long as the voice is still audible the answer goes on, for at most five seconds.
-        if o.finished, !finishAsked, input.quietFor < 1.5, o.silence < 5 { o.finished = false }
         return o
     }
 

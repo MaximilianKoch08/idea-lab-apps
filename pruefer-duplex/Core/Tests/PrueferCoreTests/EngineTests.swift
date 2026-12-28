@@ -86,7 +86,7 @@ func timed(_ text: String, from start: TimeInterval) -> [TimedWord] {
             }
             heard.append(words.last!); now = words.last!.end
             if !pause { _ = try await s.receive(.init(words: heard, audioTime: now), finished: true); now += 4; continue }
-            for _ in 0..<60 { now += 0.1; if try await s.receive(.init(words: heard, audioTime: now)).text != nil { break } }
+            for _ in 0..<80 { now += 0.1; if try await s.receive(.init(words: heard, audioTime: now)).text != nil { break } }
             now += 4
         }
         return await s.result()
@@ -118,11 +118,11 @@ func timed(_ text: String, from start: TimeInterval) -> [TimedWord] {
     @Test func endOfAnswer() {
         var t = TurnTracker(); t.beginTurn(at: 10)
         let long = timed("eins zwei drei vier fünf", from: 11), end = long.last!.end
-        #expect(!t.observe(.init(words: long, audioTime: end + 2.4)).finished)
-        #expect(t.observe(.init(words: long, audioTime: end + 2.6)).finished)
+        #expect(!t.observe(.init(words: long, audioTime: end + 4.4)).finished)
+        #expect(t.observe(.init(words: long, audioTime: end + 4.6)).finished)
         #expect(!t.observe(.init(words: timed("ähm ja", from: 11), audioTime: 15)).finished)
-        #expect(!t.observe(.init(words: [], audioTime: 29)).finished)
-        #expect(t.observe(.init(words: [], audioTime: 31)).finished)
+        #expect(!t.observe(.init(words: [], audioTime: 39)).finished)
+        #expect(t.observe(.init(words: [], audioTime: 41)).finished)
     }
     @Test func wordsFromBeforeTheTurnDoNotCount() {
         var t = TurnTracker(); t.beginTurn(at: 5)

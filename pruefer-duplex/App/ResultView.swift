@@ -30,7 +30,7 @@ struct ResultView: View {
                     .accessibilityElement(children: .combine)
                     GradeScale(scale: c.skala, value: r.grade.value)
                     Text(r.grade.passed ? "Bestanden." : "Nicht bestanden.").font(.headline)
-                    Text("Übungsnote einer KI. Die Umrechnung in Punkte ist unsere eigene, keine amtliche.").font(.footnote).foregroundStyle(Side.onExaminerDim)
+                    Text((exam.readByModel > 0 ? "Übungsnote einer KI." : "Übungsnote eines Programms.") + " Die Umrechnung in Punkte ist unsere eigene, keine amtliche.").font(.footnote).foregroundStyle(Side.onExaminerDim)
                 }
                 .foregroundStyle(Side.onExaminer).frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 22).padding(.bottom, 24)

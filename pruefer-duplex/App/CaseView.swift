@@ -77,6 +77,12 @@ private struct Choice: View {
 
 enum UnderstandingText {
     static let keywords = "Auf diesem iPhone sucht der Prüfer nur nach Fachbegriffen und Normen. Richtige Antworten in eigenen Worten kann er übersehen. Nennen Sie deshalb die Begriffe."
+    /// Start screen: which examiner this phone has.
+    static func examiner(_ a: AppleFinder.Availability) -> String {
+        a == .ready
+            ? "Hier prüft eine KI, keine echte Person: Das Sprachmodell dieses iPhones liest Ihre Antworten mit."
+            : "Hier prüft ein Programm, keine echte Person. Auf diesem iPhone läuft es ohne KI-Modell und achtet nur auf Fachbegriffe und Normen."
+    }
     static func status(_ a: AppleFinder.Availability) -> String {
         switch a {
         case .ready: "Das Sprachmodell dieses iPhones liest Ihre Antworten mit, auch in eigenen Worten. Es kann sich irren, deshalb zählen nur Punkte, die es mit Ihren Worten belegen kann."

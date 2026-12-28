@@ -93,7 +93,7 @@ public struct ExamEngine: Sendable {
 
     private mutating func answerRunning(_ o: Heard, _ a: Analysis, _ q: Question) -> Decision {
         let r = state.current
-        let new = a.errors.compactMap { f in r.errors[f.id] == nil ? q.fehler.first { $0.id == f.id }.map { (found: f, error: $0) } : nil }
+        let new = a.errors.filter { !$0.held }.compactMap { f in r.errors[f.id] == nil ? q.fehler.first { $0.id == f.id }.map { (found: f, error: $0) } : nil }
         // Dangerous steps come first and do not count towards the limit.
         if let d = new.first(where: { $0.error.art == .gefaehrlich }),
            d.found.clauseEnded || a.wordCount >= d.found.wordEnd + rules.graceWords || o.silence >= rules.graceSilence {
@@ -160,10 +160,10 @@ public struct ExamEngine: Sendable {
     private mutating func book(_ o: Heard, _ a: Analysis, _ q: Question) {
         let points = a.points.filter { id in q.punkte.contains { $0.id == id } }
         let errors = a.errors.map(\.id).filter { id in q.fehler.contains { $0.id == id } }
-        // A challenged error counts as admitted if the next turn brings something new and does not repeat it.
+        // A challenged error counts as admitted if the next turn takes it back, or brings something new and does not repeat it.
         for (id, e) in state.current.errors where e.challenged && !e.handled {
             state.current.errors[id]!.handled = true
-            state.current.errors[id]!.admitted = !errors.contains(id) && !points.isEmpty
+            state.current.errors[id]!.admitted = !errors.contains(id) && (!points.isEmpty || a.retracted.contains(id))
         }
         for id in errors {
             if state.current.errors[id] == nil { state.current.errors[id] = .init() } else { state.current.errors[id]!.admitted = false }
@@ -174,6 +174,14 @@ public struct ExamEngine: Sendable {
         if !a.hasThesis && state.current.turns.isEmpty { state.current.missedThesis = true }
         state.current.turns.append(.init(examiner: state.spoken, candidate: o.text, words: a.wordCount, seconds: o.seconds))
         state.turn += 1
+    }
+
+    /// A closer reading showed that the candidate never said this. The interruption stays in the record, the error does not.
+    mutating func dismiss(_ error: String, in questionID: String) {
+        if state.current.questionID == questionID { state.current.errors[error] = nil; return }
+        guard let i = state.finished.lastIndex(where: { $0.questionID == questionID }), let q = examCase.question(questionID) else { return }
+        state.finished[i].errors[error] = nil
+        state.finished[i].share = share(state.finished[i], q)
     }
 
     /// Share of the expected points reached in one question, 0...1.

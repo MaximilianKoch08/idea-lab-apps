@@ -5,6 +5,7 @@ import Foundation
 /// - A dangerous or wrong step interrupts from the keyword search alone. No model delay.
 /// - Before "you are rambling" or "no thesis", the model reads the answer first, so a correct answer in plain words is not cut off.
 /// - When an answer is finished, the model reads it before it is graded.
+/// - An error found by keywords costs the grade only if the model confirms it (without a model, or if it fails, the keywords count).
 public actor LiveExam {
     public enum Outcome: Sendable, Equatable {
         case wait
@@ -27,8 +28,12 @@ public actor LiveExam {
     private var readWords = 0, modelAnswered = false
     private var pending: Heard?
     static let rereadAfter = 12
+    /// What the exam allows the model per answer. The own-words test uses the same limit.
+    public static let modelLimit: TimeInterval = 8
+    /// Errors that interrupted somebody and that the model is reading again while the examiner speaks.
+    private var recheck: Task<Void, Never>?
 
-    public init(engine: ExamEngine, finder: (any PointFinder)? = nil, timeout: TimeInterval = 8) {
+    public init(engine: ExamEngine, finder: (any PointFinder)? = nil, timeout: TimeInterval = LiveExam.modelLimit) {
         self.engine = engine; self.finder = finder; self.timeout = timeout
     }
 
@@ -46,7 +51,16 @@ public actor LiveExam {
             pending = o
             return .verify
         }
+        let q = engine.question
         engine = trial
+        if d.reason == .dangerous || d.reason == .wrong || d.reason == .wrongNorm, let e = q.fehler.first(where: { $0.einwand == d.text }) {
+            // The examiner speaks at once; the grade waits for the second reading.
+            let before = recheck
+            recheck = Task {
+                await before?.value
+                if await self.isMisheard(e, q, o.text) { self.engine.dismiss(e.id, in: q.id) }
+            }
+        }
         startTurn(o)
         return .speak(d)
     }
@@ -60,11 +74,23 @@ public actor LiveExam {
 
     public func conclude() async -> Decision? {
         guard let o = pending, o.finished else { return nil }
+        await recheck?.value
+        recheck = nil
         await read(o.text)
-        let d = engine.hear(o, analysis: analysis(o.text))
+        var a = analysis(o.text)
+        for f in a.errors {
+            if let e = engine.question.fehler.first(where: { $0.id == f.id }), await isMisheard(e, engine.question, o.text) { a.errors.removeAll { $0.id == f.id } }
+        }
+        let d = engine.hear(o, analysis: a)
         pending = nil
         startTurn(o)
         return d
+    }
+
+    private func isMisheard(_ e: TypicalError, _ q: Question, _ text: String) async -> Bool {
+        guard let finder else { return false }
+        let check = ErrorCheck(question: q.frage, error: e.text, answer: SpokenForm.forMatching(text))
+        do { return try await !within(timeout) { try await finder.advocates(check) } } catch { lastModelError = String(describing: error); return false }
     }
 
     private func startTurn(_ o: Heard) {
@@ -86,8 +112,8 @@ public actor LiveExam {
         guard let finder, words >= 4 else { return }
         readWords = words
         do {
-            let claims = try await within(timeout) { try await finder.claims(sheet) }
-            for h in sheet.check(claims).accepted where !known.contains(where: { $0.id == h.id }) { known.append(h) }
+            let checked = try await within(timeout) { try await sheet.read(with: finder) }
+            for h in checked.accepted where !known.contains(where: { $0.id == h.id }) { known.append(h) }
             modelAnswered = true
         } catch { lastModelError = String(describing: error) }
     }

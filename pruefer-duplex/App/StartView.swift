@@ -4,6 +4,7 @@ import PrueferCore
 struct StartView: View {
     @Environment(ExamStore.self) private var store
     @State private var showsTrial = false
+    var availability = AppleFinder.availability
 
     var body: some View {
         NavigationStack {
@@ -13,7 +14,7 @@ struct StartView: View {
                         Text("Nehmen Sie Platz.").font(.examiner(.largeTitle)).fontWeight(.semibold).accessibilityAddTraits(.isHeader)
                         Text("Eine mündliche Prüfung, laut und im Gespräch. Wird Ihre Antwort falsch, gefährlich oder zu lang, fällt Ihnen der Prüfer ins Wort.")
                             .font(.examiner(.title3)).foregroundStyle(Side.onExaminer)
-                        Text("Der Prüfer ist eine KI, keine echte Person. Keine Juristin und kein Arzt hat die Fälle geprüft.")
+                        Text(UnderstandingText.examiner(availability) + " Keine Juristin und kein Arzt hat die Fälle geprüft.")
                             .font(.subheadline.weight(.medium)).foregroundStyle(Side.onExaminerDim)
                             .padding(.top, 6)
                     }

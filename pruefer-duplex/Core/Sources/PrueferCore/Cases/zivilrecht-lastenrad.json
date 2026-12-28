@@ -100,8 +100,8 @@
     {"id": "vogt", "gewicht": 2, "text": "Der Händler muss das Gegenteil beweisen und verliert, wenn es offen bleibt", "muster": ["vogt|haendler|verkaeufer|unternehmer beweisen|widerlegen|beweis|beweislast", "geht lasten vogt|haendler|verkaeufer", "vogt|haendler|verkaeufer verliert"]}
    ],
    "fehler": [
-    {"id": "sechs", "art": "falsch", "abzug": 0.3, "text": "Alte Frist von sechs Monaten", "muster": ["sechs|6 monat"], "einwand": "Sechs Monate? Das war einmal. Wie lang ist die Frist heute?"},
-    {"id": "kaeufer", "art": "falsch", "abzug": 0.4, "text": "Beweislast bei der Verbraucherin gesehen", "muster": ["kern|kaeuferin|kaeufer muss beweisen", "kern|kaeuferin|kaeufer traegt beweislast", "kern|kaeuferin|kaeufer verliert"], "einwand": "Frau Kern soll das beweisen? Auch beim Verbrauchsgüterkauf?"}
+    {"id": "sechs", "art": "falsch", "abzug": 0.3, "text": "Alte Frist von sechs Monaten", "muster": ["sechs|6 monat"], "ausser": ["frueher", "damals", "alte frist|recht|fassung|rechtslage", "galt|galten", "auf ein|eines|1 jahr", "einmal"], "einwand": "Sechs Monate? Das war einmal. Wie lang ist die Frist heute?"},
+    {"id": "kaeufer", "art": "falsch", "abzug": 0.4, "text": "Beweislast bei der Verbraucherin gesehen", "muster": ["kern|kaeuferin|kaeufer muss beweisen", "kern|kaeuferin|kaeufer traegt beweislast", "kern|kaeuferin|kaeufer verliert"], "ausser": ["nur beweisen", "beweisen gezeigt|zeigt|zeigte|aufgetreten|auftritt|auftrat", "beweisen kaufvertrag"], "einwand": "Frau Kern soll das beweisen? Auch beim Verbrauchsgüterkauf?"}
    ],
    "nachfragen": [
     {"fehlt": "477", "text": "Hilft ihr das Gesetz mit einer Vermutung? Wo steht sie?"},

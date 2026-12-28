@@ -61,10 +61,10 @@ quit () { xcrun simctl terminate "$UDID" "$BUNDLE" || true; }
 
 FAILED=0
 for scene in $SCENES; do
-  # "cut-dark" is the scene "cut" in dark mode, "cut-large" with a large text size.
-  name="${scene%-dark}"; name="${name%-large}"
+  # "cut-dark" is the scene "cut" in dark mode, "cut-large" with a large text size, "cut-max" with the largest.
+  name="${scene%-dark}"; name="${name%-large}"; name="${name%-max}"
   case "$scene" in *-dark) xcrun simctl ui "$UDID" appearance dark;; *) xcrun simctl ui "$UDID" appearance light;; esac
-  case "$scene" in *-large) xcrun simctl ui "$UDID" content_size accessibility-large;; *) xcrun simctl ui "$UDID" content_size large;; esac
+  case "$scene" in *-large) xcrun simctl ui "$UDID" content_size accessibility-large;; *-max) xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large;; *) xcrun simctl ui "$UDID" content_size large;; esac
   if [ "$name" = autoplay ]; then
     shoot "$scene" 8 -screenshotScene autoplay
     FILE="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents/autoplay.txt"

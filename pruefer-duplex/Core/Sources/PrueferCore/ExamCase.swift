@@ -63,6 +63,8 @@ public struct TypicalError: Codable, Sendable, Identifiable {
     public let text: String
     public let muster: [String]
     public let einwand: String
+    /// Patterns that make the same words correct, for example "früher" next to the old time limit.
+    public let ausser: [String]?
 }
 
 public struct FollowUp: Codable, Sendable { public let fehlt, text: String }

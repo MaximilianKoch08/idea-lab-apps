@@ -24,6 +24,9 @@ public struct TranscriptAssembler: Sendable {
         }
     }
 
+    /// The recogniser starts again on purpose. Its next text is added, not a correction.
+    public mutating func keep() { fixed += tentative; tentative = [] }
+
     /// Splits a run of text evenly over its time range. For phrases without word times.
     public static func spread(_ text: String, from start: TimeInterval, to end: TimeInterval) -> [TimedWord] {
         let parts = text.split(whereSeparator: \.isWhitespace).map(String.init), step = max(0, end - start) / Double(max(1, parts.count))
