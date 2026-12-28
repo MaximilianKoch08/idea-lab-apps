@@ -30,7 +30,7 @@ targets:
         CFBundleDevelopmentRegion: de
         LSRequiresIPhoneOS: true
         UILaunchScreen:
-          UIColorName: ""
+          UIColorName: LaunchPaper
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         UISupportedInterfaceOrientations~ipad:

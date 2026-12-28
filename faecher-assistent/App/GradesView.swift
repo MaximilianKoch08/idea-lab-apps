@@ -29,6 +29,16 @@ struct GradesView: View {
             }
             .listRowBackground(Palette.card)
 
+            if let average, halbjahr == GradeBook.currentHalbjahr(store.data),
+               GradeBook.examGoal(store.data, subject: current, halbjahr: halbjahr, goal: average.points) != nil {
+                Section {
+                    ExamGoalRow(subject: current, halbjahr: halbjahr, average: average)
+                } header: {
+                    Text("Nächste Klausur")
+                }
+                .listRowBackground(Palette.card)
+            }
+
             Section {
                 if grades.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -50,16 +60,6 @@ struct GradesView: View {
                 if !grades.isEmpty { Text(grades.count == 1 ? "1 Note" : "\(grades.count) Noten") }
             }
             .listRowBackground(Palette.card)
-
-            if let average, halbjahr == GradeBook.currentHalbjahr(store.data),
-               GradeBook.examGoal(store.data, subject: current, halbjahr: halbjahr, goal: average.points) != nil {
-                Section {
-                    ExamGoalRow(subject: current, halbjahr: halbjahr, average: average)
-                } header: {
-                    Text("Nächste Klausur")
-                }
-                .listRowBackground(Palette.card)
-            }
 
             Section {
                 WeightRow(subject: current)

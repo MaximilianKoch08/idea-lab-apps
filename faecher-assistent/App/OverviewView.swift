@@ -42,6 +42,8 @@ struct OverviewView: View {
                     Text(dateTitle)
                         .font(.system(.largeTitle, design: .serif).weight(.semibold))
                         .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7) // "Donnerstag, 10. Dezember" on one line on an iPhone
                         .padding(.top, 8)
                     if store.data.subjects.isEmpty || settingUp {
                         StartCard(showAddSubject: $showAddSubject, showImport: $showImport, settingUp: $settingUp)
