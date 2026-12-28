@@ -210,6 +210,48 @@ public enum GradeBook {
         average(data.grades, subjectID: subject.id, halbjahr: halbjahr, writtenShare: writtenShare(subject))
     }
 
+    /// What the next Klausur has to bring for a Halbjahr result of `goal` points.
+    public enum ExamGoal: Equatable, Sendable {
+        /// At least this many points (1...15).
+        case needs(Int)
+        /// Even 0 points are enough.
+        case safe
+        /// Not with one Klausur: 15 points lead to `best`.
+        case outOfReach(best: Int)
+    }
+
+    /// Tries the next Klausur with 0 to 15 points on top of the grades entered, same weighting and rounding as the
+    /// Halbjahr result. nil when there is nothing to work with (no grades in that Halbjahr) or when a Klausur does
+    /// not change the result ("nur mündlich" with mündliche Noten).
+    public static func examGoal(_ data: AppData, subject: Subject, halbjahr: Halbjahr, goal: Int) -> ExamGoal? {
+        let mine = data.grades.filter { $0.subjectID == subject.id && $0.halbjahr == halbjahr }
+        guard !mine.isEmpty else { return nil }
+        let share = writtenShare(subject)
+        if share == 0, sides(mine).other != nil { return nil }
+        func result(_ points: Int) -> Int {
+            let next = Grade(subjectID: subject.id, points: points, kind: .klausur, date: Date(timeIntervalSince1970: 0), halbjahr: halbjahr)
+            return average(mine + [next], subjectID: subject.id, halbjahr: halbjahr, writtenShare: share)?.points ?? 0
+        }
+        guard let needed = GradeScale.range.first(where: { result($0) >= goal }) else {
+            return .outOfReach(best: result(GradeScale.range.upperBound))
+        }
+        return needed == 0 ? .safe : .needs(needed)
+    }
+
+    /// The answer in one sentence for the "Nächste Klausur" part of a subject's grades.
+    public static func examGoalText(_ result: ExamGoal) -> String {
+        func points(_ p: Int) -> String { p == 1 ? "1 Punkt" : "\(p) Punkte" }
+        switch result {
+        case let .needs(p):
+            let atLeast = p == GradeScale.range.upperBound ? "" : "mindestens "
+            return "Dafür brauchst du \(atLeast)\(points(p)) (Note \(GradeScale.note(for: p)))."
+        case .safe:
+            return "Die hast du sicher, egal wie die Klausur läuft."
+        case let .outOfReach(best):
+            return "Das reicht mit einer Klausur nicht mehr. Mit 15 Punkten kommst du auf \(best)."
+        }
+    }
+
     /// Across all subjects with grades in that Halbjahr: the mean of each subject's rounded Halbjahr points
     /// (that is what goes on the report). `count` is the number of subjects. nil when no subject has grades.
     public static func overall(_ data: AppData, halbjahr: Halbjahr) -> GradeAverage? {

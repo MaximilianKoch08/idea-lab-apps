@@ -44,6 +44,13 @@ public enum Bundesland: String, Codable, CaseIterable, Identifiable, Sendable {
         return "In \(land.name) heißen die Halbjahre \(land.scheme.range). Eingetragene Noten bleiben, wie sie sind."
     }
 
+    /// First-launch page, under the Bundesland menu: one short line on what the choice is for.
+    public static func startHint(_ land: Bundesland?) -> String {
+        guard let land else { return "Damit die Halbjahre bei deinen Noten heißen wie an deiner Schule." }
+        if land.scheme == .generic { return "Die Halbjahre heißen in der App \(land.scheme.range)." }
+        return "Deine Halbjahre heißen \(land.scheme.range)."
+    }
+
     /// Länder without their own scheme yet use the generic names (E1, E2, Q1.1 to Q2.2).
     public var scheme: HalbjahrScheme {
         switch self {

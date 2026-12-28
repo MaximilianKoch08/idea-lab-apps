@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "faecher-assistent/**"
+      - "!faecher-assistent/STATUS.md"
       - ".github/workflows/faecher-assistent.yml"
   workflow_dispatch:
 
@@ -61,60 +62,50 @@ jobs:
           cat links.txt
           grep -q "LC_LOAD_WEAK_DYLIB" links.txt
           ! grep -q "LC_LOAD_DYLIB" links.txt
-      - name: Screenshots (iPhone and iPad)
-        run: |
-          set -e
-          mkdir -p shots
-          APP=build/Build/Products/Debug-iphonesimulator/FaecherAssistent.app
-          BUNDLE=de.maxkoch.faecher
-          find_device () {
-            xcrun simctl list devices available -j | python3 -c "
-          import json, sys
-          prefix = sys.argv[1]
-          for runtime, devs in json.load(sys.stdin)['devices'].items():
-              if 'iOS' not in runtime: continue
-              for d in devs:
-                  if d['name'].startswith(prefix):
-                      print(d['udid']); sys.exit()
-          " "$1"
-          }
-          shoot () {
-            UDID=$(find_device "$1")
-            [ -n "$UDID" ] || UDID=$(find_device "${3:-$1}")
-            [ -n "$UDID" ] || { echo "no simulator for $1"; return 0; }
-            xcrun simctl boot "$UDID" || true
-            xcrun simctl bootstatus "$UDID" -b
-            xcrun simctl status_bar "$UDID" override --time "16:20" --batteryState charged --batteryLevel 100 --cellularBars 4 || true
-            xcrun simctl install "$UDID" "$APP"
-            xcrun simctl launch "$UDID" "$BUNDLE"
-            sleep 5
-            xcrun simctl io "$UDID" screenshot "shots/$2-empty.png"
-            xcrun simctl terminate "$UDID" "$BUNDLE" || true
-            for scene in overview ticked deadlines subjects chat ask grades noteimport; do
-              xcrun simctl launch "$UDID" "$BUNDLE" -screenshotScene "$scene"
-              if [ "$scene" = ask ]; then sleep 40; else sleep 5; fi
-              xcrun simctl io "$UDID" screenshot "shots/$2-$scene.png"
-              if [ "$scene" = ask ]; then
-                # Sample data only: what the on-device model did with the question (debug builds write this file).
-                echo "== model diagnosis ($1)"
-                cat "$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents/model-diagnosis.txt" | tee "shots/$2-model.txt" || true
-              fi
-              xcrun simctl terminate "$UDID" "$BUNDLE" || true
-            done
-            xcrun simctl shutdown "$UDID" || true
-          }
-          shoot "iPhone 17" iphone "iPhone 1"
-          shoot "iPad Pro 13" ipad
-          ls -la shots
+      - name: Pack the simulator app
+        run: tar -czf app.tar.gz -C build/Build/Products/Debug-iphonesimulator FaecherAssistent.app
       - uses: actions/upload-artifact@v4
         with:
-          name: faecher-screenshots
-          path: faecher-assistent/shots
+          name: faecher-simulator-app
+          path: faecher-assistent/app.tar.gz
+          retention-days: 3
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: faecher-build-log
           path: faecher-assistent/build.log
+
+  # iPhone and iPad side by side; TestFlight does not wait for them. The simulators run in German.
+  screenshots:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shot: iphone, device: "iPhone 17", fallback: "iPhone 1", scenes: "overview ticked deadlines subjects chat ask grades noteimport" }
+          - { shot: ipad, device: "iPad Pro 13", fallback: "iPad", scenes: "overview deadlines subjects chat grades" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: faecher-simulator-app
+          path: faecher-assistent
+      - name: Screenshots
+        env:
+          SHOT: ${{ matrix.shot }}
+          DEVICE: ${{ matrix.device }}
+          FALLBACK: ${{ matrix.fallback }}
+          SCENES: ${{ matrix.scenes }}
+        run: |
+          tar -xzf app.tar.gz
+          ci/screenshots.sh FaecherAssistent.app de.maxkoch.faecher
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: faecher-screenshots-${{ matrix.shot }}
+          path: faecher-assistent/shots
 
   # Signed build to TestFlight, internal testing only (Max's own devices). Runs after a green build on main.
   # Sharing with outside testers or the App Store stays Max's decision in App Store Connect.

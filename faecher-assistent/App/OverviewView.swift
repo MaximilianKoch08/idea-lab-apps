@@ -3,6 +3,8 @@ import SwiftUI
 import FaecherCore
 
 struct OverviewView: View {
+    /// The grade badge leads to the Fächer tab, where the average is broken down by subject.
+    let openSubjects: () -> Void
     @Environment(Store.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showImport = false
@@ -46,6 +48,7 @@ struct OverviewView: View {
                             .padding(.top, 20)
                     } else if wide {
                         summary.padding(.top, 6)
+                        GradeBadge(open: openSubjects)
                         HStack(alignment: .top, spacing: 28) {
                             VStack(alignment: .leading, spacing: 0) { feed }
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -54,6 +57,7 @@ struct OverviewView: View {
                         }
                     } else {
                         summary.padding(.top, 6)
+                        GradeBadge(open: openSubjects)
                         feed
                     }
                 }
@@ -140,6 +144,40 @@ struct OverviewView: View {
         f.locale = Locale(identifier: "de_DE")
         f.dateFormat = Calendar.current.isDate(d, inSameDayAs: store.now) ? "'heute' HH:mm" : "dd.MM. HH:mm"
         return f.string(from: d)
+    }
+}
+
+/// "Schnitt Q1  9,8 Punkte": the current Halbjahr at a glance. Not there until the first grade is entered.
+private struct GradeBadge: View {
+    @Environment(Store.self) private var store
+    let open: () -> Void
+
+    var body: some View {
+        if let halbjahr = GradeBook.currentHalbjahr(store.data),
+           let average = GradeBook.overall(store.data, halbjahr: halbjahr) {
+            let name = store.data.halbjahrScheme.label(halbjahr)
+            let points = GradeScale.format(average.exact)
+            Button(action: open) {
+                HStack(spacing: 6) {
+                    Text("Schnitt \(name)").foregroundStyle(Palette.muted)
+                    Text("\(points) Punkte").fontWeight(.semibold).monospacedDigit().foregroundStyle(Palette.ink)
+                    Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(Palette.muted)
+                }
+                .font(.subheadline)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(Palette.card, in: Capsule())
+                .overlay(Capsule().stroke(Palette.rule))
+                .padding(.vertical, 6) // a finger-sized target around the small capsule
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 6)
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel("Schnitt \(name): \(points) Punkte")
+            .accessibilityHint("Zeigt deine Fächer")
+        }
     }
 }
 
@@ -409,7 +447,9 @@ private struct StartCard: View {
             }
             .padding(.top, 16)
 
-            Rectangle().fill(Palette.rule).frame(height: 0.5).padding(.vertical, 18)
+            Rectangle().fill(Palette.rule).frame(height: 0.5).padding(.top, 18).padding(.bottom, 12)
+            StartLandRow()
+            Rectangle().fill(Palette.rule).frame(height: 0.5).padding(.top, 12).padding(.bottom, 18)
 
             Button { showImport = true } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -445,5 +485,34 @@ private struct StartCard: View {
         }
         .padding(18)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+/// The Bundesland, asked where the subjects are picked: it names the Halbjahre in the grades. Optional.
+private struct StartLandRow: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        let selection = Binding<Bundesland?>(get: { store.data.bundesland }, set: { store.setBundesland($0) })
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text("Bundesland").font(.headline).foregroundStyle(Palette.ink)
+                Spacer(minLength: 8)
+                Picker("Bundesland", selection: selection) {
+                    Text("Auswählen").tag(Bundesland?.none)
+                    ForEach(Bundesland.allCases) { land in
+                        Text(land.name).tag(Bundesland?.some(land))
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .tint(Palette.accent)
+                .padding(.trailing, -12) // the menu's own inset, so its arrows line up with the chevron below
+            }
+            Text(Bundesland.startHint(store.data.bundesland))
+                .font(.subheadline)
+                .foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

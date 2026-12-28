@@ -51,6 +51,16 @@ struct GradesView: View {
             }
             .listRowBackground(Palette.card)
 
+            if let average, halbjahr == GradeBook.currentHalbjahr(store.data),
+               GradeBook.examGoal(store.data, subject: current, halbjahr: halbjahr, goal: average.points) != nil {
+                Section {
+                    ExamGoalRow(subject: current, halbjahr: halbjahr, average: average)
+                } header: {
+                    Text("Nächste Klausur")
+                }
+                .listRowBackground(Palette.card)
+            }
+
             Section {
                 WeightRow(subject: current)
             } footer: {
@@ -70,6 +80,42 @@ struct GradesView: View {
 
     private func newGrade() -> Grade {
         GradeBook.newGrade(for: subject.id, halbjahr: halbjahr, in: store.data, now: store.now)
+    }
+}
+
+/// "Was brauche ich?": pick a Halbjahr result, see what the next Klausur has to bring.
+private struct ExamGoalRow: View {
+    @Environment(Store.self) private var store
+    let subject: Subject
+    let halbjahr: Halbjahr
+    let average: GradeAverage
+    /// nil until the student changes it: then one point better than now.
+    @State private var picked: Int?
+
+    var body: some View {
+        let goal = picked ?? min(average.points + 1, GradeScale.range.upperBound)
+        let result = GradeBook.examGoal(store.data, subject: subject, halbjahr: halbjahr, goal: goal)
+        VStack(alignment: .leading, spacing: 8) {
+            Stepper(value: Binding(get: { goal }, set: { picked = $0 }), in: 1...GradeScale.range.upperBound) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Ziel: \(goal) \(goal == 1 ? "Punkt" : "Punkte")")
+                        .font(.body.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.ink)
+                    Text("im Halbjahr \(store.data.halbjahrScheme.label(halbjahr))")
+                        .font(.footnote)
+                        .foregroundStyle(Palette.muted)
+                }
+            }
+            if let result {
+                Text(GradeBook.examGoalText(result))
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 4)
     }
 }
 

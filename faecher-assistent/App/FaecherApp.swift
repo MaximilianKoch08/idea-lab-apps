@@ -140,7 +140,7 @@ struct RootView: View {
 
     private var tabs: some View {
         TabView(selection: $selection) {
-            OverviewView()
+            OverviewView(openSubjects: { selection = .subjects })
                 .tabItem { Label("Übersicht", systemImage: "house") }
                 .tag(Tab.overview)
             SubjectsView(openFirstPart: openSubjectPart)
