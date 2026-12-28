@@ -15,7 +15,7 @@ struct ExamView: View {
     @FocusState private var typing: Bool
 
     private var share: CGFloat {
-        if reduceMotion || typeSize.isAccessibilitySize { return typing ? 0.4 : model.phase == .paused ? 0.3 : typeSize.isAccessibilitySize ? 0.56 : 0.5 }
+        if reduceMotion || typeSize.isAccessibilitySize { return typing ? 0.4 : model.phase == .paused ? 0.36 : typeSize.isAccessibilitySize ? 0.56 : 0.5 }
         switch model.phase {
         case .listening: return typing ? 0.42 : 0.4
         case .considering: return 0.48
@@ -70,6 +70,8 @@ struct ExamView: View {
                 Button { model.pause() } label: { Image(systemName: "pause.fill").frame(width: 44, height: 44) }.accessibilityLabel("Prüfung anhalten")
             }
             .foregroundStyle(Side.onExaminer).padding(.top, 4)
+            // Labels, not content: the room belongs to the question.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             Spacer(minLength: 4)
             // The whole question has to be readable at once: as large as fits, never cut without a sign that there is more.
             ViewThatFits(in: .vertical) {
@@ -99,7 +101,7 @@ struct ExamView: View {
         VStack(alignment: .leading, spacing: 12) {
             if let n = model.notice { Text(n).font(.footnote).foregroundStyle(Side.onCandidateDim) }
             switch model.phase {
-            case .paused: paused
+            case .paused: ScrollView { paused }.scrollBounceBehavior(.basedOnSize).dynamicTypeSize(...DynamicTypeSize.accessibility2)
             case .listening where model.mode == .type: typed
             default: words
             }

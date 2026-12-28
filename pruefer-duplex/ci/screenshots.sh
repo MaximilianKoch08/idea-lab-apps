@@ -53,6 +53,8 @@ shoot () { # name, seconds to wait, launch arguments
     tries=$((tries + 1))
     [ "$tries" -le 8 ] || { echo "::warning::$SHOT-$name is still empty"; break; }
     echo "$SHOT-$name: empty after launch, try $tries"
+    # A launch that hangs does not recover by waiting.
+    if [ "$tries" = 4 ]; then xcrun simctl terminate "$UDID" "$BUNDLE" || true; xcrun simctl launch "$UDID" "$BUNDLE" "${GERMAN[@]}" "$@"; fi
     sleep 4
     xcrun simctl io "$UDID" screenshot "shots/$SHOT-$name.png"
   done

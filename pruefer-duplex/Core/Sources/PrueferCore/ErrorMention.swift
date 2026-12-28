@@ -16,7 +16,7 @@ enum ErrorMention {
         (["setze", "setzen"], ["ab"]), (["rate", "sehe"], ["ab"]), (["finger"], ["weg"]), (["spricht", "sprechen"], ["gegen", "dagegen"]),
     ]
     private static let bad: Set = ["gefaehrlich", "lebensgefaehrlich", "toedlich", "fatal", "schaedlich", "riskant", "kontraproduktiv", "ungeeignet", "unangebracht",
-                                   "fehler", "kunstfehler", "gift", "schlecht", "problematisch", "unsinn", "katastrophal"]
+                                   "fehler", "kunstfehler", "gift", "schlecht", "problematisch", "unsinn", "katastrophal", "vorsichtig", "zurueckhaltend"]
     private static let copula: Set = ["waere", "waeren", "ist", "sind", "halte", "finde", "kann", "koennte", "wird"]
     /// After the first word these open a German verb bracket, whose verdict comes at the very end.
     private static let bracket: Set = ["wuerde", "wuerden", "sollte", "sollten", "soll", "darf", "duerfen", "duerfte", "kann", "koennte", "will", "moechte", "muss", "waere", "ist"]
@@ -25,7 +25,7 @@ enum ErrorMention {
     private static let condition: Set = ["dass", "wenn", "falls", "sofern", "ob"]
     private static let resuming: Set = ["das", "die", "den", "davon", "darauf", "so", "dies"]
     private static let actions = ["gebe", "geben", "gibt", "warte", "mache", "lege", "nehme", "schreibe", "hole", "rufe", "verlege", "beobachte", "spritz", "verabreich", "bekommt", "sprueh", "messe", "schliesse"]
-    private static let general: Set = ["grundsaetzlich", "eigentlich", "normalerweise", "prinzipiell", "regelmaessig", "allgemein", "frueher", "damals", "sonst", "regel", "ueblicherweise"]
+    private static let general: Set = ["grundsaetzlich", "eigentlich", "normalerweise", "prinzipiell", "regelmaessig", "allgemein", "frueher", "damals", "sonst", "regel", "ueblicherweise", "zwar"]
     private static let turn: Set = ["aber", "jedoch", "doch", "allerdings", "sondern", "heute", "inzwischen", "ausser", "ausnahme", "anders", "umgekehrt"]
     private static let takenBack: Set = GermanCue.correction.union(["nein", "entschuldigung", "sorry", "verzeihung"])
 
@@ -78,12 +78,15 @@ enum ErrorMention {
         // Before, in the same clause. "Kein Problem ich gebe ..." says nothing about what is given.
         let startsWithAction = actions.contains { w[from].hasPrefix($0) }
         var i = from - 1, back: [String] = []
-        while i >= max(0, from - 5) {
+        while i >= max(0, from - 7) {
             if t.breaks[i] || GermanCue.contrast.contains(w[i]) { break }
             if (w[i] == "und" || w[i] == "dann"), startsWithAction { break }
             let next = w[i + 1], near = from - i <= 4
             if near, refuses(i), !startsWithAction || no.contains(w[i]) { return true }
-            if near, kein.contains(w[i]), !startsWithAction || ["fall", "umstaenden"].contains(next) { return true }
+            if kein.contains(w[i]), ["fall", "umstaenden"].contains(next) { return true }
+            if near, kein.contains(w[i]), !startsWithAction { return true }
+            // "... nicht den Fehler machen und Furosemid geben"
+            if w[i] == "fehler", ["machen", "waere", "mache"].contains(next) { return true }
             if near, w[i] == "ohne", next != "zu", !startsWithAction { return true }
             if bad.contains(w[i]), copula.contains(next) { return true }
             back.append(w[i]); i -= 1
@@ -122,6 +125,8 @@ enum ErrorMention {
             return from > 0 && !t.breaks[from - 1] && ["auf", "von", "gegen"].contains(w[from - 1])
         }
         let next = w[to + 1]
+        // "gibt es hier nur ...": the next word decides.
+        if ["nur", "kaum", "erst"].contains(w[w.count - 1]) { return true }
         if condition.contains(next) { return after < 9 && !ended(to + 1) }
         if t.breaks[to] { return resuming.contains(next) && after < 6 }
         if bracket.contains(next) || next == "zu" { return after < 9 && !ended(to + 1) }

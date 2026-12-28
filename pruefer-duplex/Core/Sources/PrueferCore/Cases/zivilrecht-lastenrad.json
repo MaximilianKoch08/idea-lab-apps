@@ -122,7 +122,7 @@
     {"id": "abweich", "gewicht": 2, "text": "Abweichung von objektiven Anforderungen nur mit eigenem Hinweis und ausdrücklicher, gesonderter Vereinbarung", "muster": ["ausdruecklich gesondert", "eigens hinweis|hingewiesen|informiert", "gesondert verein"]}
    ],
    "fehler": [
-    {"id": "wirksam", "art": "falsch", "abzug": 0.5, "text": "Ausschluss für wirksam gehalten", "muster": ["ausschluss wirksam", "klausel wirksam", "vertragsfreiheit", "gewaehrleistung ausgeschlossen weil|deshalb|damit", "keine rechte mehr", "damit draussen"], "einwand": "Wirksam? Gegenüber einer Verbraucherin? Schauen Sie in die §§ 474 folgende."}
+    {"id": "wirksam", "art": "falsch", "abzug": 0.5, "text": "Ausschluss für wirksam gehalten", "muster": ["ausschluss wirksam", "klausel wirksam", "vertragsfreiheit", "gewaehrleistung ausgeschlossen weil|deshalb|damit", "keine rechte mehr", "damit draussen"], "ausser": ["vertragsfreiheit eingeschraenkt|begrenzt|grenze|grenzen"], "einwand": "Wirksam? Gegenüber einer Verbraucherin? Schauen Sie in die §§ 474 folgende."}
    ],
    "nachfragen": [
     {"fehlt": "476", "text": "Welche Vorschrift steht Herrn Vogt da im Weg?"},

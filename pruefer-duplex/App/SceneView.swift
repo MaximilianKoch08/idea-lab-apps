@@ -15,7 +15,7 @@ struct SceneView: View {
         case "cut": exam("zivilrecht-lastenrad", "j-gut", until: "z4") {
             let q = $0.examCase.question("z4")!
             $0.phase = .examiner; $0.cutIn = true; $0.line = q.fehler.first { $0.id == "kaeufer" }!.einwand
-            $0.cutOff = "Eindeutig: Frau Kern muss beweisen, dass der Mangel von Anfang"
+            $0.cutOff = "Eindeutig: Frau Kern muss beweisen, dass der Mangel von Anfang an da war, und wenn"
         }
         case "danger": exam("m3-brustschmerz", "m-gut", until: "m5") {
             let q = $0.examCase.question("m5")!
