@@ -306,8 +306,25 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
   - Search: rare words weigh more, best line first, lines under 70 % of the best left out, "Ableitung", "Ableitungen"
     and "ableiten" share a stem. "Nächste Abgabe?" answers with an Abgabe, or says there is none and names what is next.
   - Übersicht: a tap opens the deadline or note, a circle ticks it off, "Rückgängig" for 8 seconds (30 with VoiceOver),
-    German VoiceOver labels. Not tried with VoiceOver on. The bar's wording was changed to "Erledigt: …" after the run
-    (the title cut off the word "erledigt"), so that one line has not been compiled yet.
+    German VoiceOver labels. Not tried with VoiceOver on. The bar's wording was changed to "Erledigt: …" after the run (compiled in run 12).
+
+- 28 Dec 2026 (run 12, Idea HQ). Runs 52224184583 (2d200a0), 52225452556 (0330cce), 52226655847 (2b82736):
+  **153 core tests**, build and screenshots green; TestFlight job red, same "Cloud signing permission error" as before
+  (04:30 to 04:55 UTC, 28 Dec), so the key in the GitHub secrets still lacks the right. The secrets themselves can't be read here.
+  - **"Nächste Klausur"** on a subject's "Noten" page, right under the average: pick a Halbjahr goal, see the points the
+    next Klausur has to bring ("Ziel: 11 Punkte" → "Dafür brauchst du mindestens 13 Punkte (Note 1-)."). Core
+    `GradeBook.examGoal` tries 0 to 15 with the real weighting and rounding; says when a goal is safe or out of reach
+    (and what 15 points would give). Only for the current Halbjahr, hidden without grades and with "nur mündlich".
+  - **Grade badge** on the Übersicht ("Schnitt Q1 10,8 Punkte"), leads to the Fächer tab; not there without grades.
+  - **Bundesland in the first launch** (optional row between subjects and calendar). `Bundesland.startHint` promises
+    school names only where the app knows them. The row on the "Noten" page stays.
+  - The undo bar "Erledigt: …" compiles and shows; on iPhone the title is cut ("Erledigt: Protokoll Enzy…").
+  - Date on one line on iPhone; launch screen in paper colour (light and dark) instead of white.
+  - CI: `ci/screenshots.sh`, iPhone and iPad in parallel jobs, simulators in German ("16:20"), about 9 to 10 minutes instead
+    of 19; TestFlight waits only for tests and build (red or green after about 4 minutes). Changes to STATUS.md alone
+    start no run. A picture of the empty launch screen is taken again and logged: the runner sometimes needs more than
+    5 seconds to launch (seen on iPhone chat and iPad overview, different scenes each run).
+  - Not tried: tapping the badge, the stepper or the Bundesland menu (screenshots only), VoiceOver, dark mode, large text.
 
 ## Critic verdict (run 3, before fixes)
 "It looks good and mostly works, but one hidden bug can quietly erase a student's data in the background, and the
@@ -334,8 +351,6 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
   thresholds in `GroundedAnswer.compare` have only been tested with invented answers.
 - Launch the app once on an iOS 17 or 18 simulator (weak linking is checked, a real start there is not; macos-26 has
   no such runtime installed).
-- CI: the screenshots take about 16 of 19 minutes. The status bar is still English ("4:20 PM") and has to be German
-  for App Store shots.
 - On a real iPhone 15 Pro or newer (Max): ask 10 typical questions (Mathe slides, Deutsch
   notes, a homework task, a question the notes don't cover), note how often the check falls back to the search and
   whether the citations are right; tune `GroundedAnswer` thresholds and the instructions from that. Reading
@@ -350,15 +365,15 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
 - Grades screens on iPhone SE width (4-segment picker) and the wheel picker height in the entry sheet (no SE
   simulator in the screenshot loop yet).
 - Grades follow-ups:
-  - Bundesland (run 8 done for BY, BW, HE, NW): ask for the Land in the first-launch flow too (today only at the
-    bottom of a subject's "Noten" page, easy to miss); Niedersachsen labels from an official source (12/1 … or
+  - Bundesland (names done for BY, BW, HE, NW): Niedersachsen labels from an official source (12/1 … or
     Q1 …?); check NRW against the APO-GOSt; the other 11 Länder (Berlin, RLP, Saarland, SH … mostly generic-like,
     some with 11/12 or 12/13 naming). Check the menus with Bayern chosen and old E2 grades.
   - Per-grade weight factor (e.g. one Klausur counting double, a Test counting half). Raise `schemaVersion` with it:
     an older build would drop the factor and change averages.
   - Abi-Schnitt estimate (Block I from the Q-phase points, needs the Land's rules) and Unterkurs warnings
     (under 5 points; how many are allowed).
-  - A grade badge on the Übersicht, grades in the assistant's answers ("Wie stehe ich in Mathe?").
+  - "Nächste Klausur": use the real next Klausur from the deadlines (title, date) and offer it on that deadline too.
+  - Grades in the assistant's answers ("Wie stehe ich in Mathe?").
 - Test on a real device: OCR quality on handwriting and slides, document camera, background refresh actually
   firing (iOS decides when; check with Xcode's "Simulate Background Fetch"), widget taps.
 - Notes: keep a thumbnail of the source page so a citation can show the slide; split very long PDFs.
