@@ -177,8 +177,11 @@ struct VoiceEdge: View {
             let n = 48, w = size.width / CGFloat(n)
             for i in 0..<n {
                 // Louder in the middle, uneven like speech, but steady from frame to frame.
-                let x = CGFloat(i) / CGFloat(n - 1), shape = sin(x * .pi) * (0.55 + 0.45 * abs(sin(Double(i) * 2.4)))
-                c.fill(Path(CGRect(x: CGFloat(i) * w, y: 0, width: w + 0.5, height: 2 + (size.height - 2) * shape * CGFloat(level))), with: .color(color))
+                let x = Double(i) / Double(n - 1)
+                let uneven: Double = 0.55 + 0.45 * abs(sin(Double(i) * 2.4))
+                let loud: Double = sin(x * .pi) * uneven * Double(level)
+                let bar = CGRect(x: CGFloat(i) * w, y: 0, width: w + 0.5, height: 2 + (size.height - 2) * CGFloat(loud))
+                c.fill(Path(bar), with: .color(color))
             }
         }
         .frame(height: 26).animation(.linear(duration: 0.2), value: level).accessibilityHidden(true)
