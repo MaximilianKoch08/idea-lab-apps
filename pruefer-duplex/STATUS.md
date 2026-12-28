@@ -11,8 +11,8 @@ No TestFlight job, no key, no price, no network code. Student contact, TestFligh
 - Screenshots: light, dark, large text and the largest text size.
 
 ## Fixed on 28 December after a fresh critic
-Each core fault was first reproduced with a failing test (`FairnessTests`), then fixed. The speech and screen parts compile and have
-pictures, but **nothing here was tried with a real voice or the real model**.
+False alarms, retractions, punctuation and empty quotes were first reproduced with failing tests (`FairnessTests`), then fixed. Lag and dead
+recognition have tests for the rule (`HearingTests`), not for Apple's recogniser. The speech and screen parts compile and have pictures, but **nothing here was tried with a real voice or the real model**.
 - **Refusing is not advocating.** "Diuretika vermeide ich", "Furosemid wäre hier gefährlich", "früher sechs Monate, heute ein Jahr" and
   "grundsätzlich ..., aber nach § 477" are no longer cut off (`ErrorMention`). The reverse was broken too and is fixed: "Ich gebe Nitro,
   damit er keine Schmerzen hat" used to pass as a refusal. Of 41 unseen phrases 35 were right at first try; that is the error rate to
