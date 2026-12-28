@@ -34,14 +34,14 @@ public struct TurnTracker: Sendable {
     /// Call when the examiner has finished speaking (or cut in). Words that began earlier belong to the old turn.
     public mutating func beginTurn(at time: TimeInterval) { turnStart = time }
 
-    public func observe(_ p: PartialTranscript, finished: Bool = false) -> Observation {
+    public func observe(_ p: PartialTranscript, finished: Bool = false) -> Heard {
         let words = p.words.filter { $0.start >= turnStart }
         guard let first = words.first, let last = words.map(\.end).max() else {
-            return Observation(text: "", silence: max(0, p.audioTime - turnStart), finished: finished || p.audioTime - turnStart >= timing.noAnswer)
+            return Heard(text: "", silence: max(0, p.audioTime - turnStart), finished: finished || p.audioTime - turnStart >= timing.noAnswer)
         }
         let silence = max(0, p.audioTime - last)
         let limit = words.count <= timing.shortAnswer ? timing.endSilenceShort : timing.endSilence
-        return Observation(text: words.map(\.text).joined(separator: " "), seconds: max(0, last - first.start), silence: silence, finished: finished || silence >= limit)
+        return Heard(text: words.map(\.text).joined(separator: " "), seconds: max(0, last - first.start), silence: silence, finished: finished || silence >= limit)
     }
 }
 

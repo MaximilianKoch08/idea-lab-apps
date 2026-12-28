@@ -15,7 +15,8 @@ public struct ExamRules: Codable, Sendable {
 }
 
 /// Everything heard since the examiner last spoke.
-public struct Observation: Sendable {
+/// (Not called Observation: that name belongs to Apple's framework.)
+public struct Heard: Sendable {
     public var text: String
     public var seconds: TimeInterval
     public var silence: TimeInterval
@@ -83,14 +84,14 @@ public struct ExamEngine: Sendable {
 
     public var question: Question { examCase.question(state.current.questionID)! }
 
-    public mutating func hear(_ o: Observation, analysis a: Analysis, forTurn turn: Int? = nil) -> Decision {
+    public mutating func hear(_ o: Heard, analysis a: Analysis, forTurn turn: Int? = nil) -> Decision {
         if state.ended { return decide(.end) }
         if let turn, turn != state.turn { return decide(.wait, .staleAnalysis) }
         let q = question
         return o.finished ? answerFinished(o, a, q) : answerRunning(o, a, q)
     }
 
-    private mutating func answerRunning(_ o: Observation, _ a: Analysis, _ q: Question) -> Decision {
+    private mutating func answerRunning(_ o: Heard, _ a: Analysis, _ q: Question) -> Decision {
         let r = state.current
         let new = a.errors.compactMap { f in r.errors[f.id] == nil ? q.fehler.first { $0.id == f.id }.map { (found: f, error: $0) } : nil }
         // Dangerous steps come first and do not count towards the limit.
@@ -116,7 +117,7 @@ public struct ExamEngine: Sendable {
         return decide(.wait)
     }
 
-    private mutating func answerFinished(_ o: Observation, _ a: Analysis, _ q: Question) -> Decision {
+    private mutating func answerFinished(_ o: Heard, _ a: Analysis, _ q: Question) -> Decision {
         book(o, a, q)
         if let e = q.fehler.first(where: { state.current.errors[$0.id].map { !$0.challenged } ?? false }) {
             state.current.errors[e.id]!.challenged = true
@@ -149,14 +150,14 @@ public struct ExamEngine: Sendable {
         return decide(action, reason, text)
     }
 
-    private mutating func interrupt(_ reason: Reason, _ text: String, _ o: Observation, _ a: Analysis, _ q: Question, error: String? = nil) -> Decision {
+    private mutating func interrupt(_ reason: Reason, _ text: String, _ o: Heard, _ a: Analysis, _ q: Question, error: String? = nil) -> Decision {
         book(o, a, q)
         if let error { state.current.errors[error]!.challenged = true }
         state.current.interruptions.append(.init(questionID: q.id, reason: reason, afterWords: a.wordCount))
         return say(.interrupt, reason, text)
     }
 
-    private mutating func book(_ o: Observation, _ a: Analysis, _ q: Question) {
+    private mutating func book(_ o: Heard, _ a: Analysis, _ q: Question) {
         let points = a.points.filter { id in q.punkte.contains { $0.id == id } }
         let errors = a.errors.map(\.id).filter { id in q.fehler.contains { $0.id == id } }
         // A challenged error counts as admitted if the next turn brings something new and does not repeat it.

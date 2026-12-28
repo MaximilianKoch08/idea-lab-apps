@@ -25,14 +25,14 @@ public actor LiveExam {
     private let quick = SpokenUnderstanding()
     private var known: [PointSheet.Checked.Hit] = []
     private var readWords = 0, modelAnswered = false
-    private var pending: Observation?
+    private var pending: Heard?
     static let rereadAfter = 12
 
     public init(engine: ExamEngine, finder: (any PointFinder)? = nil, timeout: TimeInterval = 8) {
         self.engine = engine; self.finder = finder; self.timeout = timeout
     }
 
-    public func hear(_ o: Observation) -> Outcome {
+    public func hear(_ o: Heard) -> Outcome {
         guard pending == nil, !engine.state.ended else { return .wait }
         let a = analysis(o.text)
         if o.finished {
@@ -67,7 +67,7 @@ public actor LiveExam {
         return d
     }
 
-    private func startTurn(_ o: Observation) {
+    private func startTurn(_ o: Heard) {
         if Tokens(o.text).words.count >= 4 { if modelAnswered { readByModel += 1 } else { keywordsOnly += 1 } }
         known = []; readWords = 0; modelAnswered = false
     }

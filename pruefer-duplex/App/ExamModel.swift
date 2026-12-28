@@ -29,7 +29,8 @@ final class ExamModel {
     @ObservationIgnored private let voice = ExaminerVoice()
     @ObservationIgnored private var input: SpeechInput?
     @ObservationIgnored private var run: Task<Void, Never>?
-    @ObservationIgnored private var finishAsked = false, dontKnow = false
+    @ObservationIgnored private var finishAsked = false
+    @ObservationIgnored private var dontKnow = false
     @ObservationIgnored private var tracker = TurnTracker()
     @ObservationIgnored private let baseRead: (Int, Int)
     /// Off for the automatic run on CI, which has no speaker and no time.
@@ -158,15 +159,15 @@ final class ExamModel {
         }
     }
 
-    private func observe() -> Observation {
+    private func observe() -> Heard {
         if dontKnow {
             let said = mode == .type ? draft : heard
-            return Observation(text: said.isEmpty ? "Das weiß ich nicht." : said, finished: true)
+            return Heard(text: said.isEmpty ? "Das weiß ich nicht." : said, finished: true)
         }
         guard mode == .speak, let input else {
             // The word being typed does not count yet, and a typing pause is not a silence.
             let whole = finishAsked ? draft : draft.lastIndex(where: \.isWhitespace).map { String(draft[..<$0]) } ?? ""
-            return Observation(text: whole, finished: finishAsked)
+            return Heard(text: whole, finished: finishAsked)
         }
         let p = input.transcript
         var o = tracker.observe(p, finished: finishAsked)
