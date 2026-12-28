@@ -6,7 +6,10 @@ struct ResultView: View {
     var close: (() -> Void)?
     @Environment(ExamStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     @State private var asksDelete = false
+    /// The bar is forced dark for light text; its colour must still be the one of the header below it.
+    private var bar: Color { Color(uiColor: UIColor(Side.examiner).resolvedColor(with: UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light))) }
 
     var body: some View {
         if let engine = exam.engine { content(engine.examCase, engine.result()) }
@@ -63,7 +66,7 @@ struct ResultView: View {
             }
         }
         .background(Side.candidate)
-        .toolbarBackground(Side.examiner, for: .navigationBar).toolbarBackground(.visible, for: .navigationBar).toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarBackground(bar, for: .navigationBar).toolbarBackground(.visible, for: .navigationBar).toolbarColorScheme(.dark, for: .navigationBar)
         .navigationTitle(c.titel).navigationBarTitleDisplayMode(.inline)
         .toolbar { if let close { ToolbarItem(placement: .confirmationAction) { Button("Fertig", action: close) } } }
         .confirmationDialog("Note und Protokoll löschen?", isPresented: $asksDelete, titleVisibility: .visible) {

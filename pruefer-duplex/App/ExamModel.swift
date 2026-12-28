@@ -64,6 +64,8 @@ final class ExamModel {
     }
     func finishAnswer() { finishAsked = true }
     func giveUp() { dontKnow = true; finishAsked = true }
+    /// The candidate has read the question and does not want to hear the rest.
+    func skipVoice() { voice.stop() }
     func pause() {
         guard phase != .over, phase != .paused else { return }
         run?.cancel(); run = nil

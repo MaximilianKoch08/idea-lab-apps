@@ -26,7 +26,8 @@ struct SceneView: View {
         case "paused": exam("zivilrecht-lastenrad", "j-gut", until: "z3") { $0.phase = .paused }
         case "result": NavigationStack { ResultView(exam: Rehearsal.play("zivilrecht-lastenrad", "j-mittel"), close: {}) }
         case "resultm3": NavigationStack { ResultView(exam: Rehearsal.play("m3-brustschmerz", "m-falsch"), close: {}) }
-        case "trial": NavigationStack { TrialView(usesModel: false) }
+        case "trial": NavigationStack { TrialView(startsWithModel: false) }
+        case "trialmodel": NavigationStack { TrialView(startsWithModel: true) }
         case "autoplay": autoplay
         default: StartView()
         }

@@ -8,7 +8,8 @@ struct TrialView: View {
     @State private var rows: [OwnWordsTrial.Row] = []
     @State private var current: String?
     @State private var work: Task<Void, Never>?
-    var usesModel = true
+    /// For CI: starts at once and writes the report to Documents.
+    var startsWithModel: Bool?
     private let trial = try? OwnWordsTrial()
 
     var body: some View {
@@ -31,7 +32,7 @@ struct TrialView: View {
         }
         .foregroundStyle(Side.onCandidate).background(Side.candidate).tint(Side.onCandidate)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
-        .task { if !usesModel { start(model: false) } }
+        .task { if let startsWithModel { start(model: startsWithModel) } }
         .onDisappear { work?.cancel() }
     }
 
@@ -56,6 +57,12 @@ struct TrialView: View {
                 rows.append(await trial.run(i, finder: finder))
             }
             current = nil
+            #if DEBUG
+            if startsWithModel == true {
+                let text = "availability: \(AppleFinder.availability)\n" + OwnWordsTrial.report(rows, device: "simulator")
+                try? text.write(to: URL.documentsDirectory.appending(path: "trialmodel.txt"), atomically: true, encoding: .utf8)
+            }
+            #endif
         }
     }
 }

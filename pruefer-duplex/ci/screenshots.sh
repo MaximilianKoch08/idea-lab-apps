@@ -72,6 +72,13 @@ for scene in $SCENES; do
     cat "$FILE" | tee "shots/autoplay.txt" || true; echo
     grep -q "autoplay OK" "$FILE" || { echo "::error::the typed exam did not run through"; FAILED=1; }
     xcrun simctl io "$UDID" screenshot "shots/$SHOT-$scene-end.png"
+  elif [ "$name" = trialmodel ]; then
+    # Only informative: a simulator may claim to have the model and still not answer.
+    shoot "$scene" 8 -screenshotScene trialmodel
+    FILE="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents/trialmodel.txt"
+    for _ in $(seq 1 80); do [ -f "$FILE" ] && break; sleep 4; done
+    cat "$FILE" | tee "shots/trialmodel.txt" || echo "no report"
+    xcrun simctl io "$UDID" screenshot "shots/$SHOT-$scene-end.png"
   else
     shoot "$scene" 5 -screenshotScene "$name"
   fi

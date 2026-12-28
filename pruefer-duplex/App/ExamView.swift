@@ -15,9 +15,9 @@ struct ExamView: View {
     @FocusState private var typing: Bool
 
     private var share: CGFloat {
-        if reduceMotion || typeSize.isAccessibilitySize { return 0.5 }
+        if reduceMotion || typeSize.isAccessibilitySize { return typing ? 0.4 : 0.5 }
         switch model.phase {
-        case .listening: return typing ? 0.44 : 0.4
+        case .listening: return typing ? 0.42 : 0.4
         case .considering: return 0.48
         case .examiner where model.cutIn: return 0.7
         default: return 0.6
@@ -32,8 +32,8 @@ struct ExamView: View {
             GeometryReader { g in
                 VStack(spacing: 0) {
                     examiner.frame(height: g.size.height * share)
-                    VoiceEdge(level: model.phase == .listening && model.mode == .speak ? model.level : 0, color: ground)
-                    candidate.frame(maxHeight: .infinity)
+                    VoiceEdge(level: model.phase == .listening && model.mode == .speak ? model.level : 0, color: ground).background(Side.candidate)
+                    candidate.frame(maxHeight: .infinity).background(Side.candidate)
                 }
             }
             .background { VStack(spacing: 0) { ground; Side.candidate }.ignoresSafeArea() }
@@ -55,17 +55,19 @@ struct ExamView: View {
 
     private var examiner: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Panel(seats: model.examCase.sitze, speaker: model.examCase.sprecher)
+            // With the keyboard up there is only room for the question.
+            if !typing { Panel(seats: model.examCase.sitze, speaker: model.examCase.sprecher) }
             HStack {
                 Text(model.cutIn ? "Unterbrechung, Frage \(model.questionNumber)" : "Frage \(model.questionNumber)").font(.subheadline.weight(.semibold))
                 Spacer()
+                if typing { Button { model.switchMode() } label: { Image(systemName: "mic.fill").frame(width: 44, height: 44) }.accessibilityLabel("Sprechen") }
                 Button { showsFacts = true } label: { Image(systemName: "doc.text").frame(width: 44, height: 44) }.accessibilityLabel("Sachverhalt lesen")
                 Button { model.pause() } label: { Image(systemName: "pause.fill").frame(width: 44, height: 44) }.accessibilityLabel("Prüfung anhalten")
             }
             .foregroundStyle(Side.onExaminer).padding(.top, 4)
             Spacer(minLength: 4)
             ScrollView {
-                Text(model.line).font(.examiner(model.phase == .listening ? .title3 : .title)).fontWeight(.medium)
+                Text(model.line).font(.examiner(model.phase == .listening ? .title3 : model.cutIn ? .largeTitle : .title)).fontWeight(.medium)
                     .foregroundStyle(Side.onExaminer).frame(maxWidth: .infinity, alignment: .leading)
                     .contentTransition(.opacity).textSelection(.enabled)
             }
@@ -96,17 +98,23 @@ struct ExamView: View {
     @ViewBuilder private var words: some View {
         if model.phase == .examiner, let cut = model.cutOff {
             // The sentence ends where the examiner came in.
-            Text(cut.split(separator: " ").suffix(16).joined(separator: " ") + " –").font(.title3).lineLimit(typeSize.isAccessibilitySize ? 3 : 5)
-                .truncationMode(.head).accessibilityLabel("Sie wurden unterbrochen bei: " + cut)
+            Text(tail(of: cut) + " –").font(.title3).fixedSize(horizontal: false, vertical: true)
+               .accessibilityLabel("Sie wurden unterbrochen bei: " + cut)
         } else if model.phase == .preparing {
             ProgressView().tint(Side.onCandidate)
         } else {
-            ScrollView {
-                Text(shown).font(.title3).foregroundStyle(model.heard.isEmpty ? Side.onCandidateDim : Side.onCandidate)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            // Starts right below the edge; a long answer scrolls with the newest words in view.
+            let said = Text(shown).font(.title3).foregroundStyle(model.heard.isEmpty ? Side.onCandidateDim : Side.onCandidate)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ViewThatFits(in: .vertical) {
+                said
+                ScrollView { said }.defaultScrollAnchor(.bottom)
             }
-            .defaultScrollAnchor(.bottom).scrollBounceBehavior(.basedOnSize)
         }
+    }
+    private func tail(of cut: String) -> String {
+        let words = cut.split(separator: " "), keep = typeSize.isAccessibilitySize ? 5 : 14
+        return (words.count > keep ? "… " : "") + words.suffix(keep).joined(separator: " ")
     }
     private var shown: String {
         switch model.phase {
@@ -118,7 +126,7 @@ struct ExamView: View {
 
     private var typed: some View {
         TextField("Ihre Antwort", text: $model.draft, prompt: Text("Sie haben das Wort.").foregroundStyle(Side.onCandidateDim), axis: .vertical)
-            .font(.title3).focused($typing).lineLimit(1...8).tint(Side.warning)
+            .font(.title3).focused($typing).lineLimit(1...4).tint(Side.warning)
     }
 
     private var paused: some View {
@@ -130,17 +138,31 @@ struct ExamView: View {
         }
     }
 
-    private var controls: some View {
-        VStack(spacing: 10) {
-            Button("Antwort beenden") { model.finishAnswer() }.buttonStyle(TableButton())
-                .disabled(model.phase != .listening || (model.mode == .type && model.draft.isEmpty))
-            HStack(spacing: 10) {
-                Button("Weiß ich nicht") { model.giveUp() }.buttonStyle(TableButton(kind: .outline)).disabled(model.phase != .listening)
-                Button { model.switchMode() } label: { Label(model.mode == .speak ? "Tippen" : "Sprechen", systemImage: model.mode == .speak ? "keyboard" : "mic.fill") }
-                    .buttonStyle(TableButton(kind: .outline)).disabled(model.phase != .listening)
+    @ViewBuilder private var controls: some View {
+        Group {
+            switch model.phase {
+            case .examiner: Button("Gleich antworten") { model.skipVoice() }.buttonStyle(TableButton(kind: .outline))
+            case .listening where typing:
+                HStack(spacing: 10) { dontKnow; done }
+            case .listening:
+                done
+                HStack(spacing: 10) { dontKnow; switchMode }
+            default: EmptyView()
             }
         }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+    private var done: some View {
+        Button(typing ? "Beenden" : "Antwort beenden") { model.finishAnswer() }.buttonStyle(TableButton()).disabled(model.mode == .type && model.draft.isEmpty)
+    }
+    private var dontKnow: some View { Button("Weiß ich nicht") { model.giveUp() }.buttonStyle(TableButton(kind: .outline)) }
+    private var switchMode: some View {
+        let speaks = model.mode == .speak
+        return Button { model.switchMode() } label: {
+            if typeSize.isAccessibilitySize { Image(systemName: speaks ? "keyboard" : "mic.fill") }
+            else { Label(speaks ? "Tippen" : "Sprechen", systemImage: speaks ? "keyboard" : "mic.fill") }
+        }
+        .buttonStyle(TableButton(kind: .outline)).accessibilityLabel(speaks ? "Tippen" : "Sprechen")
     }
 }
 
