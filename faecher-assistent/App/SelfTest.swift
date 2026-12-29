@@ -326,10 +326,10 @@ enum SelfTest {
     }
 
     private static func isGreen(_ image: UIImage, _ p: CGPoint) -> Bool {
-        var px = [UInt8](repeating: 0, count: 4)
-        guard let cg = image.cgImage, let c = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        guard let cg = image.cgImage, let c = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
         let w = CGFloat(cg.width), h = CGFloat(cg.height), x = p.x / image.size.width * w, y = p.y / image.size.height * h
         c.draw(cg, in: CGRect(x: -x, y: y - h + 1, width: w, height: h))
+        guard let px = c.data?.assumingMemoryBound(to: UInt8.self) else { return false }
         return px[1] > px[0] + 20 && px[0] < 90
     }
 
