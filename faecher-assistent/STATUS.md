@@ -379,7 +379,10 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
     **touch tests** (`UITests/`, job `touch`: finger scrolls, draws, undo/redo, types, moves a picture, two side by side, search).
     `gh workflow run … -f scenes=selftest` (or `touch`, `stress`) runs only that part. Measured in the simulator, debug build:
     359 pictures in 6 s of scrolling, longest gap 19 ms; one more stroke with 6,000 on the canvas 2.4 ms, with 15,000 6.9 ms.
-    After a cold start the simulator's first ink can take up to 12 s (8 of 8 starts showed it in the end).
+  - **Found by looking at a screenshot without ink**: several `PKDrawing.image` calls at once on Swift's shared threads hung
+    PencilKit for good, the open canvas included (8 of 8 starts on the 3-core runner; `sample` showed MetalKit waiting for a
+    free thread). All pictures of strokes now go through `InkPictures`, one after the other on their own queue: 8 of 8 fine
+    (run 52637832801). Never call `PKDrawing.image` from a `Task`. `stress` repeats that check.
   - Fresh critic, 15 findings. Taken up: 1 to 13 and most of 15. Left: 14 (sync, backup, a real model answer), pages have no
     trash (deleting one asks first), the white strip behind the iPad's status bar.
   - Not testable here: ⌘Z (the simulator doesn't pass it on), the model's second look, everything about a real Pencil.
