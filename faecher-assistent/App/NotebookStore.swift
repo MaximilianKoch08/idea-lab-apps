@@ -208,7 +208,7 @@ enum InkReader {
         // Highlighter strokes lie over the words and only confuse the reading.
         let written = PKDrawing(strokes: drawing.strokes.filter { $0.ink.inkType != .marker })
         guard !written.strokes.isEmpty else { return "" }
-        let image: CGImage? = await Task.detached(priority: .utility) {
+        let image: CGImage? = await InkPictures.make {
             let area = CGRect(origin: .zero, size: size).union(written.bounds.insetBy(dx: -8, dy: -8))
             var out: CGImage?
             UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
@@ -224,7 +224,7 @@ enum InkReader {
                 }.cgImage
             }
             return out
-        }.value
+        }
         guard let image else { return "" }
         return await TextRecognizer.recognize(image)
     }

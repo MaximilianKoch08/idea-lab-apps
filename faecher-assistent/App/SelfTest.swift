@@ -296,6 +296,17 @@ enum SelfTest {
             w.removeFromSuperview()
         }
 
+        // Many pictures of ink at once, next to a canvas that draws. This stood still for good before (`InkPictures`).
+        let done = await withTaskGroup(of: Int.self) { g in
+            for id in ids { g.addTask { @MainActor in await PageRenderer.image(n.notebook!.pages.first { $0.id == id }!, note: n.id, ink: ink, width: 92, scale: 3).size.width > 1 ? 1 : 0 } }
+            g.addTask { try? await Task.sleep(for: .seconds(60)); return -1000 }
+            var sum = 0
+            for await one in g { sum += one; if sum == ids.count || sum < 0 { break } }
+            g.cancelAll()
+            return sum
+        }
+        check("many page pictures at once", done == ids.count, "\(done)")
+
         heard.ink = []
         v.show(ids[20], animated: false)
         for _ in 0..<40 where !v.live.contains(ids[20]) { try? await Task.sleep(for: .milliseconds(100)) }

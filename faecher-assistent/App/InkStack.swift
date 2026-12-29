@@ -2,6 +2,23 @@ import PencilKit
 import UIKit
 import FaecherCore
 
+/// Pictures of strokes. PencilKit makes them by waiting for the graphics chip, and to load its paper texture it needs a
+/// free thread of the system meanwhile. Several at once on Swift's few shared threads left none: everything stood still
+/// for good, the canvas included. So they are made one after the other, on threads of their own.
+enum InkPictures {
+    private static let small = DispatchQueue(label: "de.maxkoch.faecher.schriftbilder", qos: .userInitiated)
+    /// A whole notebook as a PDF takes seconds; the page pictures don't wait for it.
+    private static let export = DispatchQueue(label: "de.maxkoch.faecher.pdfausgabe", qos: .userInitiated)
+
+    static func make<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { c in small.async { c.resume(returning: autoreleasepool(invoking: work)) } }
+    }
+
+    static func export<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { c in export.async { c.resume(with: Result(catching: work)) } }
+    }
+}
+
 /// One long notebook, one canvas: the pages' strokes are put together into one drawing and taken apart again.
 /// The files stay one per page (`InkStore`).
 enum InkStack {
