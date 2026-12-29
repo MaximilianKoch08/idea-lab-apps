@@ -472,33 +472,47 @@ private struct NotebookSearch: View {
     @State private var query = ""
 
     var body: some View {
-        let note = store.note(noteID)
-        let hits = note.map { n in var n = n; n.title = ""; return FileSearch.hits(query, in: [n], perFile: 200, limit: 200) } ?? []
+        let found: [SearchHit] = hits
         NavigationStack {
-            List(hits) { h in
-                Button { pick(h.page ?? 1) } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Seite \(h.page ?? 1)").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                        MarkedText(text: h.snippet, query: query).font(.subheadline).foregroundStyle(Palette.muted)
-                    }
-                }
-                .listRowBackground(Palette.card)
-            }
+            List { ForEach(found) { h in row(h) } }
             .scrollContentBackground(.hidden)
             .background(Palette.paper)
-            .overlay {
-                if hits.isEmpty {
-                    if query.isEmpty { Text("Findet getippten und gedruckten Text, Text in Bildern und deine Handschrift.").font(.subheadline).foregroundStyle(Palette.muted).multilineTextAlignment(.center).padding(32) }
-                    else { ContentUnavailableView.search(text: query) }
-                }
-            }
+            .overlay { if found.isEmpty { nothing } }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Im Heft suchen")
-            .navigationTitle(note?.title ?? "")
+            .navigationTitle(store.note(noteID)?.title ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
         }
         .onAppear { store.syncNotebookTexts() }
         .presentationDetents([.medium, .large])
+    }
+
+    /// The pages only: that the name fits is no news in the notebook itself.
+    private var hits: [SearchHit] {
+        guard var note = store.note(noteID) else { return [] }
+        note.title = ""
+        return FileSearch.hits(query, in: [note], perFile: 200, limit: 200)
+    }
+
+    private func row(_ h: SearchHit) -> some View {
+        let page: Int = h.page ?? 1
+        return Button { pick(page) } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Seite \(page)").font(.subheadline).bold().foregroundStyle(Palette.ink)
+                MarkedText(text: h.snippet, query: query).font(.subheadline).foregroundStyle(Palette.muted)
+            }
+        }
+        .listRowBackground(Palette.card)
+    }
+
+    @ViewBuilder
+    private var nothing: some View {
+        if query.isEmpty {
+            Text("Findet getippten und gedruckten Text, Text in Bildern und deine Handschrift.")
+                .font(.subheadline).foregroundStyle(Palette.muted).multilineTextAlignment(.center).padding(32)
+        } else {
+            ContentUnavailableView.search(text: query)
+        }
     }
 }
 
