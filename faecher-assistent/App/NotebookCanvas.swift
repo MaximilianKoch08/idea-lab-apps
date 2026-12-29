@@ -131,7 +131,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
     /// This many strokes at once keep the canvas quick; a normal notebook has fewer altogether.
     private let budget: Int
 
-    init(noteID: UUID, pages: [NotebookPage], ink: InkStore, canWrite: Bool, start: UUID? = nil, budget: Int = 6000) {
+    init(noteID: UUID, pages: [NotebookPage], ink: InkStore, canWrite: Bool, start: UUID? = nil, budget: Int = 12_000) {
         self.noteID = noteID
         self.pages = pages
         self.ink = ink

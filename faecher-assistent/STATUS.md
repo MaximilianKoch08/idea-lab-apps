@@ -350,6 +350,41 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
   - Fresh critic, 14 findings, all taken up. Left open: text box undo and keyboard scrolling are written but untested; the
     import check sheet still hangs on the detail column (could close when an iPad window shrinks).
 
+- 29 Dec 2026 (run 14, Idea HQ; Max: close the Goodnotes gaps, smooth scrolling "very important", a tab with all files per
+  subject). Built on branch `dateien`, merged to main. @@RUN@@
+  - **One long canvas** (`NotebookCanvas.swift`, replaces `PageCanvas.swift`): one `PKCanvasView` is the scroll view for the
+    whole notebook. `InkStack` puts the pages' strokes together and takes them apart again; files stay one per page. One new
+    stroke takes a fast path; erasing, lasso, paste and undo are compared 0.3 s later off the main thread. Pages below the ink
+    (`SheetView`: paper made of layers, PDF pages rendered by the `PDFPrinter` actor) and typed text and pictures above it
+    (`ObjectLayer.swift`) exist only around the visible part. Core: `PageStack` (layout, whose stroke, which pages are live).
+    Notebooks over 6,000 strokes keep only the pages around the open one live; the others show a picture of their ink until
+    scrolling rests, then the strokes take over (this empties the undo history).
+  - **Pictures on a page** (`PagePicture`, files `<id>.jpg` in the note's folder): photo, scan, clipboard, drag and drop; move,
+    corner to resize, turn, delete, undo. Text in them is read and searchable. No cropping.
+  - **Search**: field over all files and deadlines above the subjects, one inside each "Dateien" tab, one in a notebook. Core
+    `FileSearch`: all words on one page, umlauts and capitals don't matter; a hit opens the file at its page.
+  - **Side by side** (iPad, `Desk.swift`): two notebooks, a file and the assistant, divider to drag. Never the same file twice.
+  - **Tab "Dateien"** (was Notizen): PDFs and photos become pages to write on, .txt an editable note, everything else is kept as it
+    is (`NoteSource.file`, Quick Look), text of .docx/.pptx/.rtf is read (`OfficeText`, own small zip reader). Per file "Für den
+    Assistenten sperren". "Zuletzt gelöscht" for 30 days (`AppData.trash`). The old import of text only is gone.
+  - **What the assistant reads**: never all files. The app's search picks at most six places; if the model finds no answer there
+    it may name up to five other search words and the app looks once more (`GroundedTutor.secondLook`, only file names go to the
+    model for that). Under an answer: "Gelesen: 2 von 14 Dateien, 310 von 12.400 Wörtern". One file can be chosen alone.
+    Source lines open the file at the page (`SourceRef`), on the iPad beside the chat.
+  - **Saving** while writing happens beside the main thread (`DiskWriter`: turns, so an older version never replaces a newer one).
+  - A finger scrolls by default, also on the iPhone; writing with it is a button.
+  - `schemaVersion` 5.
+  - Tests: self-test extended (long canvas, thick notebooks, pictures, files, trash, scrolling through 60 PDF pages), new
+    **touch tests** (`UITests/`, job `touch`: finger scrolls, draws, undo/redo, types, moves a picture, two side by side, search).
+    `gh workflow run … -f scenes=selftest` (or `touch`) runs only that part.
+  - Fresh critic, 15 findings. Taken up: 1 to 13 and most of 15. Left: 14 (sync, backup, a real model answer), pages have no
+    trash (deleting one asks first), the white strip behind the iPad's status bar.
+  - Not testable here: ⌘Z (the simulator doesn't pass it on), the model's second look, everything about a real Pencil.
+
+## Critic verdict (run 14, before fixes)
+"Not yet next to Goodnotes. The gaps are trust and the assistant, not the pen": undo that took typed text along, a finger that
+drew on scripts while scrolling, saving that could stutter, no sync, no backup, no answer from the model ever seen.
+
 ## Critic verdict (run 13, before fixes)
 "A usable organiser with a basic handwriting page, but nobody should trust it with a semester of notes until 1 to 6 are
 fixed." 1 to 6 (memory with long PDFs, silent save failures, undo hitting the wrong thing, deletes without a way back,
@@ -374,14 +409,12 @@ Of the critic's open points, widget, automatic refresh and iPad layout are done 
 first-launch card is a stock "3 steps + 2 buttons" pattern.
 
 ## Next (builder can do)
-- **Goodnotes gaps, in this order** (critic, 29 Dec):
-  1. Page flow: scroll through pages instead of one page at a time with a hard cut.
-  2. Pictures on a page: photo of the board, screenshot, scan; move, resize, crop.
-  3. A search field over all notes, and folders or a cover grid.
-  4. Sync between iPad and iPhone (iCloud, free; needs an iCloud container in Max's Apple account).
-  5. Two things side by side: second window or tabs (check first that two windows can't write the same page).
-  Later: tape for flashcard-style hiding, audio recording, tables in typed notes. Shapes and "copy as text" come with
-  Apple's palette or not at all: check on a device.
+- **Goodnotes gaps that are left**:
+  1. Sync between iPad and iPhone (iCloud, free; needs an iCloud container in Max's Apple account).
+  2. "Alles sichern": one export of all files. Trash for single pages.
+  3. Cropping pictures, tape for flashcard-style hiding, audio recording, tables in typed notes, folders inside a subject.
+  4. Write on Word and PowerPoint files (render them to PDF with WebKit and check how faithful that is).
+- Undo across a swap in notebooks over 6,000 strokes: measure on a real iPad, then raise the budget (`NotebookCanvasView.init`).
 - **On a real iPad with a Pencil (Max)**: writing feel and delay, palm rejection, finger scrolls after the first Pencil touch,
   palette over the page's end, zoom while writing, text box above the keyboard, undo in text boxes, Scribble into a typed
   note, a 100-page script, how well real handwriting is read.

@@ -100,6 +100,14 @@ for t in r["threads"]:
 PY
     done
     if ! grep -q "^done" "$RESULT" || grep -q "^FAIL" "$RESULT"; then echo "::error::selftest failed on $DEVICE"; SELFTEST_FAILED=1; fi
+  elif [ "$scene" = stress ]; then
+    # On demand: does the ink of a notebook always appear, and how soon after a cold start?
+    for i in 1 2 3 4 5 6 7 8; do
+      xcrun simctl launch "$UDID" "$BUNDLE" "${GERMAN[@]}" -screenshotScene heft -heft.finger 2
+      for t in 1 2 3; do sleep 6; xcrun simctl io "$UDID" screenshot "shots/$SHOT-stress-$i-$t.png" >/dev/null 2>&1; done
+      quit
+    done
+    ls -l shots/$SHOT-stress-* | awk '{print $5, $NF}'
   elif [[ "$scene" =~ ^(heft|notiz|daneben|dateien) ]]; then
     shoot "$scene" 9 -screenshotScene "$scene" -heft.finger $([ "$SHOT" = ipad ] && echo 2 || echo 1)
   else
