@@ -25,39 +25,13 @@ struct FaecherApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(initialTab: RootView.tab(for: scene), openSubjectPart: RootView.subjectPart(for: scene),
-                     showImportPreview: scene == "noteimport", noteScene: scene)
+            RootView(initialTab: RootView.tab(for: scene), openSubjectPart: RootView.subjectPart(for: scene), noteScene: scene)
                 .environment(store)
                 .tint(Palette.accent)
                 .task {
-                    // Screenshot scene "ask": a real question, answered by whatever this device can run.
                     #if DEBUG
-                    if scene == "ticked", let open = store.data.deadlines.first(where: { $0.title.hasPrefix("Protokoll") }) {
-                        store.tickOffFromOverview(open)
-                    }
+                    if let scene { await ScreenshotScenes.run(scene, store) }
                     #endif
-                    #if DEBUG
-                    if scene == "selftest" { await SelfTest.run() }
-                    // A PDF opened to write on, zoomed in: print, strokes and paper have to lie on each other.
-                    if scene == "heftpdf", let first = store.data.subjects.first,
-                       let n = store.addNotebook(subject: first.id, pdf: SelfTest.worksheet(pages: 4), title: "Übungsblatt Tangenten") {
-                        store.inkChanged(SampleInk.worksheetAnswer, page: n.notebook!.pages[0].id, note: n.id)
-                        store.openNote = n
-                    }
-                    // Scene "heftfrage": the example's strokes are really read, then a question is asked about them.
-                    if scene == "heftfrage", let first = store.data.subjects.first {
-                        await store.finishReading(atMost: .seconds(30))
-                        let read = store.data.notes.first { $0.isNotebook }?.notebook?.pages.first?.handwriting ?? ""
-                        try? read.write(to: URL.documentsDirectory.appending(path: "handwriting.txt"), atomically: true, encoding: .utf8)
-                        await store.ask("Wie stelle ich die Gleichung der Tangente auf?", subject: first)
-                        await store.ask("Und was muss ich dabei einsetzen?", subject: first)
-                    }
-                    #endif
-                    guard scene == "ask", let first = store.data.subjects.first else { return }
-                    #if DEBUG
-                    await ModelLog.probe()
-                    #endif
-                    await store.ask("Welchen Fehler macht man bei der Kettenregel oft?", subject: first)
                 }
         }
         .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) {
@@ -74,47 +48,30 @@ struct RootView: View {
     @State var selection: Tab
     /// Screenshot scenes "chat" and "grades": the first subject opens on that part.
     let openSubjectPart: SubjectDetailView.Part?
-    /// Screenshot scene: the check-before-saving sheet after a PDF import, with sample recognised text.
-    let showImportPreview: Bool
-    /// Screenshot scenes "heft", "heftzoom" and "notiz": open the example notebook or a formatted note.
+    /// Which screenshot scene runs, for the few that set something up in a view.
     let noteScene: String?
-    @State private var previewDraft: Note?
-    @State private var previewNotebook: Note?
-    @State private var incoming: IncomingPDF?
+    @State private var incoming: IncomingFile?
 
-    init(initialTab: Tab, openSubjectPart: SubjectDetailView.Part?, showImportPreview: Bool = false, noteScene: String? = nil) {
+    init(initialTab: Tab, openSubjectPart: SubjectDetailView.Part?, noteScene: String? = nil) {
         self.noteScene = noteScene
         _selection = State(initialValue: initialTab)
         self.openSubjectPart = openSubjectPart
-        self.showImportPreview = showImportPreview
-    }
-
-    private func samplePreview() -> Note? {
-        guard let ma = store.data.subjects.first else { return nil }
-        let pages = [
-            "Analysis Q1 · Herr Albrecht\nAbleitungsregeln im Überblick\nPotenzregel: f(x) = xⁿ ⇒ f'(x) = n·xⁿ⁻¹\n1",
-            "Analysis Q1 · Herr Albrecht\nKettenregel\nFür f(x) = u(v(x)) gilt f'(x) = u'(v(x)) · v'(x).\nMerksatz: äußere Ablei-\ntung mal innere Ableitung.\n2",
-            "Analysis Q1 · Herr Albrecht\nBeispiel: f(x) = (3x² + 1)⁴\nf'(x) = 4·(3x² + 1)³ · 6x = 24x·(3x² + 1)³\n3",
-        ]
-        let cleaned = TextCleanup.clean(pages: pages)
-        return Note(subjectID: ma.id, title: "Folien Analysis", body: cleaned.text, addedAt: store.now,
-                    source: .pdf, pageCount: pages.count, pageStarts: cleaned.pageStarts)
     }
 
     static func tab(for scene: String?) -> Tab {
         switch scene {
-        case "subjects", "chat", "ask", "grades", "noteimport", "notizen", "heft", "heftzoom", "heftpdf", "heftfrage", "notiz": return .subjects
+        case nil, "overview", "ticked", "selftest": return .overview
         case "deadlines": return .deadlines
-        default: return .overview
+        default: return .subjects
         }
     }
 
     static func subjectPart(for scene: String?) -> SubjectDetailView.Part? {
         switch scene {
         case "chat", "ask", "heftfrage": return .fragen
-        case "notizen", "heft", "heftzoom", "heftpdf", "notiz": return .notizen
         case "grades": return .noten
-        default: return nil
+        case nil, "subjects", "suche": return nil
+        default: return .dateien
         }
     }
 
@@ -140,32 +97,26 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
             store.reloadIfNeeded()
         }
-        .sheet(item: $previewDraft) { NoteEditor(note: $0).bigOnPad() }
-        .fullScreenCover(item: $previewNotebook) { NotebookView(noteID: $0.id, startZoom: noteScene == "heftzoom" ? 2.6 : nil) }
         .alert("Gespeicherte Daten", isPresented: loadProblemShown) {
             Button("OK", role: .cancel) { store.loadProblem = nil }
         } message: {
             Text(store.loadProblem ?? "")
         }
-        .noteViewer(Binding(get: { store.openNote }, set: { store.openNote = $0 }), startZoom: noteScene == "heftpdf" ? 2.2 : nil)
-        .sheet(item: $incoming) { pdf in
-            SubjectPicker(pdf: pdf) { subject in
+        .noteViewer(Binding(get: { store.openNote }, set: { store.openNote = $0 }), beside: store.openBeside,
+                    startZoom: noteScene == "heftzoom" ? 2.6 : noteScene == "heftpdf" ? 2.2 : nil)
+        .sheet(item: $incoming) { file in
+            SubjectPicker(file: file) { subject in
                 incoming = nil
-                let new = store.addNotebook(subject: subject, pdf: pdf.data, title: pdf.title)
-                if new == nil { store.loadProblem = "Das PDF ließ sich nicht öffnen. Ist es mit einem Passwort geschützt?" }
-                // The picker has to be gone before the notebook can open.
                 Task {
+                    let added = await store.addFile(file.url, subject: subject)
+                    try? FileManager.default.removeItem(at: file.url)
+                    // The picker has to be gone before the file can open.
                     try? await Task.sleep(for: .milliseconds(500))
-                    store.openNote = new
+                    switch added {
+                    case .added(let n): store.open(n)
+                    case .problem(let p): store.loadProblem = p
+                    }
                 }
-            }
-        }
-        .onAppear {
-            if showImportPreview { previewDraft = samplePreview() }
-            switch noteScene {
-            case "heft", "heftzoom": previewNotebook = store.data.notes.first { $0.isNotebook }
-            case "notiz": previewDraft = store.data.notes.first { $0.format != nil }
-            default: break
             }
         }
         .onOpenURL { url in
@@ -184,19 +135,21 @@ struct RootView: View {
         }
     }
 
-    /// "Öffnen in" from Safari, Files, Mail or Moodle: a PDF to write on. It only needs a subject.
+    /// "Öffnen in" from Safari, Files, Mail or Moodle. The file only needs a subject.
     private func receive(_ url: URL) {
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true).appendingPathComponent(url.lastPathComponent)
         let ok = url.startAccessingSecurityScopedResource()
-        let raw = try? Data(contentsOf: url)
+        try? FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let copied = (try? FileManager.default.copyItem(at: url, to: copy)) != nil
         if ok { url.stopAccessingSecurityScopedResource() }
         if url.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: url) }
-        guard let raw else { store.loadProblem = "Die Datei ließ sich nicht öffnen."; return }
-        guard !store.data.subjects.isEmpty else { store.loadProblem = "Leg zuerst ein Fach an, dann kannst du das PDF dort öffnen."; return }
+        guard copied else { store.loadProblem = "Die Datei ließ sich nicht öffnen."; return }
+        guard !store.data.subjects.isEmpty else { store.loadProblem = "Leg zuerst ein Fach an, dann kannst du die Datei dort ablegen."; return }
         store.savePending()
         store.openNote = nil
         Task {
             try? await Task.sleep(for: .milliseconds(500))
-            incoming = IncomingPDF(title: url.deletingPathExtension().lastPathComponent, data: raw)
+            incoming = IncomingFile(url: copy)
         }
     }
 
@@ -209,7 +162,7 @@ struct RootView: View {
             OverviewView(openSubjects: { selection = .subjects })
                 .tabItem { Label("Übersicht", systemImage: "house") }
                 .tag(Tab.overview)
-            SubjectsView(openFirstPart: openSubjectPart)
+            SubjectsView(openFirstPart: openSubjectPart, query: noteScene == "suche" ? "ableitung" : "")
                 .tabItem { Label("Fächer", systemImage: "books.vertical") }
                 .tag(Tab.subjects)
             DeadlinesView()
@@ -219,16 +172,15 @@ struct RootView: View {
     }
 }
 
-private struct IncomingPDF: Identifiable {
+private struct IncomingFile: Identifiable {
     let id = UUID()
-    let title: String
-    let data: Data
+    let url: URL
 }
 
 private struct SubjectPicker: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
-    let pdf: IncomingPDF
+    let file: IncomingFile
     let pick: (UUID) -> Void
 
     var body: some View {
@@ -242,11 +194,11 @@ private struct SubjectPicker: View {
                 }
             }
             .safeAreaInset(edge: .top) {
-                Text("„\(pdf.title)“ wird ein Heft zum Hineinschreiben. In welches Fach?")
+                Text("In welches Fach soll „\(file.url.lastPathComponent)“?")
                     .font(.subheadline).foregroundStyle(Palette.muted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20)
             }
-            .navigationTitle("PDF öffnen")
+            .navigationTitle("Datei ablegen")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
         }

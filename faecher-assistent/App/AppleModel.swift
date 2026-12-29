@@ -68,6 +68,17 @@ struct OnDeviceGenerator: TextGenerator {
         var stellen: [Int]
     }
 
+    @Generable
+    struct Suchwoerter {
+        @Guide(description: "Ein bis fünf einzelne Suchwörter, die nicht in der Frage stehen")
+        var woerter: [String]
+    }
+
+    func searchWords(instructions: String, prompt: String) async throws -> [String] {
+        let session = LanguageModelSession(instructions: instructions)
+        return try await session.respond(to: prompt, generating: Suchwoerter.self, options: GenerationOptions(temperature: 0.2, maximumResponseTokens: 120)).content.woerter
+    }
+
     func generate(instructions: String, prompt: String) async throws -> GeneratedAnswer {
         // A new session per question: no chat history, so each answer has the whole 4,096-token window.
         // Cancelling the asking task cancels this call (it throws, and the store drops the answer).

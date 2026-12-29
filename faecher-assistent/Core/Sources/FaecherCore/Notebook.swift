@@ -262,4 +262,6 @@ extension Note {
     }
 
     public var isNotebook: Bool { notebook != nil }
+    /// Has a folder of its own: strokes, pictures, a PDF or the stored original.
+    public var hasFiles: Bool { isNotebook || source == .file }
 }

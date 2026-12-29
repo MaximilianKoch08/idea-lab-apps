@@ -194,3 +194,57 @@ final class SecondLookTests: XCTestCase {
         XCTAssertNil(r3.read)
     }
 }
+
+final class PageStackTests: XCTestCase {
+    private func stack() -> PageStack {
+        // A4, a wide slide, A4.
+        PageStack([NotebookPage(), NotebookPage(width: 842, height: 474), NotebookPage()])
+    }
+
+    func testPagesLieInTheMiddleBelowEachOther() {
+        let s = stack()
+        XCTAssertEqual(s.size.width, 842)
+        XCTAssertEqual(s.frames[0], CGRect(x: 123.5, y: 0, width: 595, height: 842))
+        XCTAssertEqual(s.frames[1].minY, 842 + PageStack.gap)
+        XCTAssertEqual(s.size.height, 842 + 474 + 842 + 2 * PageStack.gap)
+        XCTAssertEqual(PageStack([]).size.width, 595)
+    }
+
+    func testWhichPage() {
+        let s = stack()
+        XCTAssertEqual([-50, 0, 841, 844, 854, 1300, 1400, 99_999].map(s.index(at:)), [0, 0, 0, 0, 1, 1, 2, 2])
+        XCTAssertEqual(s.indices(in: CGRect(x: 0, y: 800, width: 100, height: 100)), 0..<2)
+        XCTAssertEqual(s.mostVisible(in: CGRect(x: 0, y: 800, width: 100, height: 500)), 1)
+        XCTAssertEqual(s.mostVisible(in: CGRect(x: 0, y: 100, width: 100, height: 800)), 0)
+        // A stroke in the gap belongs to somebody, but it is on no paper.
+        let gap = CGRect(x: 300, y: 845, width: 20, height: 4)
+        XCTAssertEqual(s.owner(of: gap), 0)
+        XCTAssertFalse(s.touchesPaper(gap))
+        XCTAssertFalse(s.touchesPaper(CGRect(x: 10, y: 100, width: 50, height: 50)))   // left of the A4 page
+        XCTAssertTrue(s.touchesPaper(CGRect(x: 10, y: 900, width: 50, height: 0)))      // a level line on the slide
+        XCTAssertTrue(s.touchesPaper(CGRect(x: 100, y: 100, width: 50, height: 50)))
+    }
+
+    func testWindow() {
+        // Everything fits: everything is live.
+        XCTAssertEqual(PageStack.window(around: 2, weights: [10, 0, 5, 0, 7], budget: 100), 0..<5)
+        // Thick: outwards from the open page, the neighbours always.
+        XCTAssertEqual(PageStack.window(around: 5, weights: Array(repeating: 1000, count: 40), budget: 5000), 3..<8)
+        XCTAssertEqual(PageStack.window(around: 0, weights: Array(repeating: 9000, count: 40), budget: 5000), 0..<2)
+        // A heavy page on one side does not stop the other side.
+        XCTAssertEqual(PageStack.window(around: 2, weights: [9000, 10, 10, 10, 10, 10], budget: 5000), 1..<6)
+        XCTAssertEqual(PageStack.window(around: 0, weights: [], budget: 5), 0..<0)
+    }
+
+    func testSourceLink() {
+        let a = Note(subjectID: UUID(), title: "Folien Analysis", body: ""), b = Note(subjectID: UUID(), title: "Heft, S. 3", body: "")
+        XCTAssertEqual(SourceLink.find("[2] Folien Analysis, S. 4", in: [a, b])?.note, a.id)
+        XCTAssertEqual(SourceLink.find("[2] Folien Analysis, S. 4", in: [a, b])?.page, 4)
+        XCTAssertEqual(SourceLink.find("Folien Analysis", in: [a, b])?.note, a.id)
+        XCTAssertNil(SourceLink.find("Folien Analysis", in: [a, b])?.page)
+        XCTAssertEqual(SourceLink.find("Heft, S. 3", in: [a, b])?.note, b.id)
+        XCTAssertNil(SourceLink.find("Heft, S. 3", in: [a, b])?.page)
+        XCTAssertEqual(SourceLink.find("[1] Heft, S. 3, S. 12", in: [a, b])?.page, 12)
+        XCTAssertNil(SourceLink.find("Gelöscht, S. 1", in: [a, b]))
+    }
+}

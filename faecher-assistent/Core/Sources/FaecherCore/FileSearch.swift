@@ -61,6 +61,12 @@ public enum FileSearch {
         return Array((named + rest).prefix(limit))
     }
 
+    /// All words are in this one text (a deadline's title).
+    public static func found(_ query: String, in text: String) -> Bool {
+        let words = words(query), folded = fold(text)
+        return !words.isEmpty && words.allSatisfy(folded.contains)
+    }
+
     private static func count(_ words: [String], _ line: String) -> Int { words.filter(line.contains).count }
 
     static func pages(of n: Note) -> [(page: Int, lines: [String])] {

@@ -1,36 +1,50 @@
 import SwiftUI
 import FaecherCore
 
-func originLabel(_ n: Note) -> String? {
+/// What kind of file it is, in a word: "PDF · 12 Seiten".
+func originLabel(_ n: Note) -> String {
     let pages = (n.pageCount ?? 0) > 1 ? " · \(n.pageCount ?? 0) Seiten" : ""
     switch n.source {
     case .pdf: return "Text aus PDF" + pages
-    case .photo: return "Aus Foto" + pages
-    case .scan: return "Gescannt" + pages
-    case .notebook:
-        let onPDF = n.notebook?.pages.contains { $0.pdfPage != nil } == true
-        return (onPDF ? "Heft auf PDF" : "Heft") + pages
-    default: return nil
+    case .photo: return (n.isNotebook ? "Foto" : "Text aus Foto") + pages
+    case .scan: return (n.isNotebook ? "Scan" : "Gescannter Text") + pages
+    case .notebook: return (n.notebook?.pages.contains { $0.pdfPage != nil } == true ? "PDF" : "Heft") + pages
+    case .file:
+        let ext = (n.fileName as NSString?)?.pathExtension.lowercased() ?? ""
+        let name = ["docx": "Word", "doc": "Word", "pptx": "PowerPoint", "ppt": "PowerPoint", "xlsx": "Excel", "xls": "Excel"][ext] ?? ext.uppercased()
+        return (name.isEmpty ? "Datei" : name) + (["pptx"].contains(ext) ? pages.replacingOccurrences(of: "Seiten", with: "Folien") : pages)
+    default: return "Notiz"
     }
 }
 
 extension View {
-    /// Opens a note the way it is made: a notebook fills the screen, a typed note comes as a sheet (a big one on iPad).
-    func noteViewer(_ note: Binding<Note?>, startZoom: CGFloat? = nil) -> some View { modifier(NoteViewer(note: note, startZoom: startZoom)) }
+    /// Opens a file. iPad: on the whole screen, with room for a second one beside it. iPhone: notebooks and documents
+    /// on the whole screen, a typed note as a sheet.
+    func noteViewer(_ note: Binding<Note?>, beside: DeskItem? = nil, startZoom: CGFloat? = nil) -> some View {
+        modifier(NoteViewer(note: note, beside: beside, startZoom: startZoom))
+    }
 }
 
 private struct NoteViewer: ViewModifier {
     @Binding var note: Note?
+    let beside: DeskItem?
     let startZoom: CGFloat?
 
-    private func only(notebook: Bool) -> Binding<Note?> {
-        Binding(get: { note?.isNotebook == notebook ? note : nil }, set: { if $0 == nil { note = nil } })
+    private func only(typed: Bool) -> Binding<Note?> {
+        Binding(get: { note?.hasFiles == !typed ? note : nil }, set: { if $0 == nil { note = nil } })
     }
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content
-            .sheet(item: only(notebook: false)) { NoteEditor(note: $0).bigOnPad() }
-            .fullScreenCover(item: only(notebook: true)) { NotebookView(noteID: $0.id, startZoom: startZoom) }
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            content.fullScreenCover(item: $note) { DeskView(first: $0, beside: beside, startZoom: startZoom) }
+        } else {
+            content
+                .sheet(item: only(typed: true)) { NoteEditor(note: $0) }
+                .fullScreenCover(item: only(typed: false)) { n in
+                    if n.isNotebook { NotebookView(noteID: n.id, startZoom: startZoom) } else { FilePreview(noteID: n.id) }
+                }
+        }
     }
 }
 
@@ -41,7 +55,7 @@ extension View {
     }
 }
 
-/// One row in a subject's notes: a small first page for notebooks, the first lines for text.
+/// One file in a list: a small first page or a symbol, what it is and how it begins.
 struct NoteRow: View {
     @Environment(Store.self) private var store
     let note: Note
@@ -60,16 +74,23 @@ struct NoteRow: View {
                 .aspectRatio(first.width / first.height, contentMode: .fit)
                 .frame(width: 46)
                 .overlay(Rectangle().stroke(Palette.rule, lineWidth: 1))
-                .task(id: "\(first.id)\(store.ink.revision(first.id))\(first.paper.rawValue)\(first.texts.hashValue)\(first.pdfPage ?? -1)") {
+                .task(id: "\(first.id)\(store.ink.revision(first.id))\(first.paper.rawValue)\(first.texts.hashValue)\(first.pictures.hashValue)\(first.pdfPage ?? -1)") {
                     cover = PageRenderer.image(first, note: note.id, ink: store.ink, width: 46, scale: 3)
                 }
                 .accessibilityHidden(true)
+            } else {
+                Image(systemName: note.symbol).font(.title3).foregroundStyle(Palette.muted)
+                    .frame(width: 46, height: 46)
+                    .background(Palette.paper, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(note.title.isEmpty ? "Ohne Titel" : note.title).font(.headline).foregroundStyle(Palette.ink)
-                if let origin = originLabel(note) {
-                    Text(origin).font(.caption).foregroundStyle(Palette.muted)
+                HStack(spacing: 6) {
+                    Text(originLabel(note))
+                    if !note.isReadByAssistant { Label("Assistent liest es nicht", systemImage: "eye.slash").labelStyle(.titleAndIcon) }
                 }
+                .font(.caption).foregroundStyle(Palette.muted)
                 if !note.body.isEmpty {
                     Text(preview).font(.subheadline).foregroundStyle(Palette.muted).lineLimit(2)
                 }
@@ -81,8 +102,7 @@ struct NoteRow: View {
     }
 }
 
-/// Typed notes and recognised text. Typed notes save themselves while typing; text fresh from a photo or PDF is
-/// checked first and only kept with "Sichern".
+/// Typed notes, which save themselves while typing. Also text an earlier version took out of a photo or PDF.
 struct NoteEditor: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -91,39 +111,17 @@ struct NoteEditor: View {
     @State private var pendingSave: Task<Void, Never>?
     @State private var changed = false
     private let original: Note
-    /// Extra line from the import, e.g. which PDF pages were not read.
-    private let notice: String?
+    @Environment(\.desk) private var desk
 
-    init(note: Note, notice: String? = nil) {
+    init(note: Note) {
         _note = State(initialValue: note)
         original = note
-        self.notice = notice
     }
 
     private var isStored: Bool { store.data.notes.contains { $0.id == note.id } }
-    private var isImport: Bool { originLabel(original) != nil }
-    /// Not kept yet: "Abbrechen" and "Sichern".
-    private var needsCheck: Bool { isImport && !isStored }
-
-    /// Shown above recognised text: where it came from, and on first import a hint to check it.
-    private var originHint: String? {
-        guard let origin = originLabel(note) else { return nil }
-        guard needsCheck else { return origin }
-        let kept = note.source == .pdf ? "Die Datei selbst wird nicht gespeichert." : "Die Bilder selbst werden nicht gespeichert."
-        let base = "\(origin). Erkannter Text, bitte kurz prüfen. \(kept)"
-        return notice.map { base + " " + $0 } ?? base
-    }
-
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if let hint = originHint {
-                    Text(hint)
-                        .font(.footnote)
-                        .foregroundStyle(Palette.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 20).padding(.top, 10)
-                }
                 TextField("Titel, z. B. Kettenregel", text: $note.title)
                     .font(.title3.weight(.semibold))
                     .padding(.horizontal, 20).padding(.vertical, 12)
@@ -131,6 +129,9 @@ struct NoteEditor: View {
                 Divider()
                 editor
             }
+            // On a big screen lines as long as the screen can't be read.
+            .frame(maxWidth: 820)
+            .frame(maxWidth: .infinity)
             .background(Palette.card)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if !store.isReadOnly { FormatBar(controller: controller) }
@@ -138,7 +139,6 @@ struct NoteEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { bar }
         }
-        .interactiveDismissDisabled(needsCheck)
         .onDisappear { saveNow() }
     }
 
@@ -162,21 +162,15 @@ struct NoteEditor: View {
 
     @ToolbarContentBuilder
     private var bar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            if needsCheck { Button("Abbrechen") { dismiss() } }
-        }
-        ToolbarItem(placement: .confirmationAction) {
-            if needsCheck {
-                Button("Sichern") { keep(); dismiss() }
-                    .disabled(note.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            } else {
-                Button("Fertig") { dismiss() }
-            }
+        if desk.close != nil {
+            ToolbarItem(placement: .topBarLeading) { DeskCloseButton() }
+            ToolbarItem(placement: .topBarTrailing) { DeskSplitButton() }
+        } else {
+            ToolbarItem(placement: .confirmationAction) { DeskCloseButton() }
         }
     }
 
     private func edited() {
-        guard !needsCheck else { return }
         changed = true
         pendingSave?.cancel()
         pendingSave = Task { @MainActor in
@@ -187,7 +181,7 @@ struct NoteEditor: View {
 
     private func saveNow() {
         pendingSave?.cancel()
-        guard changed, !needsCheck else { return }
+        guard changed else { return }
         let isEmpty = (note.title + note.body).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         // A new note nobody wrote in leaves nothing behind.
         if isEmpty, !isStored { return }

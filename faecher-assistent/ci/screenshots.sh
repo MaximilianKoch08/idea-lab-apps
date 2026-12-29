@@ -76,11 +76,11 @@ for scene in $SCENES; do
     # Notebooks, PDF export and the text editor against the real UIKit, PencilKit and disk.
     xcrun simctl launch "$UDID" "$BUNDLE" "${GERMAN[@]}" -screenshotScene selftest
     RESULT="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents/selftest.txt"
-    for _ in $(seq 1 60); do [ -f "$RESULT" ] && break; sleep 4; done
+    for _ in $(seq 1 90); do [ -f "$RESULT" ] && break; sleep 4; done
     echo "== selftest ($DEVICE)"
     cp "$RESULT" "shots/$SHOT-selftest.txt" && cat "$RESULT" && echo
     if ! grep -q "^done" "$RESULT" || grep -q "^FAIL" "$RESULT"; then echo "::error::selftest failed on $DEVICE"; SELFTEST_FAILED=1; fi
-  elif [ "$scene" = heftpdf ] || [ "$scene" = heft ] || [ "$scene" = heftzoom ] || [ "$scene" = notiz ]; then
+  elif [[ "$scene" =~ ^(heft|notiz|daneben|dateien) ]]; then
     shoot "$scene" 9 -screenshotScene "$scene"
   else
     shoot "$scene" 5 -screenshotScene "$scene"

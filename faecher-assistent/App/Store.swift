@@ -3,6 +3,9 @@ import Observation
 import WidgetKit
 import FaecherCore
 
+/// "Turn to page 4", counted from 1.
+struct PageRequest: Equatable { let note: UUID; let page: Int }
+
 @MainActor
 @Observable
 final class Store {
@@ -59,6 +62,8 @@ final class Store {
     let ink: InkStore
     @ObservationIgnored var readingTask: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    /// Open notebooks: a stroke can be on the canvas for a moment before it is here.
+    @ObservationIgnored let openCanvases = NSHashTable<NotebookSession>.weakObjects()
     /// When the oldest change that is not on disk was made. nil: everything is saved.
     @ObservationIgnored private var unsavedSince: Date?
     /// `data` differs from the file (strokes have their own marks in `ink`).
@@ -66,9 +71,14 @@ final class Store {
     @ObservationIgnored private var saidSavingFails = false
     /// Notebooks whose searchable text is behind their pages: put together once per save, not per key.
     @ObservationIgnored var textsBehind: Set<UUID> = []
-    /// The note on the screen. Opened from the root view, so it stays open when an iPad window changes its size.
+    /// The file on the screen. Opened from the root view, so it stays open when an iPad window changes its size.
     var openNote: Note?
+    /// What opens next to it right away (iPad).
+    var openBeside: DeskItem?
+    /// An open notebook should turn to this page.
+    var turnTo: PageRequest?
     private let fileURL: URL?
+    var isSaved: Bool { unsavedSince == nil && !dataChanged }
     /// False for the example, a read-only file and before the file was read: then nothing goes to the disk.
     var canPersist: Bool { fileURL != nil && !isSample && isLoaded && !isReadOnly }
     /// When set, the app shows this fixed moment (screenshots).
@@ -179,6 +189,7 @@ final class Store {
 
     /// The app goes to the background or a page is closed: don't wait.
     func savePending() {
+        openCanvases.allObjects.forEach { $0.flush() }
         if unsavedSince != nil { saveNow() }
     }
 
@@ -260,10 +271,10 @@ final class Store {
     }
 
     func removeSubject(_ id: UUID) {
-        let notebooks = data.notes.filter { $0.subjectID == id && $0.isNotebook }.map(\.id)
+        let files = data.notes.filter { $0.subjectID == id && $0.hasFiles }.map(\.id)
         data.removeSubject(id)
         save()
-        for n in notebooks { ink.removeNotebook(n, persist: canPersist) }
+        for n in files { ink.removeFolder(n, persist: canPersist) }
     }
 
     func loadSample() {
@@ -380,13 +391,37 @@ final class Store {
     }
 
     func deleteNote(_ id: UUID) {
-        let hadPages = note(id)?.isNotebook == true
+        let hadFiles = note(id)?.hasFiles == true
         data.notes.removeAll { $0.id == id }
         save()
-        if hadPages {
-            ink.removeNotebook(id, persist: canPersist)
+        if hadFiles {
+            ink.removeFolder(id, persist: canPersist)
             UserDefaults.standard.removeObject(forKey: NotebookView.lastPageKey(id))
         }
+    }
+
+    /// Opens a file, a notebook at the page (from 1) that was searched for.
+    func open(_ n: Note, page: Int? = nil, beside: DeskItem? = nil) {
+        rememberPage(page, of: n)
+        openBeside = beside
+        openNote = n
+    }
+
+    func rememberPage(_ page: Int?, of n: Note) {
+        guard let page, let pages = note(n.id)?.notebook?.pages, pages.indices.contains(page - 1) else { return }
+        NotebookView.asked[n.id] = pages[page - 1].id
+    }
+
+    func setReadByAssistant(_ id: UUID, _ on: Bool) {
+        guard !isReadOnly, let i = data.notes.firstIndex(where: { $0.id == id }) else { return }
+        data.notes[i].readByAssistant = on ? nil : false
+        save()
+    }
+
+    func move(_ id: UUID, to subject: UUID) {
+        guard !isReadOnly, let i = data.notes.firstIndex(where: { $0.id == id }), data.subject(subject) != nil else { return }
+        data.notes[i].subjectID = subject
+        save()
     }
 
     func notes(for subject: UUID) -> [Note] {
@@ -402,7 +437,7 @@ final class Store {
     /// Returns false when the student cancelled: the question is taken out of the chat again and the chat puts
     /// it back into the input field.
     @discardableResult
-    func ask(_ question: String, subject: Subject) async -> Bool {
+    func ask(_ question: String, subject: Subject, only file: UUID? = nil) async -> Bool {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !isAsking else { return true }
         let access = aiAccess
@@ -414,7 +449,8 @@ final class Store {
         let task = Task { @MainActor in
             // What was just written in a notebook counts too: read it first.
             await finishReading(atMost: .seconds(6))
-            return await tutor.reply(to: q, subject: subject, notes: notes(for: subject.id), deadlines: deadlines(for: subject.id), now: at)
+            let files = notes(for: subject.id).filter { file == nil ? $0.isReadByAssistant : $0.id == file }
+            return await tutor.reply(to: q, subject: subject, notes: files, deadlines: deadlines(for: subject.id), now: at)
         }
         replyTask = task
         let reply = await task.value
@@ -428,7 +464,7 @@ final class Store {
         guard data.messages.contains(where: { $0.id == asked.id }) else { return true }
         data.messages.append(ChatMessage(subjectID: subject.id, role: .tutor, text: reply.text, sources: reply.sources,
                                          at: fixedNow ?? Date(), origin: reply.origin,
-                                         quotes: reply.quotes.isEmpty ? nil : reply.quotes))
+                                         quotes: reply.quotes.isEmpty ? nil : reply.quotes, read: reply.read))
         // Pass phase only: a free AI answer is counted when the model wrote it (a fallback to the search is free).
         if reply.origin == .model { AccessPolicy.current.countFreeAnswer(&data.allowance, access: access, now: at) }
         save()

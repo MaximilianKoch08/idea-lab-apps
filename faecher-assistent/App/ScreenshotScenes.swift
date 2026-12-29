@@ -1,0 +1,93 @@
+#if DEBUG
+import PencilKit
+import SwiftUI
+import UIKit
+import FaecherCore
+
+/// What the screenshots on CI show, set up with the example's data. Debug builds only.
+@MainActor
+enum ScreenshotScenes {
+    static func run(_ scene: String, _ store: Store) async {
+        guard let first = store.data.subjects.first else { return }
+        let heft = store.data.notes.first { $0.isNotebook }
+        switch scene {
+        case "selftest": await SelfTest.run()
+        case "ticked": if let open = store.data.deadlines.first(where: { $0.title.hasPrefix("Protokoll") }) { store.tickOffFromOverview(open) }
+        case "dateien":
+            _ = store.addNotebook(subject: first.id, pdf: SelfTest.worksheet(pages: 4), title: "Übungsblatt Tangenten")
+            await word(store, first.id)
+        case "suche": _ = store.addNotebook(subject: first.id, pdf: SelfTest.worksheet(pages: 4), title: "Übungsblatt Tangenten")
+        case "heft", "heftzoom":
+            if let heft { morePages(heft.id, store); store.open(store.note(heft.id)!) }
+        case "heftbild":
+            guard let heft, let made = await store.storePicture(blackboard(), note: heft.id) else { return }
+            store.editNotebook(heft.id) { b in
+                var p = PagePicture(id: made.id, x: 330, y: 520, width: 230, height: 230 * made.size.height / made.size.width)
+                p.turns = 0
+                b.pages[0].pictures = [p]
+            }
+            morePages(heft.id, store)
+            store.open(store.note(heft.id)!)
+        // A PDF to write on, zoomed in: print, strokes and paper have to lie on each other.
+        case "heftpdf": worksheet(store, first.id).map { store.open($0) }
+        case "daneben":
+            if let heft, let sheet = worksheet(store, first.id) { store.open(sheet, beside: .note(heft)) }
+        case "danebenfragen":
+            await store.ask("Wie stelle ich die Gleichung der Tangente auf?", subject: first)
+            if let heft { store.open(heft, beside: .questions(first.id)) }
+        case "notiz": store.data.notes.first { $0.format != nil }.map { store.open($0) }
+        // The example's strokes are really read, then a question is asked about them.
+        case "heftfrage":
+            await store.finishReading(atMost: .seconds(30))
+            let read = heft.flatMap { store.note($0.id) }?.notebook?.pages.first?.handwriting ?? ""
+            try? read.write(to: URL.documentsDirectory.appending(path: "handwriting.txt"), atomically: true, encoding: .utf8)
+            await store.ask("Wie stelle ich die Gleichung der Tangente auf?", subject: first)
+            await store.ask("Und was muss ich dabei einsetzen?", subject: first)
+        // A real question, answered by whatever this device can run.
+        case "ask":
+            await ModelLog.probe()
+            await store.ask("Welchen Fehler macht man bei der Kettenregel oft?", subject: first)
+        default: break
+        }
+    }
+
+    private static func worksheet(_ store: Store, _ subject: UUID) -> Note? {
+        guard let n = store.addNotebook(subject: subject, pdf: SelfTest.worksheet(pages: 4), title: "Übungsblatt Tangenten") else { return nil }
+        store.inkChanged(SampleInk.worksheetAnswer, page: n.notebook!.pages[0].id, note: n.id)
+        return store.note(n.id)
+    }
+
+    private static func morePages(_ id: UUID, _ store: Store) {
+        store.editNotebook(id) { b in
+            for _ in 0..<3 where b.pages.count < 4 { _ = b.addPage(after: b.pages.count - 1) }
+            b.pages[1].texts = [PageText(x: 40, y: 40, text: "Hausaufgabe bis Montag: Blatt 7, Nr. 3–7", size: 17)]
+        }
+    }
+
+    private static func word(_ store: Store, _ subject: UUID) async {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Zusammenfassung Ableitungen.docx")
+        try? SelfTest.docx.write(to: url)
+        _ = await store.addFile(url, subject: subject)
+    }
+
+    /// Something like a photo of a blackboard, drawn here so no picture has to be in the app.
+    static func blackboard() -> Data {
+        UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 800)).image { r in
+            UIColor(red: 0.13, green: 0.27, blue: 0.22, alpha: 1).setFill()
+            r.fill(CGRect(x: 0, y: 0, width: 1200, height: 800))
+            let chalk: [NSAttributedString.Key: Any] = [.font: UIFont(name: "ChalkboardSE-Regular", size: 64) ?? .systemFont(ofSize: 64), .foregroundColor: UIColor(white: 0.95, alpha: 1)]
+            ("Tangente:" as NSString).draw(at: CGPoint(x: 70, y: 60), withAttributes: chalk)
+            ("t(x) = f'(a) (x - a) + f(a)" as NSString).draw(at: CGPoint(x: 70, y: 170), withAttributes: chalk)
+            let c = r.cgContext
+            c.setStrokeColor(UIColor(white: 0.95, alpha: 1).cgColor)
+            c.setLineWidth(6)
+            c.move(to: CGPoint(x: 200, y: 720)); c.addLine(to: CGPoint(x: 1000, y: 720))
+            c.move(to: CGPoint(x: 260, y: 760)); c.addLine(to: CGPoint(x: 260, y: 330))
+            c.strokePath()
+            c.setStrokeColor(UIColor(red: 1, green: 0.85, blue: 0.4, alpha: 1).cgColor)
+            c.move(to: CGPoint(x: 300, y: 700)); c.addQuadCurve(to: CGPoint(x: 900, y: 360), control: CGPoint(x: 720, y: 710))
+            c.strokePath()
+        }.jpegData(compressionQuality: 0.9)!
+    }
+}
+#endif
