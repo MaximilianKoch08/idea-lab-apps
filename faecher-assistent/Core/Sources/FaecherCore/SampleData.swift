@@ -3,6 +3,40 @@ import Foundation
 /// A believable Oberstufe week in Hessen (E1/E2, then the Qualifikationsphase), relative to `now`.
 /// Used for screenshots and "Beispiel ansehen".
 public enum SampleData {
+    /// A typed note with formatting.
+    static func effi(subject: UUID, at date: Date) -> Note {
+        let body = """
+            Figuren und ihre Ziele
+            Hauptfiguren
+            • Effi: 17 Jahre, lebhaft, „Tochter der Luft“, heiratet Innstetten auf Wunsch der Eltern.
+            • Innstetten: Landrat, 38, ehrgeizig, früher Verehrer von Effis Mutter.
+            • Crampas: Major, Frauenheld, Affäre mit Effi in Kessin.
+            Für die Klausur
+            ☑ Kapitel 1 bis 15 gelesen
+            ☐ Zitate zum Spuk heraussuchen
+            ☐ Duell: Warum fordert Innstetten Crampas nach sechs Jahren noch?
+            """
+        let ns = body as NSString
+        func span(_ s: TextStyle, _ words: String) -> TextSpan {
+            let r = ns.range(of: words)
+            return TextSpan(s, start: r.location, length: r.length)
+        }
+        return Note(subjectID: subject, title: "Effi Briest: Figuren", body: body, addedAt: date, format: TextFormat(spans: [
+            span(.title, "Figuren und ihre Ziele"), span(.heading, "Hauptfiguren"), span(.heading, "Für die Klausur"),
+            span(.bold, "Effi:"), span(.bold, "Innstetten:"), span(.bold, "Crampas:"),
+            span(.highlight, "heiratet Innstetten auf Wunsch der Eltern"), span(.italic, "nach sechs Jahren noch"),
+        ]))
+    }
+
+    /// A notebook; the app adds the strokes of its first page (`SampleInk`) and reads them like real handwriting.
+    static func tangent(subject: UUID, at date: Date) -> Note {
+        var n = Note.notebook(subjectID: subject, title: "Heft Analysis", paper: .grid, at: date)
+        let merke = PageText(x: 318, y: 640, text: "Merke: In P haben f und t\ndieselbe Steigung.", size: 15, bold: true, color: 2)
+        n.notebook = Notebook(pages: [NotebookPage(paper: .grid, texts: [merke], needsReading: true), NotebookPage(paper: .ruled)])
+        n.syncNotebookText()
+        return n
+    }
+
     public static func make(now: Date, calendar: Calendar = Schedule.germanCalendar()) -> AppData {
         let ma = Subject(name: "Mathe LK", short: "MA", colorIndex: 0, aliases: ["Mathematik"])
         let de = Subject(name: "Deutsch", short: "DE", colorIndex: 1)
@@ -95,11 +129,8 @@ public enum SampleData {
                 Klausurstoff: Ableitungsregeln (Potenz-, Faktor-, Summen-, Produkt-, Kettenregel), Tangentengleichung, Extrem- und Wendepunkte.
                 Kein Taschenrechner im Pflichtteil, Merkhilfe ist erlaubt.
                 """, addedAt: earlier),
-            Note(subjectID: de.id, title: "Effi Briest: Figuren", body: """
-                Effi: 17 Jahre, lebhaft, „Tochter der Luft“, heiratet Innstetten auf Wunsch der Eltern.
-                Innstetten: Landrat, 38, ehrgeizig, früher Verehrer von Effis Mutter.
-                Crampas: Major, Frauenheld, Affäre mit Effi in Kessin.
-                """, addedAt: lastWeek),
+            effi(subject: de.id, at: lastWeek),
+            tangent(subject: ma.id, at: earlier),
             Note(subjectID: bio.id, title: "Enzyme", body: """
                 Enzyme senken die Aktivierungsenergie, werden selbst nicht verbraucht.
                 Schlüssel-Schloss-Prinzip: Substrat passt ins aktive Zentrum.

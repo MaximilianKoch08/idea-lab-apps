@@ -67,6 +67,13 @@ for scene in $SCENES; do
     # Sample data only: what the on-device model did with the question (debug builds write this file).
     echo "== model diagnosis ($DEVICE)"
     cat "$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents/model-diagnosis.txt" | tee "shots/$SHOT-model.txt" || true
+  elif [ "$scene" = heftfrage ]; then
+    shoot heftfrage 30 -screenshotScene heftfrage
+    # Example notebook only: what Vision read in the drawn letters.
+    echo "== handwriting ($DEVICE)"
+    cat "$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents/handwriting.txt" | tee "shots/$SHOT-handwriting.txt" || true
+  elif [ "$scene" = heft ] || [ "$scene" = heftzoom ] || [ "$scene" = notiz ]; then
+    shoot "$scene" 9 -screenshotScene "$scene"
   else
     shoot "$scene" 5 -screenshotScene "$scene"
   fi

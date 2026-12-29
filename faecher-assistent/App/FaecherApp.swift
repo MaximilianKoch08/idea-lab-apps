@@ -26,7 +26,7 @@ struct FaecherApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(initialTab: RootView.tab(for: scene), openSubjectPart: RootView.subjectPart(for: scene),
-                     showImportPreview: scene == "noteimport")
+                     showImportPreview: scene == "noteimport", noteScene: scene)
                 .environment(store)
                 .tint(Palette.accent)
                 .task {
@@ -34,6 +34,16 @@ struct FaecherApp: App {
                     #if DEBUG
                     if scene == "ticked", let open = store.data.deadlines.first(where: { $0.title.hasPrefix("Protokoll") }) {
                         store.tickOffFromOverview(open)
+                    }
+                    #endif
+                    #if DEBUG
+                    // Scene "heftfrage": the example's strokes are really read, then a question is asked about them.
+                    if scene == "heftfrage", let first = store.data.subjects.first {
+                        await store.finishReading(atMost: .seconds(30))
+                        let read = store.data.notes.first { $0.isNotebook }?.notebook?.pages.first?.handwriting ?? ""
+                        try? read.write(to: URL.documentsDirectory.appending(path: "handwriting.txt"), atomically: true, encoding: .utf8)
+                        await store.ask("Wie stelle ich die Gleichung der Tangente auf?", subject: first)
+                        await store.ask("Und was muss ich dabei einsetzen?", subject: first)
                     }
                     #endif
                     guard scene == "ask", let first = store.data.subjects.first else { return }
@@ -59,9 +69,13 @@ struct RootView: View {
     let openSubjectPart: SubjectDetailView.Part?
     /// Screenshot scene: the check-before-saving sheet after a PDF import, with sample recognised text.
     let showImportPreview: Bool
+    /// Screenshot scenes "heft", "heftzoom" and "notiz": open the example notebook or a formatted note.
+    let noteScene: String?
     @State private var previewDraft: Note?
+    @State private var previewNotebook: Note?
 
-    init(initialTab: Tab, openSubjectPart: SubjectDetailView.Part?, showImportPreview: Bool = false) {
+    init(initialTab: Tab, openSubjectPart: SubjectDetailView.Part?, showImportPreview: Bool = false, noteScene: String? = nil) {
+        self.noteScene = noteScene
         _selection = State(initialValue: initialTab)
         self.openSubjectPart = openSubjectPart
         self.showImportPreview = showImportPreview
@@ -81,7 +95,7 @@ struct RootView: View {
 
     static func tab(for scene: String?) -> Tab {
         switch scene {
-        case "subjects", "chat", "ask", "grades", "noteimport": return .subjects
+        case "subjects", "chat", "ask", "grades", "noteimport", "notizen", "heft", "heftzoom", "heftfrage", "notiz": return .subjects
         case "deadlines": return .deadlines
         default: return .overview
         }
@@ -89,7 +103,8 @@ struct RootView: View {
 
     static func subjectPart(for scene: String?) -> SubjectDetailView.Part? {
         switch scene {
-        case "chat", "ask": return .fragen
+        case "chat", "ask", "heftfrage": return .fragen
+        case "notizen", "heft", "heftzoom", "notiz": return .notizen
         case "grades": return .noten
         default: return nil
         }
@@ -101,8 +116,13 @@ struct RootView: View {
             if store.isSample { SampleBar() }
             tabs
         }
-        .task { await store.refreshCalendarIfDue() }
+        .background { TabShortcuts(selection: $selection) }
+        .task {
+            store.readPendingPages()
+            await store.refreshCalendarIfDue()
+        }
         .onChange(of: scenePhase) { _, phase in
+            if phase != .active { store.savePending() }
             if phase == .background, store.fixedNow == nil { BackgroundRefresh.schedule() }
             guard phase == .active else { return }
             store.reloadIfNeeded()
@@ -112,13 +132,21 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
             store.reloadIfNeeded()
         }
-        .sheet(item: $previewDraft) { NoteEditor(note: $0) }
+        .sheet(item: $previewDraft) { NoteEditor(note: $0).bigOnPad() }
+        .fullScreenCover(item: $previewNotebook) { NotebookView(noteID: $0.id, startZoom: noteScene == "heftzoom" ? 2.6 : nil) }
         .alert("Gespeicherte Daten", isPresented: loadProblemShown) {
             Button("OK", role: .cancel) { store.loadProblem = nil }
         } message: {
             Text(store.loadProblem ?? "")
         }
-        .onAppear { if showImportPreview { previewDraft = samplePreview() } }
+        .onAppear {
+            if showImportPreview { previewDraft = samplePreview() }
+            switch noteScene {
+            case "heft", "heftzoom": previewNotebook = store.data.notes.first { $0.isNotebook }
+            case "notiz": previewDraft = store.data.notes.first { $0.format != nil }
+            default: break
+            }
+        }
         .onOpenURL { url in
             guard let id = DeepLink.deadlineID(from: url) else { return }
             // Whatever sheet is open (a note, the import) would hide the deadline: close it first.
@@ -150,6 +178,21 @@ struct RootView: View {
                 .tabItem { Label("Termine", systemImage: "calendar") }
                 .tag(Tab.deadlines)
         }
+    }
+}
+
+/// ⌘1, ⌘2, ⌘3 with a keyboard on the iPad.
+private struct TabShortcuts: View {
+    @Binding var selection: RootView.Tab
+
+    var body: some View {
+        Group {
+            Button("Übersicht") { selection = .overview }.keyboardShortcut("1", modifiers: .command)
+            Button("Fächer") { selection = .subjects }.keyboardShortcut("2", modifiers: .command)
+            Button("Termine") { selection = .deadlines }.keyboardShortcut("3", modifiers: .command)
+        }
+        .opacity(0)
+        .accessibilityHidden(true)
     }
 }
 

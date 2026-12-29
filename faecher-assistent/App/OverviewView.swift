@@ -74,7 +74,7 @@ struct OverviewView: View {
             }
             .animation(.snappy, value: store.tickedOff?.id)
             .sheet(item: $editingDeadline) { EditDeadlineView(deadline: $0) }
-            .sheet(item: $editingNote) { NoteEditor(note: $0) }
+            .noteViewer($editingNote)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showImport = true } label: {

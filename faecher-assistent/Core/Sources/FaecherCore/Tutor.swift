@@ -37,7 +37,12 @@ public protocol SubjectTutor: Sendable {
 /// Offline stand-in: finds the passages in the student's own notes that share the most words with the question.
 /// It never invents content, and says plainly when the notes don't cover the question.
 public struct NotesSearchTutor: SubjectTutor {
-    public init() {}
+    /// The question before this one, when this one leans on it (`FollowUp.context`).
+    public var previousQuestion: String?
+
+    public init(previousQuestion: String? = nil) {
+        self.previousQuestion = previousQuestion
+    }
 
     static let stopwords: Set<String> = [
         "der", "die", "das", "und", "oder", "ein", "eine", "einen", "ist", "sind", "was", "wie", "wo", "wann", "warum",
@@ -66,7 +71,7 @@ public struct NotesSearchTutor: SubjectTutor {
     static func passages(_ notes: [Note]) -> [Passage] {
         notes.flatMap { n -> [Passage] in
             n.body.components(separatedBy: "\n").enumerated()
-                .map { (offset: $0.offset, text: $0.element.trimmingCharacters(in: .whitespaces)) }
+                .map { (offset: $0.offset, text: ListEditing.withoutSign($0.element).trimmingCharacters(in: .whitespaces)) }
                 .filter { $0.text.count > 12 }
                 .map { Passage(note: n, text: $0.text, line: $0.offset) }
         }
@@ -101,11 +106,15 @@ public struct NotesSearchTutor: SubjectTutor {
     struct Ranking {
         let weights: [String: Double]
 
-        init(_ qTerms: Set<String>, texts: [String]) {
+        /// `context`: words of the question before, which count half.
+        init(_ qTerms: Set<String>, context: Set<String> = [], texts: [String]) {
+            let all = qTerms.union(context)
             var df: [String: Int] = [:]
-            for t in texts { for w in Set(terms(t).map(stem)).intersection(qTerms) { df[w, default: 0] += 1 } }
+            for t in texts { for w in Set(terms(t).map(stem)).intersection(all) { df[w, default: 0] += 1 } }
             var w: [String: Double] = [:]
-            for q in qTerms { w[q] = log(1 + Double(max(texts.count, 1)) / Double(max(df[q] ?? 0, 1))) }
+            for q in all {
+                w[q] = log(1 + Double(max(texts.count, 1)) / Double(max(df[q] ?? 0, 1))) * (qTerms.contains(q) ? 1 : 0.5)
+            }
             weights = w
         }
 
@@ -122,11 +131,12 @@ public struct NotesSearchTutor: SubjectTutor {
     /// The search alone: the best three lines of the notes, or a plain "nothing there".
     func notesReply(to question: String, subject: Subject, notes: [Note], intro: String = "Aus deinen Notizen:") -> TutorReply {
         let qTerms = NotesSearchTutor.queryTerms(question)
-        guard !qTerms.isEmpty else {
+        let context = previousQuestion.map(NotesSearchTutor.queryTerms) ?? []
+        guard !qTerms.isEmpty || !context.isEmpty else {
             return TutorReply(text: "Frag nach einem Begriff aus deinen Notizen, zum Beispiel „Was ist die Kettenregel?“.", sources: [])
         }
         let all = NotesSearchTutor.passages(notes)
-        let ranking = Ranking(qTerms, texts: all.map(\.text))
+        let ranking = Ranking(qTerms, context: context, texts: all.map(\.text))
         var scored = all.enumerated().map { i, p in (p, ranking.score(text: p.text, title: p.note.title), i) }
             .filter { ranking.sum($0.0.text) > 0 }
         // Only titles match ("Klausurstoff"): then the lines of that note.

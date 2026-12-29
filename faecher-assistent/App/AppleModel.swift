@@ -21,10 +21,10 @@ enum AppleModel {
     }
 
     /// The model tutor, or nil when the model can't answer right now (the store then uses the notes search).
-    static func tutor(diagnose: (@Sendable (ModelDiagnosis) -> Void)? = nil) -> SubjectTutor? {
+    static func tutor(previousQuestion: String? = nil, diagnose: (@Sendable (ModelDiagnosis) -> Void)? = nil) -> SubjectTutor? {
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *), OnDeviceGenerator.availability == .available {
-            return GroundedTutor(generator: OnDeviceGenerator(), diagnose: diagnose)
+            return GroundedTutor(generator: OnDeviceGenerator(), previousQuestion: previousQuestion, diagnose: diagnose)
         }
         #endif
         return nil

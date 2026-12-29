@@ -241,7 +241,7 @@ final class TutorTests: XCTestCase {
         let data = SampleData.make(now: now)
         let ma = data.subjects[0]
         let r = await NotesSearchTutor().reply(to: "Welchen Fehler macht man bei der Kettenregel oft?", subject: ma,
-                                               notes: data.notes.filter { $0.subjectID == ma.id }, deadlines: [], now: now)
+                                               notes: data.notes.filter { $0.subjectID == ma.id && !$0.isNotebook }, deadlines: [], now: now)
         XCTAssertEqual(r.text, "Aus deinen Notizen:\n• Typischer Fehler: die innere Ableitung vergessen.")
         XCTAssertEqual(r.sources, ["Kettenregel"])
     }

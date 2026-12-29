@@ -63,19 +63,24 @@ public struct GroundedPrompt: Equatable, Sendable {
 
     /// nil when nothing in the notes matches the question, or the question is too long: then the search answers
     /// (and says plainly that the notes don't cover it) without asking the model.
-    public static func make(question: String, subjectName: String, notes: [Note],
+    /// `previousQuestion`: the question this one leans on (`FollowUp.context`). It helps to find the passages and to
+    /// understand the question; the previous answer is never passed on.
+    public static func make(question: String, previousQuestion: String? = nil, subjectName: String, notes: [Note],
                             budget: ContextBudget = ContextBudget()) -> GroundedPrompt? {
         let q = sanitize(question.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !q.isEmpty, q.count <= budget.maxQuestionCharacters else { return nil }
         let qTerms = NotesSearchTutor.queryTerms(q)
-        guard !qTerms.isEmpty else { return nil }
+        let before = previousQuestion.map { oneLine(sanitize($0), max: 300) }
+        let context = before.map(NotesSearchTutor.queryTerms) ?? []
+        guard !qTerms.isEmpty || !context.isEmpty else { return nil }
+        let asked = (before.map { "Vorherige Frage: \($0)\n" } ?? "") + "Frage: " + q
         let name = oneLine(subjectName, max: 60)
         let instructions = makeInstructions(subjectName: name)
         let header = "Stellen aus deinen Notizen zu \(name):"
-        var used = TokenEstimate.tokens(instructions) + TokenEstimate.tokens(header) + TokenEstimate.tokens("Frage: " + q)
+        var used = TokenEstimate.tokens(instructions) + TokenEstimate.tokens(header) + TokenEstimate.tokens(asked)
 
         let noteSegments = notes.enumerated().map { segments(of: $0.element, noteIndex: $0.offset) }
-        let ranking = NotesSearchTutor.Ranking(qTerms, texts: noteSegments.flatMap { $0.map(\.text) })
+        let ranking = NotesSearchTutor.Ranking(qTerms, context: context, texts: noteSegments.flatMap { $0.map(\.text) })
         var hits: [(seg: Segment, score: Double, order: Int)] = []
         for (ni, segs) in noteSegments.enumerated() {
             for s in segs {
@@ -115,7 +120,7 @@ public struct GroundedPrompt: Equatable, Sendable {
         guard !passages.isEmpty else { return nil }
 
         let blocks = passages.map { "[\($0.number)] \(oneLine(sanitize($0.citation), max: 80))\n\($0.text)" }
-        let prompt = ([header] + blocks + ["Frage: " + q]).joined(separator: "\n\n")
+        let prompt = ([header] + blocks + [asked]).joined(separator: "\n\n")
         return GroundedPrompt(instructions: instructions, prompt: prompt, passages: passages, question: q)
     }
 
@@ -153,7 +158,7 @@ public struct GroundedPrompt: Equatable, Sendable {
     static func segments(of note: Note, noteIndex: Int, maxCharacters: Int = 300) -> [Segment] {
         var out: [Segment] = []
         for (line, raw) in note.body.components(separatedBy: "\n").enumerated() {
-            let text = raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+            let text = ListEditing.withoutSign(raw).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
             guard !text.isEmpty else { continue }
             for chunk in chunks(text, max: maxCharacters) {
                 out.append(Segment(note: noteIndex, index: out.count, line: line, page: note.page(forLine: line), text: chunk))

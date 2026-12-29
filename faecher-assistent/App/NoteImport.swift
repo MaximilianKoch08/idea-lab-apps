@@ -103,6 +103,8 @@ struct DocumentCamera: UIViewControllerRepresentable {
 
 enum NoteImportKind: Hashable {
     case photos, camera, pdf
+    /// The PDF itself, as pages to write on.
+    case pdfToWrite
 }
 
 /// What the import sheet shows: progress while reading, then the editor to check the text.
@@ -116,12 +118,15 @@ private enum ImportStep: Identifiable {
 /// shows "Seite 3 von 12" with a cancel button, so nothing else can be started or left behind; the recognised
 /// text then opens in the same sheet in the note editor for checking before it is saved.
 struct NoteImportModifier: ViewModifier {
+    @Environment(Store.self) private var store
     let subject: Subject
     @Binding var request: NoteImportKind?
     let now: Date
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showPhotos = false
     @State private var showPDF = false
+    @State private var writesOnPDF = false
+    @State private var newNotebook: Note?
     @State private var showCamera = false
     @State private var step: ImportStep?
     @State private var job: Task<Void, Never>?
@@ -140,7 +145,8 @@ struct NoteImportModifier: ViewModifier {
                 switch r {
                 case .photos: showPhotos = true
                 case .camera: showCamera = true
-                case .pdf: showPDF = true
+                case .pdf: writesOnPDF = false; showPDF = true
+                case .pdfToWrite: writesOnPDF = true; showPDF = true
                 }
             }
             .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 10, matching: .images)
@@ -151,8 +157,9 @@ struct NoteImportModifier: ViewModifier {
             }
             .fileImporter(isPresented: $showPDF, allowedContentTypes: [.pdf]) { result in
                 guard case .success(let url) = result else { return }
-                start { await fromPDF(url) }
+                if writesOnPDF { writeOn(url) } else { start { await fromPDF(url) } }
             }
+            .fullScreenCover(item: $newNotebook) { NotebookView(noteID: $0.id) }
             .fullScreenCover(isPresented: $showCamera) {
                 DocumentCamera { images in
                     showCamera = false
@@ -174,6 +181,23 @@ struct NoteImportModifier: ViewModifier {
             .alert(problem ?? "", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("OK", role: .cancel) {}
             }
+    }
+
+    private func writeOn(_ url: URL) {
+        Task { @MainActor in
+            let raw: Data? = await Task.detached {
+                let ok = url.startAccessingSecurityScopedResource()
+                defer { if ok { url.stopAccessingSecurityScopedResource() } }
+                return try? Data(contentsOf: url)
+            }.value
+            // The file picker has to be gone before the notebook can open.
+            try? await Task.sleep(for: .milliseconds(450))
+            if let raw, let n = store.addNotebook(subject: subject.id, pdf: raw, title: url.deletingPathExtension().lastPathComponent) {
+                newNotebook = n
+            } else {
+                problem = "Das PDF ließ sich nicht öffnen. Ist es mit einem Passwort geschützt?"
+            }
+        }
     }
 
     private func start(_ work: @escaping @MainActor () async -> Void) {

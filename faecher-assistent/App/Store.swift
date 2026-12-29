@@ -41,21 +41,27 @@ final class Store {
     /// The school-year pass from StoreKit. Always nil until the pass phase: StoreKit comes with that update
     /// (`Transaction.currentEntitlements` → `SchoolYearPass.from(purchases:)`; checklist in the release pack).
     var pass: SchoolYearPass? { nil }
-    var tutor: SubjectTutor {
+    func tutor(previousQuestion: String?) -> SubjectTutor {
         if answerMode.usesModel {
             var diagnose: (@Sendable (ModelDiagnosis) -> Void)?
             #if DEBUG
             // Sample data in the screenshot scenes only, never a student's own notes.
             if fixedNow != nil { diagnose = { ModelLog.write($0.report) } }
             #endif
-            if let model = AppleModel.tutor(diagnose: diagnose) { return model }
+            if let model = AppleModel.tutor(previousQuestion: previousQuestion, diagnose: diagnose) { return model }
         }
-        return NotesSearchTutor()
+        return NotesSearchTutor(previousQuestion: previousQuestion)
     }
     /// Answers come from Apple Intelligence: the chat shows "Antwort wird geschrieben …" with "Abbrechen".
     var usesAppleModel: Bool { answerMode.usesModel }
     let schedule = Schedule()
+    /// Strokes and PDFs of the notebooks.
+    let ink: InkStore
+    @ObservationIgnored var readingTask: Task<Void, Never>?
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
     private let fileURL: URL?
+    /// False for the example, a read-only file and before the file was read: then nothing goes to the disk.
+    var canPersist: Bool { fileURL != nil && !isSample && isLoaded && !isReadOnly }
     /// When set, the app shows this fixed moment (screenshots).
     let fixedNow: Date?
 
@@ -66,12 +72,15 @@ final class Store {
         if sample {
             data = SampleData.make(now: fixedNow ?? Date())
             fileURL = nil
+            ink = InkStore(root: nil)
+            installSampleInk()
             return
         }
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("faecher.json")
         fileURL = url
+        ink = InkStore(root: dir)
         data = AppData()
         reloadIfNeeded(force: true)
     }
@@ -142,6 +151,32 @@ final class Store {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
+    /// While writing or typing: one save shortly after the last change instead of one per stroke.
+    func saveSoon() {
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            self?.saveNow()
+        }
+    }
+
+    /// The app goes to the background or a page is closed: don't wait for the second to pass.
+    func savePending() {
+        if saveTask != nil { saveNow() }
+    }
+
+    /// Strokes first, then the file that says which pages exist.
+    func saveNow() {
+        saveTask?.cancel()
+        saveTask = nil
+        if !ink.flush(persist: canPersist), loadProblem == nil {
+            loadProblem = "Eine Seite ließ sich nicht speichern. Ist der Speicher voll? Lass die App offen, sie versucht es weiter."
+            saveSoon()
+        }
+        save()
+    }
+
     func save() {
         guard let fileURL, !isSample, isLoaded, !isReadOnly else { return }
         let encoded = data.encoded()
@@ -186,20 +221,26 @@ final class Store {
     }
 
     func removeSubject(_ id: UUID) {
+        let notebooks = data.notes.filter { $0.subjectID == id && $0.isNotebook }.map(\.id)
         data.removeSubject(id)
         save()
+        for n in notebooks { ink.removeNotebook(n, persist: canPersist) }
     }
 
     func loadSample() {
         var sample = SampleData.make(now: now)
         sample.calendarURL = nil
         sample.answersWithAppleModel = data.answersWithAppleModel
+        saveNow()
         data = sample
         isSample = true
+        ink.forgetMemory()
+        installSampleInk()
     }
 
     /// Leaves the example and goes back to what is saved on the device (normally: nothing yet).
     func endSample() {
+        ink.forgetMemory()
         isSample = false
         importMessage = nil
         reloadIfNeeded(force: true)
@@ -293,8 +334,10 @@ final class Store {
     }
 
     func deleteNote(_ id: UUID) {
+        let hadPages = note(id)?.isNotebook == true
         data.notes.removeAll { $0.id == id }
         save()
+        if hadPages { ink.removeNotebook(id, persist: canPersist) }
     }
 
     func notes(for subject: UUID) -> [Note] {
@@ -314,10 +357,13 @@ final class Store {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !isAsking else { return true }
         let access = aiAccess
+        let previous = FollowUp.context(for: q, in: messages(for: subject.id), now: now)
         let asked = ChatMessage(subjectID: subject.id, role: .student, text: q, at: now)
         data.messages.append(asked)
         askingSubject = subject.id
-        let tutor = self.tutor, subjectNotes = notes(for: subject.id), subjectDeadlines = deadlines(for: subject.id), at = now
+        // What was just written in a notebook counts too: read it first.
+        await finishReading(atMost: .seconds(6))
+        let tutor = self.tutor(previousQuestion: previous), subjectNotes = notes(for: subject.id), subjectDeadlines = deadlines(for: subject.id), at = now
         let task = Task { await tutor.reply(to: q, subject: subject, notes: subjectNotes, deadlines: subjectDeadlines, now: at) }
         replyTask = task
         let reply = await task.value
