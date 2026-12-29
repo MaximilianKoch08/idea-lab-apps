@@ -110,7 +110,10 @@ public struct NotesSearchTutor: SubjectTutor {
         init(_ qTerms: Set<String>, context: Set<String> = [], texts: [String]) {
             let all = qTerms.union(context)
             var df: [String: Int] = [:]
-            for t in texts { for w in Set(terms(t).map(stem)).intersection(all) { df[w, default: 0] += 1 } }
+            for t in texts {
+                let there = Set(terms(t).map(stem))
+                for q in all where Ranking.match(q, in: there) > 0 { df[q, default: 0] += 1 }
+            }
             var w: [String: Double] = [:]
             for q in all {
                 w[q] = log(1 + Double(max(texts.count, 1)) / Double(max(df[q] ?? 0, 1))) * (qTerms.contains(q) ? 1 : 0.5)
@@ -119,7 +122,16 @@ public struct NotesSearchTutor: SubjectTutor {
         }
 
         func sum(_ s: String) -> Double {
-            Set(terms(s).map(stem)).reduce(0) { $0 + (weights[$1] ?? 0) }
+            let there = Set(terms(s).map(stem))
+            return weights.reduce(0) { $0 + $1.value * Ranking.match($1.key, in: there) }
+        }
+
+        /// 1 for the word itself, less for a German compound that starts or ends with it: "Tangente" and "Gleichung"
+        /// both find "Tangentengleichung". Short words don't, or "Test" would find "Protest".
+        static func match(_ q: String, in words: Set<String>) -> Double {
+            if words.contains(q) { return 1 }
+            guard q.count >= 5 else { return 0 }
+            return words.contains { $0.count >= q.count + 3 && ($0.hasPrefix(q) || $0.hasSuffix(q)) } ? 0.6 : 0
         }
 
         func score(text: String, title: String) -> Double { sum(text) + sum(title) / 2 }

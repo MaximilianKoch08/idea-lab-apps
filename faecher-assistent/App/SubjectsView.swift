@@ -31,7 +31,7 @@ struct SubjectsView: View {
                 }
                 ForEach(store.data.subjects) { s in
                     NavigationLink(value: s.id) {
-                        SubjectRow(subject: s, halbjahr: overall == nil ? nil : halbjahr)
+                        SubjectRow(subject: s, halbjahr: overall == nil ? nil : halbjahr, isSidebar: width == .regular)
                     }
                         .listRowBackground(selected == s.id && width == .regular ? Palette.rule : Palette.card)
                 }
@@ -39,6 +39,8 @@ struct SubjectsView: View {
                     pendingDelete = idx.first.map { store.data.subjects[$0] }
                 }
             }
+            .listStyle(.insetGrouped)
+            .focusEffectDisabled()
             .scrollContentBackground(.hidden)
             .background(Palette.paper)
             .navigationTitle("Fächer")
@@ -136,6 +138,8 @@ private struct SubjectRow: View {
     let subject: Subject
     /// Set when any subject has grades: then every row shows its average for this Halbjahr (or a dash).
     let halbjahr: Halbjahr?
+    /// iPad, next to the open subject: only the name, what is next and the points.
+    var isSidebar = false
 
     var body: some View {
         let open = store.deadlines(for: subject.id).filter { !$0.done }.sorted { $0.due < $1.due }
@@ -173,12 +177,14 @@ private struct SubjectRow: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(spoken)
             }
-            VStack(alignment: .trailing, spacing: 2) {
-                Text("\(open.count) offen").font(.subheadline.weight(.semibold))
-                    .foregroundStyle(open.isEmpty ? Palette.muted : Palette.ink)
-                Text(notes == 1 ? "1 Notiz" : "\(notes) Notizen").font(.caption2).foregroundStyle(Palette.muted)
+            if !isSidebar {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(open.count) offen").font(.subheadline.weight(.semibold))
+                        .foregroundStyle(open.isEmpty ? Palette.muted : Palette.ink)
+                    Text(notes == 1 ? "1 Notiz" : "\(notes) Notizen").font(.caption2).foregroundStyle(Palette.muted)
+                }
+                .accessibilityElement(children: .combine)
             }
-            .accessibilityElement(children: .combine)
         }
         .padding(.vertical, 4)
     }

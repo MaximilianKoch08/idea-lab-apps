@@ -120,11 +120,29 @@ struct NotebookView: View {
                     PageStrip(noteID: noteID, pages: pages, current: page.id) { pageID = $0 }
                     Divider()
                 }
-                canvas(page)
+                VStack(spacing: 0) {
+                    if !isWide { pageLine }
+                    canvas(page)
+                }
             }
         } else {
             ContentUnavailableView("Dieses Heft gibt es nicht mehr", systemImage: "book.closed")
         }
+    }
+
+    /// iPhone: a finger writes there, so it can't turn pages, and the bar has no room for the name.
+    private var pageLine: some View {
+        HStack(spacing: 4) {
+            Button { turn(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 36) }
+                .disabled(index == 0).accessibilityLabel("Vorige Seite")
+            Spacer(minLength: 0)
+            Text("\(note?.title ?? "") · Seite \(index + 1) von \(pages.count)")
+                .font(.footnote).foregroundStyle(Palette.muted).lineLimit(1).monospacedDigit()
+            Spacer(minLength: 0)
+            Button { turn(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 36) }
+                .disabled(index + 1 >= pages.count).accessibilityLabel("Nächste Seite")
+        }
+        .padding(.horizontal, 8)
     }
 
     private func canvas(_ page: NotebookPage) -> some View {
@@ -162,11 +180,11 @@ struct NotebookView: View {
                     .accessibilityLabel(showPages ? "Seitenleiste ausblenden" : "Seitenleiste zeigen")
             }
         }
-        ToolbarItem(placement: .principal) { titleButton }
+        ToolbarItem(placement: .principal) { if isWide { titleButton } }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button { session.undo() } label: { Image(systemName: "arrow.uturn.backward") }.accessibilityLabel("Rückgängig")
-            if isWide {
-                Button { session.redo() } label: { Image(systemName: "arrow.uturn.forward") }.accessibilityLabel("Wiederholen")
+            // On the iPad the pen palette has its own undo and redo.
+            if !isWide || isTyping {
+                Button { session.undo() } label: { Image(systemName: "arrow.uturn.backward") }.accessibilityLabel("Rückgängig")
             }
             Button { isTyping.toggle() } label: {
                 Image(systemName: isTyping ? "pencil.tip.crop.circle" : "character.textbox")
@@ -215,6 +233,9 @@ struct NotebookView: View {
     @ViewBuilder
     private var editItems: some View {
         Section {
+            if !isWide {
+                Button { newTitle = note?.title ?? ""; renaming = true } label: { Label("Umbenennen", systemImage: "pencil") }
+            }
             if let page, page.pdfPage == nil {
                 Picker(selection: paper(of: page)) {
                     ForEach(PaperStyle.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -303,6 +324,10 @@ private struct NotebookDialogs: ViewModifier {
                 if let page { ReadingSheet(noteID: noteID, pageID: page.id, number: pageNumber) }
             }
             .sheet(item: $export) { ShareSheet(url: $0.url).presentationDetents([.medium, .large]) }
+            // The same alert sits on the root view, which this notebook covers.
+            .alert("Speichern", isPresented: Binding(get: { store.loadProblem != nil }, set: { if !$0 { store.loadProblem = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(store.loadProblem ?? "") }
             .alert(problem ?? "", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("OK", role: .cancel) {}
             }

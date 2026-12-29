@@ -63,6 +63,8 @@ final class PageCanvasView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDel
     private let canDraw: Bool
     private var fitted = CGSize.zero
     private var ready = false
+    /// The strokes as loaded: PencilKit reports them once as a "change".
+    private var untouched: PKDrawing?
     private(set) var isTyping = false
     var startZoom: CGFloat?
     var onInk: ((PKDrawing) -> Void)?
@@ -87,7 +89,7 @@ final class PageCanvasView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDel
         canvas.showsHorizontalScrollIndicator = false
         // iPad: Pencil writes, fingers scroll (the palette has Apple's switch for drawing with a finger).
         canvas.drawingPolicy = UIDevice.current.userInterfaceIdiom == .pad ? .default : .anyInput
-        if case let .drawing(d) = loaded { canvas.drawing = d }
+        if case let .drawing(d) = loaded { canvas.drawing = d; untouched = d }
         canvas.drawingGestureRecognizer.isEnabled = canDraw
         addSubview(canvas)
         canvas.insertSubview(paper, at: 0)
@@ -189,6 +191,8 @@ final class PageCanvasView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDel
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         guard ready, canDraw else { return }
+        if let untouched, canvasView.drawing == untouched { return }
+        untouched = nil
         onInk?(canvasView.drawing)
     }
 

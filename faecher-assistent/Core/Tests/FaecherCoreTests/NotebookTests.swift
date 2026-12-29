@@ -149,6 +149,22 @@ final class ListEditingTests: XCTestCase {
     }
 }
 
+final class CompoundSearchTests: XCTestCase {
+    func testCompoundsAreFoundByTheirParts() async {
+        let s = Subject(name: "Mathe", colorIndex: 0, aliases: [])
+        let notes = [Note(subjectID: s.id, title: "Heft", body: "Tangentengleichung: t(x) = f'(a) · (x - a) + f(a)\nProtest gegen den Vertrag")]
+        for q in ["Wie stelle ich die Gleichung der Tangente auf?", "Tangente?", "Welche Gleichungen gibt es?"] {
+            let r = await NotesSearchTutor().reply(to: q, subject: s, notes: notes, deadlines: [], now: Date())
+            XCTAssertTrue(r.text.contains("t(x)"), q + r.text)
+            XCTAssertFalse(r.text.contains("Protest"), q)
+        }
+        XCTAssertEqual(NotesSearchTutor.Ranking.match("test", in: ["protest"]), 0)
+        // The word itself beats a compound.
+        XCTAssertEqual(NotesSearchTutor.Ranking.match("regel", in: ["regel", "kettenregel"]), 1)
+        XCTAssertEqual(NotesSearchTutor.Ranking.match("regel", in: ["kettenregel"]), 0.6)
+    }
+}
+
 final class FollowUpTests: XCTestCase {
     private let id = UUID()
     private let now = Date()

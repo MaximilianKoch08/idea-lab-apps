@@ -36,10 +36,11 @@ enum NoteTypography {
     }
 
     /// Lines of a list hang under their text, not under the bullet.
-    static func paragraph(line: String, font: UIFont) -> NSParagraphStyle {
+    static func paragraph(line: String, font: UIFont, styles: TextStyles, isFirst: Bool) -> NSParagraphStyle {
         let p = NSMutableParagraphStyle()
         p.lineSpacing = 3
         p.paragraphSpacing = 5
+        if !isFirst { p.paragraphSpacingBefore = styles.contains(TextStyles(.title)) ? 18 : styles.contains(TextStyles(.heading)) ? 14 : 0 }
         if let sign = ListEditing.sign(of: line) { p.headIndent = ceil((sign as NSString).size(withAttributes: [.font: font]).width) }
         return p
     }
@@ -137,7 +138,8 @@ final class RichTextController: NSObject, UITextViewDelegate, UIGestureRecognize
         view.textStorage.beginEditing()
         ns.enumerateSubstrings(in: ns.paragraphRange(for: safe), options: [.byParagraphs]) { line, _, whole, _ in
             guard whole.length > 0 else { return }
-            view.textStorage.addAttribute(.paragraphStyle, value: NoteTypography.paragraph(line: line ?? "", font: body), range: whole)
+            view.textStorage.addAttribute(.paragraphStyle, value: NoteTypography.paragraph(line: line ?? "", font: body, styles: self.stylesAt(whole.location),
+                                                                                                        isFirst: whole.location == 0), range: whole)
         }
         view.textStorage.endEditing()
     }

@@ -361,10 +361,12 @@ final class Store {
         let asked = ChatMessage(subjectID: subject.id, role: .student, text: q, at: now)
         data.messages.append(asked)
         askingSubject = subject.id
-        // What was just written in a notebook counts too: read it first.
-        await finishReading(atMost: .seconds(6))
-        let tutor = self.tutor(previousQuestion: previous), subjectNotes = notes(for: subject.id), subjectDeadlines = deadlines(for: subject.id), at = now
-        let task = Task { await tutor.reply(to: q, subject: subject, notes: subjectNotes, deadlines: subjectDeadlines, now: at) }
+        let tutor = self.tutor(previousQuestion: previous), at = now
+        let task = Task { @MainActor in
+            // What was just written in a notebook counts too: read it first.
+            await finishReading(atMost: .seconds(6))
+            return await tutor.reply(to: q, subject: subject, notes: notes(for: subject.id), deadlines: deadlines(for: subject.id), now: at)
+        }
         replyTask = task
         let reply = await task.value
         replyTask = nil
@@ -376,7 +378,7 @@ final class Store {
         // The model takes seconds: meanwhile the chat may have been cleared, the subject deleted or the example opened.
         guard data.messages.contains(where: { $0.id == asked.id }) else { return true }
         data.messages.append(ChatMessage(subjectID: subject.id, role: .tutor, text: reply.text, sources: reply.sources,
-                                         at: Date(), origin: reply.origin,
+                                         at: fixedNow ?? Date(), origin: reply.origin,
                                          quotes: reply.quotes.isEmpty ? nil : reply.quotes))
         // Pass phase only: a free AI answer is counted when the model wrote it (a fallback to the search is free).
         if reply.origin == .model { AccessPolicy.current.countFreeAnswer(&data.allowance, access: access, now: at) }

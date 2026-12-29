@@ -107,7 +107,7 @@ extension Store {
     func finishReading(atMost limit: Duration) async {
         readPendingPages()
         let clock = ContinuousClock(), end = clock.now + limit
-        while readingTask != nil, clock.now < end { try? await Task.sleep(for: .milliseconds(80)) }
+        while readingTask != nil, clock.now < end, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(80)) }
     }
 
     private func nextToRead(except tried: Set<UUID>) -> (note: UUID, page: NotebookPage)? {
@@ -163,7 +163,7 @@ enum SampleInk {
                               size: CGSize(width: width, height: width), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
             }
             let path = PKStrokePath(controlPoints: points, creationDate: Date(timeIntervalSince1970: 1_796_900_000))
-            return PKStroke(ink: PKInk(s[1] == 1 ? .marker : .pen, color: colors[s[0]]), path: path)
+            return PKStroke(ink: PKInk(s[1] == 1 ? .marker : .monoline, color: colors[s[0]]), path: path)
         }
         return PKDrawing(strokes: strokes)
     }
