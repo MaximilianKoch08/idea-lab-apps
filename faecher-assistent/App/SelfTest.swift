@@ -74,6 +74,16 @@ enum SelfTest {
         b.saveNow()
         check("a deleted page does not come back", !files(n.id).contains(second.uuidString + ".ink"))
 
+        // Saved by itself a moment later, beside the main thread, and a newer change overtakes the older one.
+        b.inkChanged(strokes(30), page: first, note: n.id)
+        b.editNotebook(n.id) { $0.pages[0].texts = [PageText(x: 20, y: 20, text: "Von selbst gesichert")] }
+        try? await Task.sleep(for: .milliseconds(1100))
+        b.inkChanged(strokes(31), page: first, note: n.id)
+        try? await Task.sleep(for: .milliseconds(2600))
+        let d = Store()
+        check("saves by itself", count(d, first) == 31 && d.note(n.id)?.notebook?.pages[0].texts.first?.text == "Von selbst gesichert", "\(count(d, first))")
+        check("with the text for the search", d.note(n.id)?.body.contains("Von selbst gesichert") == true && b.isSaved, d.note(n.id)?.body ?? "nil")
+
         // A damaged file is reported and never written over.
         let file = URL.applicationSupportDirectory.appending(path: "Hefte/\(n.id.uuidString)/\(first.uuidString).ink")
         try? Data("kaputt".utf8).write(to: file)

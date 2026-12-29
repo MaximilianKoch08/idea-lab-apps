@@ -79,7 +79,8 @@ for scene in $SCENES; do
     for _ in $(seq 1 90); do
       grep -q "^done" "$RESULT" 2>/dev/null && break
       # Crashed: no need to wait for the rest.
-      xcrun simctl spawn "$UDID" launchctl list | grep -q "$BUNDLE" || break
+      RUNNING=$(xcrun simctl spawn "$UDID" launchctl list || echo "$BUNDLE")
+      [[ "$RUNNING" == *"$BUNDLE"* ]] || break
       sleep 4
     done
     echo "== selftest ($DEVICE)"

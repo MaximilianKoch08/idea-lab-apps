@@ -50,10 +50,10 @@ struct ChatView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: messages.count) {
-                    if let last = messages.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+                    if let last = messages.last { follow(last.id, proxy) }
                 }
                 .onChange(of: store.askingSubject) {
-                    if store.askingSubject == subject.id { withAnimation { proxy.scrollTo("antwort", anchor: .bottom) } }
+                    if store.askingSubject == subject.id { follow("antwort", proxy) }
                 }
                 .onAppear { if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) } }
             }
@@ -62,6 +62,16 @@ struct ChatView: View {
         .sheet(isPresented: $showSettings) { AnswerSettingsView() }
         .alert("Diese Datei gibt es nicht mehr", isPresented: $isGone) { Button("OK", role: .cancel) {} } message: {
             Text("Vielleicht liegt sie noch unter „Dateien“ in „Zuletzt gelöscht“.")
+        }
+    }
+
+    /// A new row has its place only a moment later; a long answer needs a second look.
+    private func follow(_ id: some Hashable & Sendable, _ proxy: ScrollViewProxy) {
+        Task { @MainActor in
+            for wait in [60, 350] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                withAnimation { proxy.scrollTo(id, anchor: .bottom) }
+            }
         }
     }
 
