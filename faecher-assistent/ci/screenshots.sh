@@ -101,13 +101,18 @@ PY
     done
     if ! grep -q "^done" "$RESULT" || grep -q "^FAIL" "$RESULT"; then echo "::error::selftest failed on $DEVICE"; SELFTEST_FAILED=1; fi
   elif [ "$scene" = stress ]; then
-    # On demand: does the ink of a notebook always appear, and how soon after a cold start?
+    # On demand: does the ink of a notebook always appear, and how soon after a cold start? If not: what hangs?
     for i in 1 2 3 4 5 6 7 8; do
-      xcrun simctl launch "$UDID" "$BUNDLE" "${GERMAN[@]}" -screenshotScene heft -heft.finger 2
-      for t in 1 2 3; do sleep 6; xcrun simctl io "$UDID" screenshot "shots/$SHOT-stress-$i-$t.png" >/dev/null 2>&1; done
+      APP_PID=$(xcrun simctl launch "$UDID" "$BUNDLE" "${GERMAN[@]}" -screenshotScene heftbild -heft.finger 2 | awk '{print $NF}')
+      for t in 8 16 40; do
+        sleep $([ $t = 40 ] && echo 24 || echo 8)
+        xcrun simctl io "$UDID" screenshot "shots/$SHOT-stress-$i-$t.png" >/dev/null 2>&1
+        SIZE=$(stat -f %z "shots/$SHOT-stress-$i-$t.png"); echo "start $i after $t s: $SIZE"
+        [ "$SIZE" -gt 800000 ] && break
+        if [ $t != 8 ]; then sample "$APP_PID" 1 -file "shots/$SHOT-sample-$i-$t.txt" >/dev/null 2>&1 || true; fi
+      done
       quit
     done
-    ls -l shots/$SHOT-stress-* | awk '{print $5, $NF}'
   elif [[ "$scene" =~ ^(heft|notiz|daneben|dateien) ]]; then
     shoot "$scene" 14 -screenshotScene "$scene" -heft.finger $([ "$SHOT" = ipad ] && echo 2 || echo 1)
   else
