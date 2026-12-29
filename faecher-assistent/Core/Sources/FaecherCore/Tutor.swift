@@ -66,14 +66,32 @@ public struct NotesSearchTutor: SubjectTutor {
         return w
     }
 
-    struct Passage { var note: Note; var text: String; var line: Int }
+    struct Passage {
+        var note: Note
+        var text: String
+        var line: Int
+        /// The line below a heading ("Tangentengleichung"), which is what the student is after.
+        var below: String?
+
+        var shown: String { below.map { text + "\n   " + $0 } ?? text }
+    }
+
+    /// A few words without a full stop or a formula: a heading, on its own no answer.
+    static func isHeading(_ line: String) -> Bool {
+        line.count <= 40 && line.split(separator: " ").count <= 4 && !line.contains("=") && line.last.map { !".!?;,".contains($0) } == true
+    }
 
     static func passages(_ notes: [Note]) -> [Passage] {
         notes.flatMap { n -> [Passage] in
-            n.body.components(separatedBy: "\n").enumerated()
-                .map { (offset: $0.offset, text: ListEditing.withoutSign($0.element).trimmingCharacters(in: .whitespaces)) }
-                .filter { $0.text.count > 12 }
-                .map { Passage(note: n, text: $0.text, line: $0.offset) }
+            let lines = n.body.components(separatedBy: "\n").map { ListEditing.withoutSign($0).trimmingCharacters(in: .whitespaces) }
+            return lines.enumerated().compactMap { i, text in
+                guard text.count > 12 else { return nil }
+                var below: String?
+                if isHeading(text), let j = lines.indices.first(where: { $0 > i && !lines[$0].isEmpty }), n.page(forLine: j) == n.page(forLine: i) {
+                    below = lines[j]
+                }
+                return Passage(note: n, text: text, line: i, below: below)
+            }
         }
     }
 
@@ -165,7 +183,9 @@ public struct NotesSearchTutor: SubjectTutor {
             return TutorReply(text: "Dazu steht nichts in deinen \(notes.count) Notizen zu \(subject.name).", sources: [])
         }
         let top = Array(scored.prefix(3))
-        let lines = top.map { "• " + $0.0.text }
+        // A line already shown under its heading is not listed again.
+        let under = Set(top.compactMap { $0.0.below })
+        let lines = top.filter { !under.contains($0.0.text) }.map { "• " + $0.0.shown }
         var titles: [String] = []
         for t in top.map({ NotesSearchTutor.citation($0.0) }) where !titles.contains(t) { titles.append(t) }
         return TutorReply(text: intro + "\n" + lines.joined(separator: "\n"), sources: titles)

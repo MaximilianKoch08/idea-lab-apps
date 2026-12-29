@@ -165,6 +165,22 @@ final class CompoundSearchTests: XCTestCase {
     }
 }
 
+final class HeadingTests: XCTestCase {
+    func testAHeadingBringsTheLineBelow() async {
+        let s = Subject(name: "Mathe", colorIndex: 0, aliases: [])
+        var n = Note.notebook(subjectID: s.id, title: "Heft", paper: .grid, at: Date())
+        n.notebook = Notebook(pages: [NotebookPage(handwriting: "Tangentengleichung\nt(x) = f'(a) (x - a) + f(a)"),
+                                      NotebookPage(handwriting: "Normalengleichung"), NotebookPage(handwriting: "ganz andere Seite")])
+        n.syncNotebookText()
+        func ask(_ q: String) async -> String { await NotesSearchTutor().reply(to: q, subject: s, notes: [n], deadlines: [], now: Date()).text }
+        let a = await ask("Tangentengleichung?"), b = await ask("Normalengleichung?")
+        XCTAssertTrue(a.contains("• Tangentengleichung\n   t(x) = f'(a)"), a)
+        XCTAssertFalse(b.contains("andere Seite"), b)
+        XCTAssertFalse(NotesSearchTutor.isHeading("Enzyme senken die Energie."))
+        XCTAssertFalse(NotesSearchTutor.isHeading("f'(x) = 2x"))
+    }
+}
+
 final class FollowUpTests: XCTestCase {
     private let id = UUID()
     private let now = Date()

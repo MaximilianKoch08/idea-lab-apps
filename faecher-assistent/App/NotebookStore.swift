@@ -157,7 +157,8 @@ enum SampleInk {
         let colors: [UIColor] = [UIColor(red: 0.10, green: 0.10, blue: 0.16, alpha: 1), UIColor(red: 0.13, green: 0.31, blue: 0.70, alpha: 1),
                                  UIColor(red: 0.78, green: 0.16, blue: 0.16, alpha: 1), UIColor(red: 1, green: 0.87, blue: 0.2, alpha: 1)]
         let strokes = SampleInkData.strokes.map { s -> PKStroke in
-            let width = CGFloat(s[2]) / 10
+            // PencilKit draws a point size below about 2 as nothing at all.
+            let width = s[1] == 1 ? CGFloat(s[2]) / 10 : 1.9 + CGFloat(s[2]) / 13
             let points = stride(from: 3, to: s.count - 1, by: 2).enumerated().map { i, k in
                 PKStrokePoint(location: CGPoint(x: CGFloat(s[k]) / 10, y: CGFloat(s[k + 1]) / 10), timeOffset: Double(i) * 0.02,
                               size: CGSize(width: width, height: width), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)

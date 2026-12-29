@@ -7,14 +7,15 @@ struct SubjectsView: View {
     @State private var showAdd = false
     /// The subject on the right (iPad) or on top (iPhone).
     @State private var selected: UUID?
+    @State private var column: NavigationSplitViewColumn = .sidebar
     @Environment(\.horizontalSizeClass) private var width
     @State private var pendingDelete: Subject?
     /// Screenshot scenes: open the first subject on this part.
     let openFirstPart: SubjectDetailView.Part?
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: $selected) {
+        NavigationSplitView(preferredCompactColumn: $column) {
+            List {
                 if store.data.subjects.isEmpty {
                     ContentUnavailableView {
                         Label("Noch keine Fächer", systemImage: "books.vertical")
@@ -30,9 +31,12 @@ struct SubjectsView: View {
                         .listRowBackground(Palette.card)
                 }
                 ForEach(store.data.subjects) { s in
-                    NavigationLink(value: s.id) {
+                    // A button, not a list selection: that draws the system's thick focus frame around a paper-coloured row.
+                    Button { selected = s.id; column = .detail } label: {
                         SubjectRow(subject: s, halbjahr: overall == nil ? nil : halbjahr, isSidebar: width == .regular)
                     }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected == s.id && width == .regular ? .isSelected : [])
                         .listRowBackground(selected == s.id && width == .regular ? Palette.rule : Palette.card)
                 }
                 .onDelete { idx in
@@ -40,7 +44,6 @@ struct SubjectsView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .focusEffectDisabled()
             .scrollContentBackground(.hidden)
             .background(Palette.paper)
             .navigationTitle("Fächer")
@@ -75,7 +78,10 @@ struct SubjectsView: View {
     /// Side by side there is always a subject open; on the iPhone the list comes first.
     private func selectFirst() {
         if let s = selected, store.data.subject(s) == nil { selected = nil }
-        if selected == nil, width == .regular || openFirstPart != nil { selected = store.data.subjects.first?.id }
+        if selected == nil, width == .regular || openFirstPart != nil {
+            selected = store.data.subjects.first?.id
+            if openFirstPart != nil { column = .detail }
+        }
     }
 
     @ViewBuilder
@@ -184,9 +190,12 @@ private struct SubjectRow: View {
                     Text(notes == 1 ? "1 Notiz" : "\(notes) Notizen").font(.caption2).foregroundStyle(Palette.muted)
                 }
                 .accessibilityElement(children: .combine)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted.opacity(0.6))
+                    .accessibilityHidden(true)
             }
         }
         .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
 
     /// "Klausur in 5 Tagen: Analysis", or "In 4 Tagen: Referat Effi Briest" when the title already says the kind.
