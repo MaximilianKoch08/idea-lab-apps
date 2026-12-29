@@ -49,6 +49,62 @@ public struct PageText: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// A picture on a page: a photo of the board, a screenshot, a scan. The file is `<id>.jpg` next to the strokes.
+public struct PagePicture: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    /// Where it lies, in page points, as it is seen (after turning).
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
+    /// Quarter turns to the right, 0 to 3.
+    public var turns: Int
+    /// What can be read in it. nil: not read yet.
+    public var text: String?
+
+    public init(id: UUID = UUID(), x: Double, y: Double, width: Double, height: Double, turns: Int = 0, text: String? = nil) {
+        self.id = id
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        self.turns = turns
+        self.text = text
+    }
+
+    /// A new picture on a page: as big as it may be, in the middle of what is visible, all of it on the paper.
+    public static func placed(pixelWidth: Double, pixelHeight: Double, on page: NotebookPage, around y: Double, share: Double = 0.6) -> PagePicture {
+        let ratio = max(pixelHeight, 1) / max(pixelWidth, 1)
+        var w = page.width * share, h = w * ratio
+        let most = page.height * min(share + 0.1, 1)
+        if h > most { h = most; w = h / ratio }
+        let top = min(max(y - h / 2, 12), max(page.height - h - 12, 0))
+        return PagePicture(x: (page.width - w) / 2, y: top, width: w, height: h)
+    }
+
+    /// Scaled with its proportions around its top left corner, never tiny and never wider than the page.
+    public mutating func resize(toWidth w: Double, page: NotebookPage) {
+        let ratio = height / max(width, 1)
+        width = min(max(w, 40), page.width)
+        height = width * ratio
+    }
+
+    /// Never completely off the paper: 24 points stay to grab.
+    public mutating func move(dx: Double, dy: Double, page: NotebookPage) {
+        x = min(max(x + dx, 24 - width), page.width - 24)
+        y = min(max(y + dy, 24 - height), page.height - 24)
+    }
+
+    /// A quarter turn to the right around its middle.
+    public mutating func turn() {
+        turns = (turns + 1) % 4
+        let cx = x + width / 2, cy = y + height / 2
+        swap(&width, &height)
+        x = cx - width / 2
+        y = cy - height / 2
+    }
+}
+
 /// One page. The strokes themselves are too big for the app's JSON file: the app keeps them as one file per page
 /// (named after `id`); here is only what the search, the citations and the page list need.
 public struct NotebookPage: Codable, Hashable, Identifiable, Sendable {
@@ -62,6 +118,8 @@ public struct NotebookPage: Codable, Hashable, Identifiable, Sendable {
     /// Index of the page in the notebook's PDF, nil for plain paper.
     public var pdfPage: Int?
     public var texts: [PageText]
+    /// Under the strokes, the first one lowest.
+    public var pictures: [PagePicture]
     /// What was recognised in the handwriting, one line each.
     public var handwriting: String
     /// The text of the PDF page underneath.
@@ -70,7 +128,7 @@ public struct NotebookPage: Codable, Hashable, Identifiable, Sendable {
     public var needsReading: Bool
 
     public init(id: UUID = UUID(), paper: PaperStyle = .grid, width: Double = NotebookPage.a4.width,
-                height: Double = NotebookPage.a4.height, pdfPage: Int? = nil, texts: [PageText] = [],
+                height: Double = NotebookPage.a4.height, pdfPage: Int? = nil, texts: [PageText] = [], pictures: [PagePicture] = [],
                 handwriting: String = "", pdfText: String = "", needsReading: Bool = false) {
         self.id = id
         self.paper = paper
@@ -78,16 +136,32 @@ public struct NotebookPage: Codable, Hashable, Identifiable, Sendable {
         self.height = height
         self.pdfPage = pdfPage
         self.texts = texts
+        self.pictures = pictures
         self.handwriting = handwriting
         self.pdfText = pdfText
         self.needsReading = needsReading
     }
 
-    /// Typed text from top to bottom, then the handwriting. Taken as written: no line is dropped here, a lone
+    enum CodingKeys: String, CodingKey { case id, paper, width, height, pdfPage, texts, pictures, handwriting, pdfText, needsReading }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(UUID.self, forKey: .id), paper: try c.decode(PaperStyle.self, forKey: .paper),
+                  width: try c.decode(Double.self, forKey: .width), height: try c.decode(Double.self, forKey: .height),
+                  pdfPage: try c.decodeIfPresent(Int.self, forKey: .pdfPage), texts: try c.decodeIfPresent([PageText].self, forKey: .texts) ?? [],
+                  // Since version 5.
+                  pictures: try c.decodeIfPresent([PagePicture].self, forKey: .pictures) ?? [],
+                  handwriting: try c.decodeIfPresent(String.self, forKey: .handwriting) ?? "",
+                  pdfText: try c.decodeIfPresent(String.self, forKey: .pdfText) ?? "",
+                  needsReading: try c.decodeIfPresent(Bool.self, forKey: .needsReading) ?? true)
+    }
+
+    /// Typed text from top to bottom, what is in the pictures, then the handwriting. Taken as written: no line is dropped here, a lone
     /// "1789" or "Aufgabe 2" on every page is what the student wrote.
     var writtenLines: [String] {
         let typed = texts.sorted { ($0.y, $0.x) < ($1.y, $1.x) }.map(\.text)
-        return (typed + [handwriting]).flatMap(NotebookPage.lines)
+        let seen = pictures.sorted { ($0.y, $0.x) < ($1.y, $1.x) }.compactMap(\.text)
+        return (typed + seen + [handwriting]).flatMap(NotebookPage.lines)
     }
 
     static func lines(_ s: String) -> [String] {
@@ -96,7 +170,7 @@ public struct NotebookPage: Codable, Hashable, Identifiable, Sendable {
 
     /// Nothing written, typed or printed on it as far as this file knows (strokes that say nothing readable count
     /// as `needsReading` until they were read).
-    public var looksEmpty: Bool { texts.isEmpty && handwriting.isEmpty && pdfPage == nil && !needsReading }
+    public var looksEmpty: Bool { texts.isEmpty && pictures.isEmpty && handwriting.isEmpty && pdfPage == nil && !needsReading }
 }
 
 public struct Notebook: Codable, Hashable, Sendable {
@@ -119,12 +193,21 @@ public struct Notebook: Codable, Hashable, Sendable {
         return page
     }
 
-    /// Copies a page with its typed text. The caller copies the strokes to the new id.
+    /// Moves a page up or down, never past the ends.
+    public mutating func movePage(_ id: UUID, by steps: Int) {
+        guard let i = index(of: id) else { return }
+        let to = min(max(i + steps, 0), pages.count - 1)
+        pages.insert(pages.remove(at: i), at: to)
+    }
+
+    /// Copies a page with its typed text and pictures. The caller copies the strokes and picture files to the new
+    /// ids (pictures keep their order).
     public mutating func duplicatePage(_ id: UUID) -> NotebookPage? {
         guard let i = index(of: id) else { return nil }
         var copy = pages[i]
         copy.id = UUID()
         copy.texts = copy.texts.map { t in var c = t; c.id = UUID(); return c }
+        copy.pictures = copy.pictures.map { p in var c = p; c.id = UUID(); return c }
         pages.insert(copy, at: i + 1)
         return copy
     }
@@ -140,10 +223,11 @@ public struct Notebook: Codable, Hashable, Sendable {
     /// Puts what was read into the page. False when the page is gone or was written on again meanwhile
     /// (`stillCurrent` is false): then the reading is stale and the page stays marked.
     @discardableResult
-    public mutating func setReading(_ id: UUID, handwriting: String, pdfText: String?, stillCurrent: Bool = true) -> Bool {
+    public mutating func setReading(_ id: UUID, handwriting: String, pdfText: String?, pictures: [UUID: String] = [:], stillCurrent: Bool = true) -> Bool {
         guard let i = index(of: id), stillCurrent else { return false }
         pages[i].handwriting = NotebookPage.lines(handwriting).joined(separator: "\n")
         if let pdfText { pages[i].pdfText = pdfText }
+        for k in pages[i].pictures.indices { if let t = pictures[pages[i].pictures[k].id] { pages[i].pictures[k].text = t } }
         pages[i].needsReading = false
         return true
     }
@@ -185,4 +269,6 @@ extension Note {
     }
 
     public var isNotebook: Bool { notebook != nil }
+    /// Has a folder of its own: strokes, pictures, a PDF or the stored original.
+    public var hasFiles: Bool { isNotebook || source == .file }
 }

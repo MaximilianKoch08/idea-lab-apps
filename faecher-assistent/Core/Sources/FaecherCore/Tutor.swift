@@ -7,8 +7,13 @@ public struct TutorReply: Equatable, Sendable {
     public var origin: ReplyOrigin
     /// Model answers: for each source, the line of the notes that carries it, so the student can compare.
     public var quotes: [String]
+    public var read: ReadReport?
+    /// Where the sources lead, one for each.
+    public var refs: [SourceRef]
 
-    public init(text: String, sources: [String], quotes: [String] = [], origin: ReplyOrigin = .notes) {
+    public init(text: String, sources: [String], quotes: [String] = [], origin: ReplyOrigin = .notes, read: ReadReport? = nil, refs: [SourceRef] = []) {
+        self.read = read
+        self.refs = refs
         self.text = text
         self.sources = sources
         self.quotes = quotes
@@ -70,10 +75,10 @@ public struct NotesSearchTutor: SubjectTutor {
         var note: Note
         var text: String
         var line: Int
-        /// The line below a heading ("Tangentengleichung"), which is what the student is after.
-        var below: String?
+        /// One or two lines below a heading ("Tangentengleichung"), which is what the student is after.
+        var below: [String] = []
 
-        var shown: String { below.map { text + "\n   " + $0 } ?? text }
+        var shown: String { ([text] + below).joined(separator: "\n   ") }
     }
 
     /// A few words without a full stop or a formula: a heading, on its own no answer.
@@ -86,9 +91,12 @@ public struct NotesSearchTutor: SubjectTutor {
             let lines = n.body.components(separatedBy: "\n").map { ListEditing.withoutSign($0).trimmingCharacters(in: .whitespaces) }
             return lines.enumerated().compactMap { i, text in
                 guard text.count > 12 else { return nil }
-                var below: String?
-                if isHeading(text), let j = lines.indices.first(where: { $0 > i && !lines[$0].isEmpty }), n.page(forLine: j) == n.page(forLine: i) {
-                    below = lines[j]
+                var below: [String] = []
+                if isHeading(text) {
+                    for j in lines.indices.dropFirst(i + 1) where !lines[j].isEmpty {
+                        guard below.count < 2, n.page(forLine: j) == n.page(forLine: i), below.isEmpty || !isHeading(lines[j]) else { break }
+                        below.append(lines[j])
+                    }
                 }
                 return Passage(note: n, text: text, line: i, below: below)
             }
@@ -116,7 +124,12 @@ public struct NotesSearchTutor: SubjectTutor {
 
     /// Question terms, stemmed: what the search (and the model's passage picker) looks for.
     static func queryTerms(_ question: String) -> Set<String> {
-        Set(terms(question).map(stem))
+        var words = terms(question)
+        // "Wie stelle ich die Gleichung auf?" is not about "an der Stelle 1".
+        if question.range(of: #"\bstell(e|t|en|st)\s+(ich|man|du|wir)\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            words.removeAll { ["stelle", "stellt", "stellen", "stellst"].contains($0) }
+        }
+        return Set(words.map(stem))
     }
 
     /// Weighs the question's words by how rare they are in the notes: in a Kettenregel note, "Fehler" says more about
@@ -159,11 +172,11 @@ public struct NotesSearchTutor: SubjectTutor {
     static let weakest = 0.7
 
     /// The search alone: the best three lines of the notes, or a plain "nothing there".
-    func notesReply(to question: String, subject: Subject, notes: [Note], intro: String = "Aus deinen Notizen:") -> TutorReply {
+    func notesReply(to question: String, subject: Subject, notes: [Note], intro: String = "Aus deinen Dateien:") -> TutorReply {
         let qTerms = NotesSearchTutor.queryTerms(question)
         let context = previousQuestion.map(NotesSearchTutor.queryTerms) ?? []
         guard !qTerms.isEmpty || !context.isEmpty else {
-            return TutorReply(text: "Frag nach einem Begriff aus deinen Notizen, zum Beispiel „Was ist die Kettenregel?“.", sources: [])
+            return TutorReply(text: "Frag nach einem Begriff aus deinen Dateien, zum Beispiel „Was ist die Kettenregel?“.", sources: [])
         }
         let all = NotesSearchTutor.passages(notes)
         let ranking = Ranking(qTerms, context: context, texts: all.map(\.text))
@@ -178,18 +191,36 @@ public struct NotesSearchTutor: SubjectTutor {
 
         guard !scored.isEmpty else {
             if notes.isEmpty {
-                return TutorReply(text: "Zu \(subject.name) hast du noch keine Notizen. Füg unter „Notizen“ deinen Hefteintrag oder ein Skript ein, dann suche ich darin.", sources: [])
+                return TutorReply(text: "Zu \(subject.name) hast du noch keine Dateien. Leg unter „Dateien“ ein Heft an oder füg ein Skript hinzu, dann suche ich darin.", sources: [])
             }
-            let where_ = notes.count == 1 ? "deiner Notiz" : "deinen \(notes.count) Notizen"
+            let where_ = notes.count == 1 ? "deiner Datei" : "deinen \(notes.count) Dateien"
             return TutorReply(text: "Dazu steht nichts in \(where_) zu \(subject.name).", sources: [])
         }
         let top = Array(scored.prefix(3))
         // A line already shown under its heading is not listed again.
-        let under = Set(top.compactMap { $0.0.below })
+        let under = Set(top.flatMap { $0.0.below })
         let lines = top.filter { !under.contains($0.0.text) }.map { "• " + $0.0.shown }
-        var titles: [String] = []
-        for t in top.map({ NotesSearchTutor.citation($0.0) }) where !titles.contains(t) { titles.append(t) }
-        return TutorReply(text: intro + "\n" + lines.joined(separator: "\n"), sources: titles)
+        var titles: [String] = [], refs: [SourceRef] = []
+        for p in top.map(\.0) {
+            let ref = SourceRef(note: p.note.id, page: NotesSearchTutor.page(note: p.note, line: p.line))
+            guard !refs.contains(ref) else { continue }
+            refs.append(ref)
+            titles.append(NotesSearchTutor.citation(p))
+        }
+        let read = ReadReport(files: Set(top.map(\.0.note.id)).count, allFiles: notes.count, words: lines.reduce(0) { $0 + ReadReport.words($1) - 1 },
+                              allWords: notes.reduce(0) { $0 + ReadReport.words($1.body) })
+        return TutorReply(text: intro + "\n" + lines.joined(separator: "\n"), sources: titles, read: read, refs: refs)
+    }
+}
+
+extension TutorReply {
+    /// "Nothing there" is only true when everything was looked at: says what was not.
+    public mutating func explainGaps(unread: Int, allSwitchedOff: Bool, subject: Subject) {
+        if allSwitchedOff, sources.isEmpty, text.contains("noch keine Dateien") {
+            text = "Alle Dateien in \(subject.name) sind für den Assistenten gesperrt. Halte unter „Dateien“ eine gedrückt, um sie freizugeben."
+        } else if unread > 0, !text.isEmpty {
+            text += "\n\n(" + (unread == 1 ? "1 Seite wird" : "\(unread) Seiten werden") + " noch gelesen. Frag gleich noch einmal, dann zählt das mit.)"
+        }
     }
 }
 

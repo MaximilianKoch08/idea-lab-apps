@@ -6,10 +6,17 @@ struct ChatView: View {
     let subject: Subject
     @State private var draft = ""
     @State private var showSettings = false
+    @State private var isGone = false
     @FocusState private var focused: Bool
+    @Environment(\.desk) private var desk
+    /// Asked about one file only. nil: all files of the subject.
+    @State private var scope: UUID?
+
+    private var readable: [Note] { store.notes(for: subject.id).filter(\.isReadByAssistant) }
+    private var scoped: Note? { readable.first { $0.id == scope } }
 
     private var suggestions: [String] {
-        let titles = store.notes(for: subject.id).prefix(2).map { "Was ist wichtig bei \($0.title)?" }
+        let titles = readable.prefix(2).map { "Was ist wichtig bei \($0.title)?" }
         return ["Wann ist die nächste Klausur?"] + titles
     }
 
@@ -19,12 +26,12 @@ struct ChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
-                        PreviewNotice(notesCount: store.notes(for: subject.id).count, showSettings: $showSettings)
+                        PreviewNotice(notesCount: readable.count, switchedOff: store.notes(for: subject.id).count - readable.count, showSettings: $showSettings)
                         ForEach(messages) { m in
-                            MessageView(message: m, tint: Palette.color(subject)).id(m.id)
+                            MessageView(message: m, tint: Palette.color(subject)) { open(m, $0) }.id(m.id)
                         }
                         if store.askingSubject == subject.id {
-                            AnsweringRow(slow: store.usesAppleModel) { store.cancelAsking() }
+                            AnsweringRow(slow: store.usesAppleModel) { store.cancelAsking() }.id("antwort")
                         }
                         if messages.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
@@ -43,20 +50,37 @@ struct ChatView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: messages.count) {
-                    if let last = messages.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+                    if let last = messages.last { follow(last.id, proxy) }
+                }
+                .onChange(of: store.askingSubject) {
+                    if store.askingSubject == subject.id { follow("antwort", proxy) }
                 }
                 .onAppear { if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) } }
             }
             inputBar
         }
         .sheet(isPresented: $showSettings) { AnswerSettingsView() }
+        .alert("Diese Datei gibt es nicht mehr", isPresented: $isGone) { Button("OK", role: .cancel) {} } message: {
+            Text("Vielleicht liegt sie noch unter „Dateien“ in „Zuletzt gelöscht“.")
+        }
+    }
+
+    /// A new row has its place only a moment later; a long answer needs a second look.
+    private func follow(_ id: some Hashable & Sendable, _ proxy: ScrollViewProxy) {
+        Task { @MainActor in
+            for wait in [60, 350] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                withAnimation { proxy.scrollTo(id, anchor: .bottom) }
+            }
+        }
     }
 
     private var inputBar: some View {
         VStack(spacing: 4) {
             Divider().overlay(Palette.rule)
+            if readable.count > 1 { scopeMenu }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("Frage zu \(subject.name)", text: $draft, axis: .vertical)
+                TextField("Frage zu \(scoped?.title ?? subject.name)", text: $draft, axis: .vertical)
                     .lineLimit(1...4)
                     .focused($focused)
                     .padding(.horizontal, 12).padding(.vertical, 9)
@@ -77,6 +101,42 @@ struct ChatView: View {
         .background(Palette.paper)
     }
 
+    /// "Alle 6 Dateien", or the one file to answer from.
+    private var scopeMenu: some View {
+        Menu {
+            Picker("Antworten aus", selection: $scope) {
+                Label("Alle \(readable.count) Dateien", systemImage: "folder").tag(UUID?.none)
+                ForEach(readable) { n in Label(n.title.isEmpty ? "Ohne Titel" : n.title, systemImage: n.symbol).tag(Optional(n.id)) }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: scoped?.symbol ?? "folder")
+                Text(scoped.map { "Nur „\($0.title)“" } ?? "Alle \(readable.count) Dateien").lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.caption2)
+            }
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(scoped == nil ? Palette.muted : Palette.accent)
+            .padding(.vertical, 4)
+        }
+        .accessibilityLabel("Antworten aus: \(scoped?.title ?? "alle Dateien")")
+        .padding(.horizontal, 24)
+        .frame(maxWidth: 680, alignment: .leading)
+    }
+
+    /// A source line under an answer: the file opens at that page, on the iPad next to the chat.
+    private func open(_ m: ChatMessage, _ i: Int) {
+        let ref: SourceRef?
+        if let refs = m.refs, refs.count == m.sources.count {
+            ref = refs[i]
+        } else {
+            // Answers from before the places were stored: found by the file's name.
+            ref = SourceLink.find(m.sources[i], in: store.notes(for: subject.id)).map { SourceRef(note: $0.note, page: $0.page) }
+        }
+        guard let ref, let n = store.note(ref.note) else { isGone = true; return }
+        focused = false
+        if let show = desk.show { show(ref.note, ref.page) } else { store.open(n, page: ref.page, beside: .questions(subject.id)) }
+    }
+
     private func send(_ text: String) {
         // Return pressed while an answer is still being written: keep the text instead of losing it.
         guard !store.isAsking, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -84,7 +144,7 @@ struct ChatView: View {
         draft = ""
         Task {
             // Cancelled: the question comes back into the field (unless something new was typed meanwhile).
-            if !(await store.ask(q, subject: subject)), draft.isEmpty { draft = q }
+            if !(await store.ask(q, subject: subject, only: scoped?.id)), draft.isEmpty { draft = q }
         }
     }
 }
@@ -110,11 +170,12 @@ private struct AnsweringRow: View {
 private struct PreviewNotice: View {
     @Environment(Store.self) private var store
     let notesCount: Int
+    let switchedOff: Int
     @Binding var showSettings: Bool
 
     /// Texts and rules in the core (`AnswerMode`, tested): Apple Intelligence by default where it runs, otherwise
     /// the search with the reason. Devices that can never run the model get no switch.
-    private var text: String { store.answerMode.notice(notesCount: notesCount) }
+    private var text: String { store.answerMode.notice(notesCount: notesCount, switchedOff: switchedOff) }
     private var offersSettings: Bool { store.answerMode.offersSettings }
 
     var body: some View {
@@ -140,6 +201,8 @@ private struct PreviewNotice: View {
 private struct MessageView: View {
     let message: ChatMessage
     let tint: Color
+    /// The source with this number.
+    let open: (Int) -> Void
 
     var body: some View {
         if message.role == .student {
@@ -159,13 +222,16 @@ private struct MessageView: View {
                 if let quotes = message.quotes, quotes.count == message.sources.count {
                     // The student's own lines, to compare with what the model made of them.
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(Array(zip(message.sources, quotes).enumerated()), id: \.offset) { _, pair in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(pair.0).font(.caption.weight(.semibold))
+                        ForEach(Array(zip(message.sources, quotes).enumerated()), id: \.offset) { i, pair in
+                            Button { open(i) } label: { VStack(alignment: .leading, spacing: 2) {
+                                (Text(pair.0) + Text(" ") + Text(Image(systemName: "arrow.up.forward"))).font(.caption.weight(.semibold))
                                 Text(pair.1.components(separatedBy: "\n").map { "„\($0)“" }.joined(separator: "\n"))
                                     .font(.caption)
+                                    .multilineTextAlignment(.leading)
                                     .fixedSize(horizontal: false, vertical: true)
-                            }
+                            } }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Öffnet die Stelle")
                             .accessibilityElement(children: .combine)
                         }
                     }
@@ -173,16 +239,22 @@ private struct MessageView: View {
                     .padding(.leading, 10)
                     .overlay(alignment: .leading) { Rectangle().fill(Palette.rule).frame(width: 2) }
                 } else if !message.sources.isEmpty {
-                    Label(message.sources.joined(separator: message.origin == .model ? "\n" : ", "), systemImage: "note.text")
-                        .font(.caption)
-                        .foregroundStyle(Palette.muted)
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(Array(message.sources.enumerated()), id: \.offset) { i, s in
+                            Button { open(i) } label: { Label(s, systemImage: "arrow.up.forward").labelStyle(SourceLabel()) }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Öffnet die Stelle")
+                        }
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Palette.muted)
                 }
                 if message.origin == .model {
-                    Text("Apple Intelligence (Beta), aus deinen Notizen. Kann etwas verdrehen: Vergleich mit den Zeilen oben.")
+                    Text("Apple Intelligence (Beta), aus deinen Dateien. Kann etwas verdrehen: Vergleiche es mit den Zeilen oben.")
                         .font(.caption2)
                         .foregroundStyle(Palette.muted)
                 } else if message.origin == .notesAfterModel {
-                    Text("Apple Intelligence hatte keine Antwort mit Beleg. Das hier hat die Suche gefunden.")
+                    Text("Apple Intelligence fand dazu keine belegte Antwort. Das hier hat die Suche gefunden.")
                         .font(.caption2)
                         .foregroundStyle(Palette.muted)
                 } else if message.origin == .notesAfterModelError {
@@ -190,12 +262,22 @@ private struct MessageView: View {
                         .font(.caption2)
                         .foregroundStyle(Palette.muted)
                 }
+                if let line = message.read?.line(byModel: message.origin == .model) {
+                    Text(line).font(.caption2).foregroundStyle(Palette.muted).monospacedDigit()
+                }
             }
             .padding(.horizontal, 13).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .padding(.trailing, 24)
         }
+    }
+}
+
+/// The name first, then the arrow.
+private struct SourceLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) { configuration.title; configuration.icon }
     }
 }
 
@@ -214,7 +296,7 @@ struct AnswerSettingsView: View {
                         set: { store.setAnswersWithAppleModel($0) }))
                         .disabled(availability.isPermanent)
                 } footer: {
-                    Text("Apple Intelligence schreibt die Antwort aus deinen Notizen, direkt auf deinem Gerät. Deine Notizen gehen dabei nicht ins Internet. Jede Antwort nennt die Stellen, aus denen sie stammt. Findet sich kein Beleg, antwortet die Suche. Fragen nach Terminen beantwortet immer die App selbst.")
+                    Text("Apple Intelligence schreibt die Antwort aus deinen Dateien, direkt auf deinem Gerät. Deine Dateien gehen dabei nicht ins Internet. Zu jeder Frage sucht die App die passenden Stellen heraus, nur die bekommt das Modell. Jede Antwort nennt die Stellen, aus denen sie stammt. Findet sich kein Beleg, antwortet die Suche. Fragen nach Terminen beantwortet immer die App selbst.")
                 }
                 Section("Status") {
                     Text(availability.explanation)

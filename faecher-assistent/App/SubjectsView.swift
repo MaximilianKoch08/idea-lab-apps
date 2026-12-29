@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 import FaecherCore
 
 struct SubjectsView: View {
@@ -10,12 +9,23 @@ struct SubjectsView: View {
     @State private var column: NavigationSplitViewColumn = .sidebar
     @Environment(\.horizontalSizeClass) private var width
     @State private var pendingDelete: Subject?
+    @State private var query: String
+    private var isSearching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
     /// Screenshot scenes: open the first subject on this part.
     let openFirstPart: SubjectDetailView.Part?
+
+    init(openFirstPart: SubjectDetailView.Part?, query: String = "") {
+        self.openFirstPart = openFirstPart
+        _query = State(initialValue: query)
+    }
 
     var body: some View {
         NavigationSplitView(preferredCompactColumn: $column) {
             List {
+              if isSearching {
+                SearchHits(query: query, notes: store.data.notes, showsSubject: true) { n, page in store.open(n, page: page) }
+                FoundDeadlines(query: query)
+              } else {
                 if store.data.subjects.isEmpty {
                     ContentUnavailableView {
                         Label("Noch keine Fächer", systemImage: "books.vertical")
@@ -42,7 +52,9 @@ struct SubjectsView: View {
                 .onDelete { idx in
                     pendingDelete = idx.first.map { store.data.subjects[$0] }
                 }
+              }
             }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Alle Dateien durchsuchen")
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(Palette.paper)
@@ -102,7 +114,7 @@ struct SubjectsView: View {
         let deadlines = store.data.deadlines.filter { $0.subjectID == s.id }.count
         let grades = store.data.grades.filter { $0.subjectID == s.id }.count
         var gone: [String] = []
-        if notes > 0 { gone.append(notes == 1 ? "1 Notiz" : "\(notes) Notizen") }
+        if notes > 0 { gone.append(notes == 1 ? "1 Datei" : "\(notes) Dateien") }
         if grades > 0 { gone.append(grades == 1 ? "1 Note" : "\(grades) Noten") }
         if chat { gone.append("den Fragen-Verlauf") }
         let list = gone.count > 1 ? gone.dropLast().joined(separator: ", ") + " und " + gone.last! : gone.first ?? ""
@@ -111,6 +123,28 @@ struct SubjectsView: View {
             text += deadlines == 1 ? " 1 Termin bleibt, dann ohne Fach." : " \(deadlines) Termine bleiben, dann ohne Fach."
         }
         return text
+    }
+}
+
+/// Deadlines with the searched words, below the files.
+private struct FoundDeadlines: View {
+    @Environment(Store.self) private var store
+    let query: String
+    @State private var editing: Deadline?
+
+    var body: some View {
+        let found = store.data.deadlines.filter { d in FileSearch.found(query, in: d.title) }.sorted { $0.due > $1.due }.prefix(20)
+        if !found.isEmpty {
+            Section("Termine") {
+                ForEach(found) { d in
+                    DeadlineRow(deadline: d, showSubject: true)
+                        .contentShape(Rectangle())
+                        .onTapGesture { editing = d }
+                        .listRowBackground(Palette.card)
+                }
+            }
+            .sheet(item: $editing) { EditDeadlineView(deadline: $0) }
+        }
     }
 }
 
@@ -187,7 +221,7 @@ private struct SubjectRow: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(open.count) offen").font(.subheadline.weight(.semibold))
                         .foregroundStyle(open.isEmpty ? Palette.muted : Palette.ink)
-                    Text(notes == 1 ? "1 Notiz" : "\(notes) Notizen").font(.caption2).foregroundStyle(Palette.muted)
+                    Text(notes == 1 ? "1 Datei" : "\(notes) Dateien").font(.caption2).foregroundStyle(Palette.muted)
                 }
                 .accessibilityElement(children: .combine)
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted.opacity(0.6))
@@ -239,7 +273,7 @@ struct SubjectDetailSheets: ViewModifier {
 }
 
 struct SubjectDetailView: View {
-    enum Part: String, CaseIterable { case fragen = "Fragen", termine = "Termine", notizen = "Notizen", noten = "Noten" }
+    enum Part: String, CaseIterable { case fragen = "Fragen", termine = "Termine", dateien = "Dateien", noten = "Noten" }
 
     @Environment(Store.self) private var store
     let subject: Subject
@@ -248,9 +282,9 @@ struct SubjectDetailView: View {
     @State private var pickedHalbjahr: Halbjahr?
     @State private var editingGrade: Grade?
     @State private var editingDeadline: Deadline?
-    @State private var importRequest: NoteImportKind?
+    @State private var importRequest: FileImportKind?
+    @State private var incoming: [URL] = []
     @State private var editingSubject = false
-    @State private var deletingNote: Note?
 
     init(subject: Subject, initialPart: Part = .fragen) {
         self.subject = subject
@@ -268,7 +302,7 @@ struct SubjectDetailView: View {
             .navigationTitle(subject.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbarContent }
-            .modifier(NoteImportModifier(subject: subject, request: $importRequest, now: store.now))
+            .modifier(FileImport(subject: subject, request: $importRequest, incoming: $incoming))
             .modifier(sheets)
     }
 
@@ -289,7 +323,7 @@ struct SubjectDetailView: View {
             switch part {
             case .fragen: ChatView(subject: subject)
             case .termine: termine
-            case .notizen: notizen
+            case .dateien: FilesView(subject: subject) { incoming += $0 }
             case .noten: GradesView(subject: subject, halbjahr: halbjahr, editing: $editingGrade)
             }
         }
@@ -325,8 +359,8 @@ struct SubjectDetailView: View {
         switch part {
         case .fragen:
             EmptyView()
-        case .notizen:
-            addNoteMenu
+        case .dateien:
+            addFileMenu
         case .noten:
             Button(action: addGrade) { Image(systemName: "plus") }
                 .accessibilityLabel("Note eintragen")
@@ -336,32 +370,32 @@ struct SubjectDetailView: View {
         }
     }
 
-    private var addNoteMenu: some View {
+    private var addFileMenu: some View {
         Menu {
-            Section("Mit dem Stift") {
+            Section {
+                Button { importRequest = .files } label: { Label("Dateien hinzufügen", systemImage: "folder.badge.plus") }
+                Button { importRequest = .photos } label: { Label("Fotos hinzufügen", systemImage: "photo.on.rectangle") }
+                if FileImport.cameraAvailable {
+                    Button { importRequest = .camera } label: { Label("Seiten scannen", systemImage: "doc.viewfinder") }
+                }
+            }
+            Section {
                 Menu {
                     ForEach(PaperStyle.allCases, id: \.self) { p in Button(p.label) { addNotebook(p) } }
                 } label: { Label("Neues Heft", systemImage: "applepencil.and.scribble") }
-                Button { importRequest = .pdfToWrite } label: { Label("Auf ein PDF schreiben", systemImage: "doc.badge.arrow.up") }
-            }
-            Section("Als Text") {
-            Button(action: addTypedNote) { Label("Tippen oder einfügen", systemImage: "square.and.pencil") }
-            Button { importRequest = .photos } label: { Label("Aus Foto", systemImage: "photo") }
-            if NoteImportModifier.cameraAvailable {
-                Button { importRequest = .camera } label: { Label("Seiten scannen", systemImage: "doc.viewfinder") }
-            }
-            Button { importRequest = .pdf } label: { Label("Text aus PDF", systemImage: "doc.text") }
+                Button(action: addTypedNote) { Label("Neue Notiz tippen", systemImage: "square.and.pencil") }
             }
         } label: { Image(systemName: "plus") }
-        .accessibilityLabel("Notiz hinzufügen")
+        .accessibilityLabel("Datei hinzufügen")
+        .disabled(store.isReadOnly)
     }
 
     private func addTypedNote() {
-        store.openNote = Note(subjectID: subject.id, title: "", body: "", addedAt: store.now, source: .typed)
+        store.open(Note(subjectID: subject.id, title: "", body: "", addedAt: store.now, source: .typed))
     }
 
     private func addNotebook(_ paper: PaperStyle) {
-        store.openNote = store.addNotebook(subject: subject.id, paper: paper)
+        store.open(store.addNotebook(subject: subject.id, paper: paper))
     }
 
     private func addGrade() {
@@ -372,18 +406,6 @@ struct SubjectDetailView: View {
     private func addDeadline() {
         let tomorrow: Date = Calendar.current.date(byAdding: .day, value: 1, to: store.now) ?? store.now
         editingDeadline = Deadline(subjectID: subject.id, title: "", kind: .abgabe, due: tomorrow)
-    }
-
-    /// A PDF dragged in from Files or Mail becomes a notebook to write on.
-    private func dropPDF(_ providers: [NSItemProvider]) -> Bool {
-        guard let p = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) }) else { return false }
-        let name = (p.suggestedName ?? "PDF") as NSString
-        let title = name.pathExtension.lowercased() == "pdf" ? name.deletingPathExtension : name as String
-        _ = p.loadDataRepresentation(forTypeIdentifier: UTType.pdf.identifier) { data, _ in
-            guard let data else { return }
-            Task { @MainActor in store.openNote = store.addNotebook(subject: subject.id, pdf: data, title: title) }
-        }
-        return true
     }
 
     private var termine: some View {
@@ -401,39 +423,6 @@ struct SubjectDetailView: View {
             }
         }
         .scrollContentBackground(.hidden)
-    }
-
-    private var notizen: some View {
-        let notes = store.notes(for: subject.id)
-        return List {
-            if notes.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Noch keine Notizen").font(.headline)
-                    Text("Leg ein Heft an und schreib mit dem Stift, tipp deine Notizen oder hol sie aus Fotos und PDFs (über +). Unter „Fragen“ wird dann genau darin gesucht.")
-                        .font(.subheadline).foregroundStyle(Palette.muted)
-                }
-                .padding(.vertical, 6)
-                .listRowBackground(Palette.card)
-            }
-            ForEach(notes) { n in
-                Button { store.openNote = n } label: { NoteRow(note: n) }
-                    .listRowBackground(Palette.card)
-            }
-            .onDelete { idx in
-                guard let n = idx.first.map({ notes[$0] }) else { return }
-                deletingNote = n
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .onDrop(of: [.pdf], isTargeted: nil, perform: dropPDF)
-        .confirmationDialog(deletingNote.map { "„\($0.title.isEmpty ? "Ohne Titel" : $0.title)“ löschen?" } ?? "",
-                            isPresented: Binding(get: { deletingNote != nil }, set: { if !$0 { deletingNote = nil } }),
-                            titleVisibility: .visible, presenting: deletingNote) { n in
-            Button(n.isNotebook ? "Heft löschen" : "Notiz löschen", role: .destructive) { store.deleteNote(n.id) }
-            Button("Abbrechen", role: .cancel) {}
-        } message: { n in
-            Text(!n.isNotebook ? "Das lässt sich nicht rückgängig machen." : n.pageCount == 1 ? "Die Seite und alles, was darauf steht, ist dann weg." : "Alle \(n.pageCount ?? 0) Seiten sind dann weg.")
-        }
     }
 }
 

@@ -45,7 +45,7 @@ public enum GroundedAnswer {
     public enum Verdict: Equatable, Sendable {
         /// Markers renumbered to `sources` ("[1] Folien Analysis, S. 4"); passages with the same citation share one.
         /// `quotes`: for each source, the line of the notes that supports the answer best.
-        case grounded(text: String, sources: [String], quotes: [String], dropped: [Dropped])
+        case grounded(text: String, sources: [String], quotes: [String], dropped: [Dropped], refs: [SourceRef])
         /// The model says the passages don't answer the question.
         case notCovered
         case rejected(Problem)
@@ -79,6 +79,7 @@ public enum GroundedAnswer {
     private static func verdict(_ units: [GroundedSentence], prompt: GroundedPrompt) -> Verdict {
         var dropped: [Dropped] = []
         var sources: [String] = []
+        var places: [SourceRef?] = []
         var quotes: [String] = []
         var out = ""
         var grounded = 0
@@ -98,12 +99,13 @@ public enum GroundedAnswer {
                         let p = prompt.passages[n - 1]
                         let quote = bestLine(for: u.text, in: p.text)
                         let k: Int
-                        if let i = sources.firstIndex(of: p.citation) {
+                        if let i = sources.indices.first(where: { sources[$0] == p.citation && places[$0] == p.ref }) {
                             k = i + 1
                             // The same source for another sentence: show that line as well, two at most.
                             if !quotes[i].contains(quote), !quotes[i].contains("\n") { quotes[i] += "\n" + quote }
                         } else {
                             sources.append(p.citation)
+                            places.append(p.ref)
                             quotes.append(quote)
                             k = sources.count
                         }
@@ -120,7 +122,7 @@ public enum GroundedAnswer {
             return saysNotCovered(all) ? .notCovered : .rejected(.nothingSupported(dropped))
         }
         let numbered = sources.enumerated().map { "[\($0.offset + 1)] \($0.element)" }
-        return .grounded(text: out, sources: numbered, quotes: quotes, dropped: dropped)
+        return .grounded(text: out, sources: numbered, quotes: quotes, dropped: dropped, refs: places.contains(nil) ? [] : places.compactMap { $0 })
     }
 
     /// "… Ableitung." + "[1]" → "… Ableitung [1]."

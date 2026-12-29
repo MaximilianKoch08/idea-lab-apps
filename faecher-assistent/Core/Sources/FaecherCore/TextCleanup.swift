@@ -9,12 +9,17 @@ public enum TextCleanup {
     }
 
     /// Cleans every page, drops lines repeated as header or footer on most pages, and joins the pages.
-    public static func clean(pages: [String]) -> Result {
+    /// `headers`: the pages may carry running headers (PDF, scans). Slides don't, their repeated titles are content.
+    public static func clean(pages: [String], headers: Bool = true) -> Result {
         var pageLines = pages.map(cleanLines)
-        if pages.count >= 3 {
+        if headers, pages.count >= 3 {
             let repeated = repeatedEdgeLines(pageLines)
             if !repeated.isEmpty {
-                pageLines = pageLines.map { lines in lines.filter { isTask($0) || !repeated.contains(edgeKey($0)) } }
+                pageLines = pageLines.map { lines in
+                    let kept = lines.enumerated().filter { i, line in isTask(line) || !repeated.contains(edgeKey(line, isTop: i < 2)) }.map(\.element)
+                    // A page with nothing but such a line: better the header than an empty page.
+                    return kept.isEmpty ? lines : kept
+                }
             }
         }
         var all: [String] = []
@@ -65,17 +70,21 @@ public enum TextCleanup {
         return start.count == 3 && start[0].isLetter && start[1] == ")" && start[2] == " "
     }
 
-    /// Compared without digits, so "Analysis – Folie 3" and "Analysis – Folie 4" count as the same footer.
-    static func edgeKey(_ line: String) -> String {
-        line.lowercased().filter { !$0.isNumber }.trimmingCharacters(in: .whitespaces)
+    /// Compared without digits, so "Analysis – Folie 3" and "Analysis – Folie 4" count as the same footer. At the top
+    /// of a page a number says what it is about ("Übungsblatt 3", "Vorlesung 7"), unless it is plainly a page number.
+    static func edgeKey(_ line: String, isTop: Bool = false) -> String {
+        let low = line.lowercased()
+        let counts = !isTop || low.range(of: #"\b(seite|folie|page|s\.)\s*\d|\d\s*(/|von)\s*\d"#, options: .regularExpression) != nil
+        return (counts ? low.filter { !$0.isNumber } : low).trimmingCharacters(in: .whitespaces)
     }
 
     /// Lines among the first or last two of a page that come back on at least 60 % of the pages.
     static func repeatedEdgeLines(_ pages: [[String]]) -> Set<String> {
         var counts: [String: Int] = [:]
         for lines in pages {
-            let edges = Set((lines.prefix(2) + lines.suffix(2)).filter { !isTask($0) }.map(edgeKey).filter { $0.count >= 3 })
-            for e in edges { counts[e, default: 0] += 1 }
+            let top = lines.prefix(2).filter { !isTask($0) }.map { edgeKey($0, isTop: true) }
+            let bottom = lines.dropFirst(2).suffix(2).filter { !isTask($0) }.map { edgeKey($0) }
+            for e in Set((top + bottom).filter { $0.count >= 3 }) { counts[e, default: 0] += 1 }
         }
         let needed = max(3, Int((Double(pages.count) * 0.6).rounded(.up)))
         return Set(counts.filter { $0.value >= needed }.keys)

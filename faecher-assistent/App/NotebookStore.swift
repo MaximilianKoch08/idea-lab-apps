@@ -1,6 +1,7 @@
 import Foundation
 import PDFKit
 import PencilKit
+import ImageIO
 import UIKit
 import FaecherCore
 
@@ -17,7 +18,7 @@ extension Store {
 
     /// A PDF to write on: every page of it becomes a page of a new notebook. nil when it is not a readable PDF or
     /// can't be stored.
-    func addNotebook(subject: UUID, pdf raw: Data, title: String) -> Note? {
+    func addNotebook(subject: UUID, pdf raw: Data, title: String, source: NoteSource = .notebook) -> Note? {
         guard let doc = PDFDocument(data: raw), doc.pageCount > 0, !doc.isLocked else { return nil }
         var pages: [NotebookPage] = []
         for i in 0..<doc.pageCount {
@@ -32,7 +33,7 @@ extension Store {
             pages.append(NotebookPage(paper: .blank, width: size.width, height: size.height, pdfPage: i, needsReading: true))
         }
         guard !pages.isEmpty else { return nil }
-        var n = Note(subjectID: subject, title: title, body: "", addedAt: now, source: .notebook)
+        var n = Note(subjectID: subject, title: title, body: "", addedAt: now, source: source)
         n.notebook = Notebook(pages: pages)
         n.syncNotebookText()
         do { try ink.setPDF(raw, document: doc, note: n.id, persist: canPersist) } catch { return nil }
@@ -82,6 +83,12 @@ extension Store {
         editNotebook(note) { copy = $0.duplicatePage(page) }
         guard let copy else { return nil }
         ink.set(d, page: copy.id, note: note)
+        // Same order in both, only the ids are new.
+        for (old, new) in zip(self.note(note)?.notebook?.pages.first { $0.id == page }?.pictures ?? [], copy.pictures) {
+            if let data = ink.source(InkStore.pictureName(old.id), note: note)?.data {
+                try? ink.setFile(data, name: InkStore.pictureName(new.id), note: note, persist: canPersist)
+            }
+        }
         saveNow()
         return copy.id
     }
@@ -92,6 +99,35 @@ extension Store {
         guard removed else { return }
         saveNow()   // first the notebook without the page, then its strokes
         ink.removePage(page, note: note, persist: canPersist)
+    }
+
+    // MARK: Pictures on pages
+
+    /// Stores a photo for a page, brought to a sensible size. nil: no picture, or no room.
+    func storePicture(_ data: Data, note: UUID) async -> (id: UUID, size: CGSize)? {
+        let made: (Data, CGSize)? = await Task.detached(priority: .userInitiated) {
+            guard let image = TextRecognizer.downsampled(data), let jpg = UIImage(cgImage: image).jpegData(compressionQuality: 0.85) else { return nil }
+            return (jpg, CGSize(width: image.width, height: image.height))
+        }.value
+        guard let made, !isReadOnly else { return nil }
+        let id = UUID()
+        do { try ink.setFile(made.0, name: InkStore.pictureName(id), note: note, persist: canPersist) } catch { return nil }
+        return (id, made.1)
+    }
+
+    func setPictures(_ pictures: [PagePicture], page: UUID, note: UUID) {
+        ink.touch(page)
+        editNotebook(note) { b in
+            guard let i = b.index(of: page) else { return }
+            b.pages[i].pictures = pictures
+            if pictures.contains(where: { $0.text == nil }) { b.pages[i].needsReading = true }
+        }
+    }
+
+    /// Files of pictures nobody uses any more, once the notebook without them is safely stored.
+    func removeUnusedPictures(of note: UUID) {
+        guard isSaved, let book = self.note(note)?.notebook else { return }
+        ink.removePictures(of: note, except: Set(book.pages.flatMap(\.pictures).map(\.id)), persist: canPersist)
     }
 
     /// Reads pages whose strokes changed, one after the other, on the device. Called when a page is left, a notebook
@@ -111,8 +147,14 @@ extension Store {
                     if reader?.note != note { reader = ink.pdfData(note: note).map { (note, PDFReader(data: $0)) } }
                     if let pdf = reader?.pdf { pdfText = await pdf.text(ofPage: index) }
                 }
+                var pictures: [UUID: String] = [:]
+                for p in page.pictures where p.text == nil {
+                    if let image = await ink.picture(p.id, note: note, maxPixel: 2400)?.cgImage {
+                        pictures[p.id] = await TextRecognizer.recognize(image, orientation: p.orientation)
+                    }
+                }
                 let current = ink.revision(page.id) == revision
-                editNotebook(note, byStudent: false) { $0.setReading(page.id, handwriting: handwriting, pdfText: pdfText, stillCurrent: current) }
+                editNotebook(note, byStudent: false) { $0.setReading(page.id, handwriting: handwriting, pdfText: pdfText, pictures: pictures, stillCurrent: current) }
             }
             readingTask = nil
         }
@@ -138,6 +180,11 @@ extension Store {
         guard let n = data.notes.first(where: { $0.isNotebook }), let first = n.notebook?.pages.first else { return }
         ink.set(SampleInk.drawing, page: first.id, note: n.id)
     }
+}
+
+private extension PagePicture {
+    /// How the stored picture lies when it is turned on the page.
+    var orientation: CGImagePropertyOrientation { [.up, .right, .down, .left][turns % 4] }
 }
 
 /// The text of a PDF's pages, read away from the main thread with its own copy of the document, so the pen never

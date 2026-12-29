@@ -39,18 +39,22 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
-        NSCameraUsageDescription: Damit du Tafelbilder, Hefte und Arbeitsblätter abfotografieren und als Notiz speichern kannst.
-        NSPhotoLibraryUsageDescription: Damit du Fotos von Heften und Folien als Notiz übernehmen kannst.
+        NSCameraUsageDescription: Damit du Tafelbilder, Hefte und Arbeitsblätter abfotografieren und bei deinem Fach ablegen kannst.
+        NSPhotoLibraryUsageDescription: Damit du Fotos von Heften und Folien bei deinem Fach ablegen kannst.
         BGTaskSchedulerPermittedIdentifiers:
           - de.maxkoch.faecher.refresh
         UIBackgroundModes:
           - fetch
-        # "Öffnen in" for PDFs: they become notebooks to write on.
+        # "Öffnen in": the file goes into a subject.
         CFBundleDocumentTypes:
-          - CFBundleTypeName: PDF
+          - CFBundleTypeName: Unterlagen
             LSHandlerRank: Alternate
             LSItemContentTypes:
               - com.adobe.pdf
+              - public.image
+              - public.plain-text
+              - org.openxmlformats.wordprocessingml.document
+              - org.openxmlformats.presentationml.presentation
         LSSupportsOpeningDocumentsInPlace: false
         CFBundleURLTypes:
           - CFBundleURLName: de.maxkoch.faecher
@@ -103,3 +107,31 @@ targets:
         SKIP_INSTALL: YES
         DEVELOPMENT_TEAM: ""
         CODE_SIGN_STYLE: Automatic
+
+  # Real touches on the iPad simulator (CI only).
+  FaecherUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    dependencies:
+      - target: FaecherAssistent
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.maxkoch.faecher.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        DEVELOPMENT_TEAM: ""
+
+schemes:
+  FaecherAssistent:
+    build:
+      targets:
+        FaecherAssistent: all
+        FaecherUITests: [test]
+    test:
+      targets:
+        - FaecherUITests
+    archive:
+      config: Release

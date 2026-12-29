@@ -11,7 +11,10 @@ import FaecherCore
 /// Writes "ok"/"FAIL" lines to Documents/selftest.txt; ci/screenshots.sh fails on a FAIL.
 @MainActor
 enum SelfTest {
-    private static var log: [String] = []
+    /// Written after every line: if the app crashes, the file says how far it came.
+    private static var log: [String] = [] {
+        didSet { try? log.joined(separator: "\n").write(to: URL.documentsDirectory.appending(path: "selftest.txt"), atomically: true, encoding: .utf8) }
+    }
 
     private static func check(_ what: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
         log.append((ok ? "ok   " : "FAIL ") + what + (ok || detail().isEmpty ? "" : " → " + detail()))
@@ -22,10 +25,13 @@ enum SelfTest {
         await disk()
         await pdf()
         await canvas()
+        await thick()
+        await pictures()
+        await files()
+        await scrolling()
         editor()
         speed()
         log.append("done")
-        try? log.joined(separator: "\n").write(to: URL.documentsDirectory.appending(path: "selftest.txt"), atomically: true, encoding: .utf8)
     }
 
     private static func strokes(_ n: Int) -> PKDrawing { PKDrawing(strokes: Array(SampleInk.drawing.strokes.prefix(n))) }
@@ -68,13 +74,27 @@ enum SelfTest {
         b.saveNow()
         check("a deleted page does not come back", !files(n.id).contains(second.uuidString + ".ink"))
 
+        // Saved by itself a moment later, beside the main thread, and a newer change overtakes the older one.
+        b.inkChanged(strokes(30), page: first, note: n.id)
+        b.editNotebook(n.id) { $0.pages[0].texts = [PageText(x: 20, y: 20, text: "Von selbst gesichert")] }
+        try? await Task.sleep(for: .milliseconds(1100))
+        b.inkChanged(strokes(31), page: first, note: n.id)
+        try? await Task.sleep(for: .milliseconds(2600))
+        let d = Store()
+        check("saves by itself", count(d, first) == 31 && d.note(n.id)?.notebook?.pages[0].texts.first?.text == "Von selbst gesichert", "\(count(d, first))")
+        check("with the text for the search", d.note(n.id)?.body.contains("Von selbst gesichert") == true && b.isSaved, d.note(n.id)?.body ?? "nil")
+
         // A damaged file is reported and never written over.
         let file = URL.applicationSupportDirectory.appending(path: "Hefte/\(n.id.uuidString)/\(first.uuidString).ink")
         try? Data("kaputt".utf8).write(to: file)
         let c = Store()
         if case .unreadable = c.ink.load(page: first, note: n.id) { check("damaged strokes are noticed", true) } else { check("damaged strokes are noticed", false) }
-        let view = PageCanvasView(page: c.note(n.id)!.notebook!.pages[0], pdfImage: nil, pdfPage: nil, loaded: c.ink.load(page: first, note: n.id), canWrite: true, session: NotebookSession())
-        check("nobody can write on a damaged page", !view.canvas.drawingGestureRecognizer.isEnabled)
+        let (view, heard) = open(c.note(n.id)!, c.ink)
+        await draw(view, stroke(x: 100, y: 100))
+        check("nobody can write on a damaged page", heard.ink.isEmpty && view.canvas.drawing.strokes.count == 40, "\(heard.ink.count) \(view.canvas.drawing.strokes.count)")
+        await draw(view, stroke(x: 100, y: 1000))
+        check("but on the one below it", heard.ink.map(\.count) == [41], "\(heard.ink.map(\.count))")
+        view.close()
         do { _ = try await PageRenderer.pdf(c.note(n.id)!, ink: c.ink); check("no PDF with a missing page", false) } catch { check("no PDF with a missing page", true) }
 
         var typed = Note(subjectID: subject, title: "Getippt", body: "a • b", format: nil)
@@ -118,33 +138,339 @@ enum SelfTest {
         check("a broken PDF is refused", s.addNotebook(subject: subject, pdf: Data("x".utf8), title: "x") == nil)
     }
 
-    private static func canvas() async {
-        var reported: [Int] = []
-        let session = NotebookSession()
-        let v = PageCanvasView(page: NotebookPage(), pdfImage: nil, pdfPage: nil, loaded: .drawing(strokes(5)), canWrite: true, session: session)
-        v.onInk = { reported.append($0.strokes.count) }
-        v.frame = CGRect(x: 0, y: 0, width: 800, height: 1000)
-        v.layoutIfNeeded()
-        try? await Task.sleep(for: .milliseconds(300))
-        check("opening a page is no change", reported.isEmpty, "\(reported)")
-        // The last stroke, and the page is gone before PencilKit reports it.
-        v.canvas.drawing = strokes(6)
-        v.close()
-        try? await Task.sleep(for: .milliseconds(300))
-        check("the last stroke before leaving is kept", reported.last == 6, "\(reported)")
+    // MARK: The long canvas
 
-        let w = PageCanvasView(page: NotebookPage(), pdfImage: nil, pdfPage: nil, loaded: .drawing(PKDrawing()), canWrite: true, session: session)
-        w.frame = CGRect(x: 0, y: 0, width: 800, height: 1000)
-        w.layoutIfNeeded()
-        w.canvas.zoomScale = 3
-        w.scrollViewDidZoom(w.canvas)
-        let middle = CGPoint(x: 300, y: 400)
-        w.canvas.contentOffset = CGPoint(x: middle.x * 3 - 400, y: middle.y * 3 - 500)
-        w.frame = CGRect(x: 0, y: 0, width: 800, height: 700)
-        w.layoutIfNeeded()
-        let now = CGPoint(x: (w.canvas.contentOffset.x + 400) / w.canvas.zoomScale, y: (w.canvas.contentOffset.y + 350) / w.canvas.zoomScale)
-        check("zoom and place stay when the window changes", abs(w.canvas.zoomScale - 3) < 0.01 && abs(now.x - middle.x) < 2 && abs(now.y - middle.y) < 2, "\(w.canvas.zoomScale) \(now)")
-        w.close()
+    private final class Heard {
+        var ink: [(page: UUID, count: Int, drawing: PKDrawing)] = []
+        var current: [UUID] = []
+        var added = 0
+    }
+
+    private static func open(_ n: Note, _ ink: InkStore, start: UUID? = nil, budget: Int = 6000, size: CGSize = CGSize(width: 800, height: 1000)) -> (NotebookCanvasView, Heard) {
+        let heard = Heard()
+        let v = NotebookCanvasView(noteID: n.id, pages: n.notebook!.pages, ink: ink, canWrite: true, start: start, budget: budget)
+        v.events.ink = { d, page in
+            heard.ink.append((page, d.strokes.count, d))
+            ink.set(d, page: page, note: n.id)
+        }
+        v.events.current = { heard.current.append($0) }
+        v.events.addPage = { heard.added += 1 }
+        v.frame = CGRect(origin: .zero, size: size)
+        window?.addSubview(v)
+        v.layoutIfNeeded()
+        return (v, heard)
+    }
+
+    private static var window: UIWindow? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
+
+    /// A short line, in points of the long sheet, newer than every other stroke.
+    private static func stroke(x: CGFloat, y: CGFloat, mask: UIBezierPath? = nil, date: Date = Date()) -> PKStroke {
+        let points = (0..<4).map { i in
+            PKStrokePoint(location: CGPoint(x: x + CGFloat(i) * 20, y: y), timeOffset: Double(i) * 0.05, size: CGSize(width: 4, height: 4), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+        }
+        return PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: date), transform: .identity, mask: mask)
+    }
+
+    private static func change(_ v: NotebookCanvasView, _ d: PKDrawing) async {
+        v.canvas.drawing = d
+        v.canvasViewDrawingDidChange(v.canvas)
+        try? await Task.sleep(for: .milliseconds(900))
+    }
+
+    private static func draw(_ v: NotebookCanvasView, _ s: PKStroke) async {
+        v.canvas.tool = PKInkingTool(.pen)
+        await change(v, PKDrawing(strokes: v.canvas.drawing.strokes + [s]))
+    }
+
+    private static func canvas() async {
+        let ink = InkStore(root: nil)
+        var n = Note.notebook(subjectID: UUID(), title: "Lang", paper: .grid, at: Date())
+        n.notebook = Notebook(pages: [NotebookPage(), NotebookPage(width: 842, height: 474), NotebookPage(paper: .dots), NotebookPage(paper: .ruled)])
+        let pages = n.notebook!.pages, ids = pages.map(\.id), frames = PageStack(pages).frames
+        ink.set(strokes(12), page: ids[0], note: n.id)
+        ink.set(strokes(5), page: ids[2], note: n.id)
+
+        var (v, heard) = open(n, ink)
+        try? await Task.sleep(for: .milliseconds(900))
+        check("opening a notebook is no change", heard.ink.isEmpty && v.canvas.drawing.strokes.count == 17, "\(heard.ink.count) \(v.canvas.drawing.strokes.count)")
+
+        // One more stroke, on the slide.
+        await draw(v, stroke(x: 200, y: frames[1].minY + 50))
+        let slide = heard.ink.last
+        check("a stroke goes to its page", heard.ink.count == 1 && slide?.page == ids[1] && slide?.count == 1, "\(heard.ink.map { ($0.page == ids[1], $0.count) })")
+        let at = slide?.drawing.bounds.midY ?? 0
+        check("and lies there where it was drawn", abs(at - 50) < 3, "\(at)")
+
+        // Beside the paper: neither shown nor stored.
+        await draw(v, stroke(x: 10, y: 300))
+        check("a stroke beside the paper disappears", heard.ink.count == 1 && v.canvas.drawing.strokes.count == 18, "\(heard.ink.count) \(v.canvas.drawing.strokes.count)")
+
+        // Erased: one stroke of the first page is gone.
+        heard.ink = []
+        v.canvas.tool = PKEraserTool(.vector)
+        await change(v, PKDrawing(strokes: Array(v.canvas.drawing.strokes.dropFirst())))
+        check("erasing changes only its page", heard.ink.map(\.page) == [ids[0]] && heard.ink.first?.count == 11, "\(heard.ink.map { (ids.firstIndex(of: $0.page), $0.count) })")
+
+        // Part of a stroke rubbed out: same place, same number, another mask.
+        heard.ink = []
+        var all = v.canvas.drawing.strokes
+        let k = all.count - 1, s = all[k]
+        all[k] = PKStroke(ink: s.ink, path: s.path, transform: s.transform, mask: UIBezierPath(rect: s.renderBounds.applying(s.transform.inverted()).insetBy(dx: 9, dy: 0)))
+        await change(v, PKDrawing(strokes: all))
+        check("rubbing out a part is noticed", heard.ink.map(\.page) == [ids[1]], "\(heard.ink.map { ids.firstIndex(of: $0.page) })")
+
+        // Moved with the lasso from the slide to the last page.
+        heard.ink = []
+        all[k].transform = all[k].transform.concatenating(CGAffineTransform(translationX: 0, y: frames[3].minY + 200 - frames[1].minY))
+        v.canvas.tool = PKLassoTool()
+        await change(v, PKDrawing(strokes: all))
+        check("moving to another page changes both", Set(heard.ink.map(\.page)) == [ids[1], ids[3]] && heard.ink.first { $0.page == ids[3] }?.count == 1, "\(heard.ink.map { (ids.firstIndex(of: $0.page), $0.count) })")
+
+        // A page is put in between: everything below moves on.
+        heard.ink = []
+        v.flush()
+        var more = pages
+        more.insert(NotebookPage(), at: 1)
+        v.setPages(more)
+        try? await Task.sleep(for: .milliseconds(900))
+        let last = PageStack(more).frames[4]
+        check("a page in between moves the ink below it", heard.ink.isEmpty && v.canvas.drawing.strokes.contains { abs($0.renderBounds.midY - last.minY - 250) < 5 }, "\(heard.ink.count)")
+        more.remove(at: 0)
+        v.setPages(more)
+        try? await Task.sleep(for: .milliseconds(900))
+        check("deleting a page takes its ink along", heard.ink.isEmpty && v.canvas.drawing.strokes.count == 6, "\(heard.ink.count) \(v.canvas.drawing.strokes.count)")
+        check("and shows the next one", v.current == more[0].id)
+        v.show(more[2].id, animated: false)
+        check("going to a page", heard.current.last == more[2].id && v.current == more[2].id)
+
+        // The last stroke, and the notebook is gone before PencilKit reports it.
+        v.canvas.drawing = PKDrawing(strokes: v.canvas.drawing.strokes + [stroke(x: 300, y: 100)])
+        v.close()
+        v.removeFromSuperview()
+        try? await Task.sleep(for: .milliseconds(300))
+        check("the last stroke before leaving is kept", heard.ink.last?.page == more[0].id && heard.ink.last?.count == 1, "\(heard.ink.map(\.count))")
+
+        (v, heard) = open(n, ink)
+        v.canvas.zoomScale = 3
+        v.scrollViewDidZoom(v.canvas)
+        let middle = CGPoint(x: 400, y: 1500)
+        v.canvas.contentOffset = CGPoint(x: middle.x * 3 - 400, y: middle.y * 3 - 500)
+        v.frame = CGRect(x: 0, y: 0, width: 800, height: 700)
+        v.layoutIfNeeded()
+        let now = CGPoint(x: (v.canvas.contentOffset.x + 400) / v.canvas.zoomScale, y: (v.canvas.contentOffset.y + 350) / v.canvas.zoomScale)
+        check("zoom and place stay when the window changes", abs(v.canvas.zoomScale - 3) < 0.01 && abs(now.x - middle.x) < 2 && abs(now.y - middle.y) < 2, "\(v.canvas.zoomScale) \(now)")
+        v.close()
+        v.removeFromSuperview()
+    }
+
+    /// More strokes than the canvas takes at once: only the pages around the open one are live, and nothing gets lost.
+    private static func thick() async {
+        let ink = InkStore(root: nil)
+        var n = Note.notebook(subjectID: UUID(), title: "Dick", paper: .grid, at: Date())
+        n.notebook = Notebook(pages: (0..<30).map { _ in NotebookPage() })
+        let ids = n.notebook!.pages.map(\.id), frames = PageStack(n.notebook!.pages).frames
+        for id in ids { ink.set(strokes(40), page: id, note: n.id) }
+        let (v, heard) = open(n, ink, budget: 200)
+        check("thick: only the pages around are live", v.live.count == 5 && v.canvas.drawing.strokes.count == 200, "\(v.live.count) \(v.canvas.drawing.strokes.count)")
+
+        // Written on a page whose ink is still a picture.
+        await draw(v, stroke(x: 100, y: frames[12].minY + 100))
+        check("thick: writing on a page that is not live adds to it", heard.ink.last?.page == ids[12] && heard.ink.last?.count == 41, "\(heard.ink.map(\.count))")
+        await draw(v, stroke(x: 100, y: frames[12].minY + 140))
+        v.canvas.tool = PKEraserTool(.vector)
+        await change(v, PKDrawing(strokes: Array(v.canvas.drawing.strokes.dropLast(2))))
+        check("thick: and taking it away again leaves the rest", heard.ink.last?.page == ids[12] && heard.ink.last?.count == 40, "\(heard.ink.map(\.count))")
+
+        // How long the main thread is busy with one more stroke in a full canvas.
+        for many in [6000, 15000] {
+            let full = PKDrawing(strokes: (0..<many).map { stroke(x: CGFloat($0 % 25) * 20, y: CGFloat($0 / 25) * 20, date: Date(timeIntervalSince1970: 1_700_000_000)) })
+            let bigInk = InkStore(root: nil), big = Note.notebook(subjectID: UUID(), title: "Voll", paper: .grid, at: Date())
+            bigInk.set(full, page: big.notebook!.pages[0].id, note: big.id)
+            let (w, _) = open(big, bigInk, budget: 20_000)
+            try? await Task.sleep(for: .seconds(2))
+            w.canvas.tool = PKInkingTool(.pen)
+            w.canvas.drawing = PKDrawing(strokes: w.canvas.drawing.strokes + [stroke(x: 100, y: 100)])
+            let took = ContinuousClock().measure { w.canvasViewDrawingDidChange(w.canvas) }
+            log.append("     one more stroke with \(many) on the canvas: \(took)")
+            w.close()
+            w.removeFromSuperview()
+        }
+
+        heard.ink = []
+        v.show(ids[20], animated: false)
+        for _ in 0..<40 where !v.live.contains(ids[20]) { try? await Task.sleep(for: .milliseconds(100)) }
+        try? await Task.sleep(for: .milliseconds(1200))
+        check("thick: the ink follows", v.live.contains(ids[20]) && !v.live.contains(ids[0]), "\(v.live.count)")
+        check("thick: that is no change", heard.ink.isEmpty, "\(heard.ink.count)")
+        await draw(v, stroke(x: 100, y: frames[20].minY + 100))
+        check("thick: writing there", heard.ink.last?.page == ids[20] && heard.ink.last?.count == 41, "\(heard.ink.map(\.count))")
+        v.close()
+        v.removeFromSuperview()
+    }
+
+    // MARK: Pictures and files
+
+    private static func pictures() async {
+        let a = Store()
+        a.addSubject(name: "Bilder", aliases: [])
+        let subject = a.data.subjects.last!.id
+        let n = a.addNotebook(subject: subject, paper: .blank), page = n.notebook!.pages[0]
+        guard let made = await a.storePicture(ScreenshotScenes.blackboard(), note: n.id) else { return check("a picture is stored", false) }
+        let (v, _) = open(n, a.ink)
+        var heard: [PagePicture] = []
+        v.events.pictures = { p, id in heard = p; a.setPictures(p, page: id, note: n.id) }
+        v.addPicture(made.id, pixels: made.size)
+        check("a new picture is on the page", heard.count == 1 && abs(heard[0].width - 357) < 1, "\(heard)")
+        v.undoManager?.undo()
+        check("undo takes it away", heard.isEmpty)
+        v.undoManager?.redo()
+        check("redo brings it back", heard.count == 1)
+        // Scrolled away meanwhile: the page's views are gone, its history is not.
+        var longer = a.note(n.id)!.notebook!.pages
+        for _ in 0..<8 { longer.append(NotebookPage()) }
+        v.setPages(longer)
+        v.show(longer[8].id, animated: false)
+        try? await Task.sleep(for: .milliseconds(300))
+        v.undoManager?.undo()
+        check("undo works on a page that is out of sight", heard.isEmpty, "\(heard.count)")
+        v.undoManager?.redo()
+        check("and redo", heard.count == 1, "\(heard.count)")
+        v.close()
+        v.removeFromSuperview()
+        await a.finishReading(atMost: .seconds(60))
+        a.saveNow()
+
+        let b = Store()
+        check("the picture is there after a restart", b.note(n.id)?.notebook?.pages[0].pictures.first?.id == made.id && files(n.id).contains(InkStore.pictureName(made.id)))
+        check("what is on it can be found", FileSearch.hits("tangente", in: b.data.notes).contains { $0.noteID == n.id }, b.note(n.id)?.body ?? "nil")
+        let image = await PageRenderer.image(b.note(n.id)!.notebook!.pages[0], note: n.id, ink: b.ink, width: 595, scale: 1)
+        let p = b.note(n.id)!.notebook!.pages[0].pictures[0]
+        check("it is on the page's picture", isGreen(image, CGPoint(x: p.x + 8, y: p.y + 8)) && !isGreen(image, CGPoint(x: p.x + 8, y: p.y - 8)))
+        if let url = try? await PageRenderer.pdf(b.note(n.id)!, ink: b.ink), let out = PDFDocument(url: url)?.page(at: 0) {
+            check("and in the PDF", isGreen(out.thumbnail(of: CGSize(width: 595, height: 842), for: .cropBox), CGPoint(x: p.x + 8, y: p.y + 8)))
+        } else { check("and in the PDF", false) }
+        if let copy = b.duplicatePage(page.id, note: n.id) {
+            let its = b.note(n.id)!.notebook!.pages.first { $0.id == copy }!.pictures[0].id
+            check("a copied page has its own picture", its != made.id && files(n.id).contains(InkStore.pictureName(its)))
+        } else { check("a copied page has its own picture", false) }
+        b.setPictures([], page: page.id, note: n.id)
+        b.saveNow()
+        b.removeUnusedPictures(of: n.id)
+        check("a deleted picture leaves nothing behind", !files(n.id).contains(InkStore.pictureName(made.id)) && files(n.id).filter { $0.hasSuffix("jpg") }.count == 1, files(n.id).joined(separator: " "))
+        b.removeSubject(subject)
+    }
+
+    private static func isGreen(_ image: UIImage, _ p: CGPoint) -> Bool {
+        guard let cg = image.cgImage, let c = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        let w = CGFloat(cg.width), h = CGFloat(cg.height), x = p.x / image.size.width * w, y = p.y / image.size.height * h
+        c.draw(cg, in: CGRect(x: -x, y: y - h + 1, width: w, height: h))
+        guard let px = c.data?.assumingMemoryBound(to: UInt8.self) else { return false }
+        return Int(px[1]) > Int(px[0]) + 20 && px[0] < 90
+    }
+
+    /// Word and PowerPoint files are packed; these are packed the same way.
+    static func office(_ parts: [(String, String)]) -> Data {
+        var out = Data(), dir = Data()
+        func le(_ values: [(Int, Int)]) -> Data { Data(values.flatMap { v, n in (0..<n).map { UInt8((v >> (8 * $0)) & 255) } }) }
+        for (name, text) in parts {
+            let plain = Data(text.utf8), packed = (try? (plain as NSData).compressed(using: .zlib)) as Data? ?? plain, at = out.count
+            let head = le([(20, 2), (0, 2), (8, 2), (0, 4), (0, 4), (packed.count, 4), (plain.count, 4), (name.utf8.count, 2), (0, 2)])
+            out += le([(0x0403_4b50, 4)]) + head + Data(name.utf8) + packed
+            dir += le([(0x0201_4b50, 4), (20, 2)]) + head + le([(0, 2), (0, 2), (0, 2), (0, 4), (at, 4)]) + Data(name.utf8)
+        }
+        let start = out.count, size = dir.count
+        return out + dir + le([(0x0605_4b50, 4), (0, 4), (parts.count, 2), (parts.count, 2), (size, 4), (start, 4), (0, 2)])
+    }
+
+    static var docx: Data {
+        let lines = ["Zusammenfassung Ableitungen", "Potenzregel: f(x) = xⁿ ⇒ f'(x) = n · xⁿ⁻¹", "Kettenregel: äußere Ableitung mal innere Ableitung", "Produktregel: u' · v + u · v'"]
+        let body = lines.map { "<w:p><w:r><w:t>\($0)</w:t></w:r></w:p>" }.joined()
+        return office([
+            ("[Content_Types].xml", #"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#),
+            ("_rels/.rels", #"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#),
+            ("word/document.xml", #"<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>"# + body + "</w:body></w:document>"),
+        ])
+    }
+
+    private static func files() async {
+        let a = Store()
+        a.addSubject(name: "Ablage", aliases: [])
+        let subject = a.data.subjects.last!.id
+        func add(_ name: String, _ data: Data) async -> Note? {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+            try? data.write(to: url)
+            if case .added(let n) = await a.addFile(url, subject: subject) { return n }
+            return nil
+        }
+        let word = await add("Regeln.docx", docx)
+        check("Word: its text is read", word?.source == .file && word?.body.contains("Potenzregel") == true && word?.body.contains("Produktregel") == true, word?.body ?? "nil")
+        check("Word: the file itself is kept", word.flatMap { a.ink.source($0.fileName!, note: $0.id)?.data } == docx)
+        let slides = await add("Folien.pptx", office((1...3).map { ("ppt/slides/slide\($0).xml", "<p:sld><a:p><a:r><a:t>Folie \($0) zur Weimarer Republik</a:t></a:r></a:p></p:sld>") }))
+        check("PowerPoint: slide by slide", slides?.pageCount == 3 && slides.map { FileSearch.hits("folie 2", in: [$0]).map(\.page) } == [2], slides?.body ?? "nil")
+        let text = await add("Vokabeln.txt", Data("the bank\r\ndas Ufer".utf8))
+        check("a text file can be edited", text?.source == .typed && text?.body == "the bank\ndas Ufer", text?.body ?? "nil")
+        let photo = await add("Tafel.png", UIImage(data: ScreenshotScenes.blackboard())!.pngData()!)
+        check("a photo becomes a page to write on", photo?.isNotebook == true && photo?.source == .photo)
+        let odd = await add("Aufnahme.xyz", Data([1, 2, 3]))
+        check("an unknown file is kept too", odd?.source == .file && odd?.body == "")
+        check("a broken PDF is not", await add("kaputt.pdf", Data("x".utf8)) == nil)
+        await a.finishReading(atMost: .seconds(60))
+        check("the photo's text is found", photo.map { p in FileSearch.hits("tangente", in: a.data.notes).contains { $0.noteID == p.id } } == true, photo.flatMap { a.note($0.id)?.body } ?? "nil")
+
+        // The assistant gets what it may read, and only the fitting places.
+        await a.ask("Wie lautet die Potenzregel?", subject: a.data.subject(subject)!)
+        let answer = a.messages(for: subject).last
+        check("answers name the file and how much was read", answer?.sources.first?.contains("Regeln") == true && answer?.read?.allFiles == 5, "\(answer?.sources ?? []) \(answer?.read?.line(byModel: false) ?? "nil")")
+        a.setReadByAssistant(word!.id, false)
+        await a.ask("Wie lautet die Potenzregel?", subject: a.data.subject(subject)!)
+        check("a file that is switched off is not read", a.messages(for: subject).last?.sources.contains { $0.contains("Regeln") } == false, a.messages(for: subject).last?.text ?? "nil")
+
+        // Deleted, brought back, deleted for good.
+        a.deleteNote(slides!.id)
+        check("a deleted file is out of sight, but still there", a.note(slides!.id) == nil && !files(slides!.id).isEmpty)
+        a.restoreNote(slides!.id)
+        check("and can be brought back", a.note(slides!.id)?.pageCount == 3)
+        a.deleteNote(odd!.id)
+        a.deleteForGood(odd!.id)
+        check("for good means the file too", files(odd!.id).isEmpty && a.data.trash.isEmpty)
+
+        a.saveNow()
+        let b = Store()
+        check("files are there after a restart", b.notes(for: subject).count == 4 && b.note(word!.id)?.isReadByAssistant == false)
+        b.removeSubject(subject)
+        check("and gone with their subject", files(word!.id).isEmpty && files(photo!.id).isEmpty)
+    }
+
+    /// Runs through a long script, half a screen every few pictures, and looks for moments the main thread stands still.
+    private static func scrolling() async {
+        final class Clock: NSObject {
+            var gaps: [Double] = [], last: CFTimeInterval = 0, step: () -> Void = {}
+            @objc func tick(_ l: CADisplayLink) {
+                let now = CACurrentMediaTime()
+                if last > 0 { gaps.append(now - last) }
+                last = now
+                step()
+            }
+        }
+        let s = Store(sample: true, fixedNow: Date())
+        guard let n = s.addNotebook(subject: s.data.subjects[0].id, pdf: worksheet(pages: 60), title: "Skript") else { return }
+        for (i, p) in n.notebook!.pages.enumerated() where i % 3 == 0 { s.ink.set(strokes(60), page: p.id, note: n.id) }
+        s.readingTask?.cancel()
+        let (v, _) = open(n, s.ink, size: window?.bounds.size ?? CGSize(width: 1000, height: 1300))
+        try? await Task.sleep(for: .seconds(1))
+        let clock = Clock()
+        clock.step = { v.canvas.contentOffset.y += 90 }
+        let link = CADisplayLink(target: clock, selector: #selector(Clock.tick(_:)))
+        link.add(to: .main, forMode: .common)
+        try? await Task.sleep(for: .seconds(6))
+        link.invalidate()
+        let gaps = clock.gaps.sorted()
+        guard gaps.count > 20 else { return check("scrolling", false, "\(gaps.count) pictures") }
+        func ms(_ t: Double) -> String { String(format: "%.0f ms", t * 1000) }
+        log.append("     scrolling through 60 PDF pages: \(gaps.count) pictures, usually \(ms(gaps[gaps.count / 2])), 95 % below \(ms(gaps[gaps.count * 95 / 100])), longest \(ms(gaps.last!)), at y \(Int(v.canvas.contentOffset.y))")
+        check("scrolling never stands still for long", gaps[gaps.count * 95 / 100] < 0.05 && gaps.last! < 0.35, "95 %: \(ms(gaps[gaps.count * 95 / 100])), longest: \(ms(gaps.last!))")
+        v.close()
+        v.removeFromSuperview()
     }
 
     /// Types like the keyboard does: ask the delegate, insert, tell the delegate.

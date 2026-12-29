@@ -8,6 +8,10 @@ on:
       - "!faecher-assistent/STATUS.md"
       - ".github/workflows/faecher-assistent.yml"
   workflow_dispatch:
+    inputs:
+      scenes:
+        description: "Only these iPad scenes, e.g. selftest (empty: everything)"
+        default: ""
 
 concurrency:
   group: faecher-${{ github.ref }}
@@ -84,8 +88,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { shot: iphone, device: "iPhone 17", fallback: "iPhone 1", scenes: "overview ticked deadlines subjects chat ask grades noteimport notizen heft notiz heftfrage" }
-          - { shot: ipad, device: "iPad Pro 13", fallback: "iPad", scenes: "selftest overview deadlines subjects chat grades notizen heft heftzoom heftpdf notiz heftfrage" }
+          - { shot: iphone, device: "iPhone 17", fallback: "iPhone 1", scenes: "overview ticked deadlines subjects suche chat ask grades dateien heft heftbild notiz heftfrage" }
+          - { shot: ipad, device: "iPad Pro 13", fallback: "iPad", scenes: "selftest overview deadlines subjects suche chat grades dateien heft heftzoom heftbild heftpdf daneben danebenfragen notiz heftfrage" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -98,7 +102,9 @@ jobs:
           DEVICE: ${{ matrix.device }}
           FALLBACK: ${{ matrix.fallback }}
           SCENES: ${{ matrix.scenes }}
+          ONLY: ${{ inputs.scenes }}
         run: |
+          if [ -n "$ONLY" ]; then [ "$SHOT" = ipad ] && [ "$ONLY" != touch ] || exit 0; SCENES="$ONLY"; fi
           tar -xzf app.tar.gz
           ci/screenshots.sh FaecherAssistent.app de.maxkoch.faecher
       - uses: actions/upload-artifact@v4
@@ -106,6 +112,38 @@ jobs:
         with:
           name: faecher-screenshots-${{ matrix.shot }}
           path: faecher-assistent/shots
+
+  # Fingers on the iPad: scrolling, drawing, undo, typing, moving pictures, two side by side, search.
+  touch:
+    needs: build
+    if: inputs.scenes == '' || inputs.scenes == 'touch'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Touch tests
+        run: |
+          set -o pipefail
+          DEVICE=$(xcrun simctl list devices available | grep -oE "iPad Pro 13-inch \(M[0-9]+\)" | head -1)
+          echo "$DEVICE"
+          xcodebuild test -project FaecherAssistent.xcodeproj -scheme FaecherAssistent -destination "platform=iOS Simulator,name=$DEVICE" \
+            -derivedDataPath build -resultBundlePath touch.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee touch.log \
+            | grep -E "error:|Test Case .*(passed|failed)|Executed|TEST (SUCCEEDED|FAILED)" || true
+          grep -q "TEST SUCCEEDED" touch.log
+      - name: Pictures of failures
+        if: failure()
+        run: xcrun xcresulttool export attachments --path touch.xcresult --output-path touch-pictures || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: faecher-touch
+          path: |
+            faecher-assistent/touch.log
+            faecher-assistent/touch-pictures
 
   # Signed build to TestFlight, internal testing only (Max's own devices). Runs after a green build on main.
   # Sharing with outside testers or the App Store stays Max's decision in App Store Connect.

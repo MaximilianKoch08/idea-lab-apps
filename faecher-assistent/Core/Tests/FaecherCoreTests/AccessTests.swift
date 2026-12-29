@@ -74,7 +74,7 @@ final class AccessTests: XCTestCase {
         XCTAssertEqual(mode, .appleModel(freeLeft: nil))
         XCTAssertTrue(mode.usesModel)
         XCTAssertTrue(mode.offersSettings)
-        XCTAssertTrue(mode.notice(notesCount: 4).contains("Apple Intelligence antwortet aus deinen 4 Notizen"))
+        XCTAssertTrue(mode.notice(notesCount: 4).contains("Apple Intelligence antwortet aus deinen 4 Dateien"))
     }
 
     func testFilesWithoutTheSettingGetTheDefaultAndAChoiceSticks() throws {
@@ -94,7 +94,7 @@ final class AccessTests: XCTestCase {
                 XCTAssertFalse(mode.usesModel)
                 XCTAssertFalse(mode.offersSettings)
                 let text = mode.notice(notesCount: 3)
-                XCTAssertTrue(text.hasPrefix("Antworten kommen aus der Suche in deinen 3 Notizen und Terminen, ohne KI."), text)
+                XCTAssertTrue(text.hasPrefix("Antworten kommen aus der Suche in deinen 3 Dateien und Terminen, ohne KI."), text)
                 XCTAssertTrue(text.hasSuffix(reason.shortReason), text)
                 XCTAssertFalse(text.contains("Vorschau"), text)
             }
@@ -116,7 +116,7 @@ final class AccessTests: XCTestCase {
         let mode = AnswerMode.resolve(wantsModel: false, availability: .available, access: .open)
         XCTAssertEqual(mode, .searchByChoice)
         XCTAssertTrue(mode.offersSettings)
-        XCTAssertTrue(mode.notice(notesCount: 0).contains("Noch keine Notizen"))
+        XCTAssertTrue(mode.notice(notesCount: 0).contains("Noch keine Dateien"))
     }
 
     func testPassPhaseModes() {

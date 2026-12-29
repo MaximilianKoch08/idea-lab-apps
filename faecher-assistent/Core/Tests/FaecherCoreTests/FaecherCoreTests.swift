@@ -187,7 +187,7 @@ final class TutorTests: XCTestCase {
         let r = await NotesSearchTutor().reply(to: "Wie funktioniert die Kettenregel?", subject: ma,
                                                notes: data.notes.filter { $0.subjectID == ma.id },
                                                deadlines: [], now: now)
-        XCTAssertTrue(r.text.hasPrefix("Aus deinen Notizen:"))
+        XCTAssertTrue(r.text.hasPrefix("Aus deinen Dateien:"))
         XCTAssertTrue(r.text.contains("äußere Ableitung mal innere Ableitung"))
         XCTAssertEqual(r.sources.first, "Kettenregel")
     }
@@ -211,7 +211,7 @@ final class TutorTests: XCTestCase {
     func testEmptyNotesExplainsWhatToDo() async {
         let s = Subject(name: "Physik")
         let r = await NotesSearchTutor().reply(to: "Was ist Induktion?", subject: s, notes: [], deadlines: [], now: now)
-        XCTAssertTrue(r.text.contains("noch keine Notizen"))
+        XCTAssertTrue(r.text.contains("noch keine Dateien"))
     }
 
     func testDateQuestionUsesDeadlines() async {
@@ -229,7 +229,7 @@ final class TutorTests: XCTestCase {
         let r = await NotesSearchTutor().reply(to: "Was ist Klausurstoff?", subject: ma,
                                                notes: data.notes.filter { $0.subjectID == ma.id },
                                                deadlines: data.deadlines.filter { $0.subjectID == ma.id }, now: now)
-        XCTAssertTrue(r.text.hasPrefix("Aus deinen Notizen:"), r.text)
+        XCTAssertTrue(r.text.hasPrefix("Aus deinen Dateien:"), r.text)
     }
 
     func testStemsOfDerivedWordsAgree() {
@@ -242,7 +242,7 @@ final class TutorTests: XCTestCase {
         let ma = data.subjects[0]
         let r = await NotesSearchTutor().reply(to: "Welchen Fehler macht man bei der Kettenregel oft?", subject: ma,
                                                notes: data.notes.filter { $0.subjectID == ma.id && !$0.isNotebook }, deadlines: [], now: now)
-        XCTAssertEqual(r.text, "Aus deinen Notizen:\n• Typischer Fehler: die innere Ableitung vergessen.")
+        XCTAssertEqual(r.text, "Aus deinen Dateien:\n• Typischer Fehler: die innere Ableitung vergessen.")
         XCTAssertEqual(r.sources, ["Kettenregel"])
     }
 
@@ -303,7 +303,7 @@ final class TutorTests: XCTestCase {
         let n = Note(subjectID: s.id, title: "Lineare Algebra", body: "Die Determinante einer 2x2-Matrix ist ad - bc.")
         let exam = Deadline(subjectID: s.id, title: "Klausur LA", kind: .klausur, due: now.addingTimeInterval(86400))
         let r = await NotesSearchTutor().reply(to: "Was ist eine Determinante?", subject: s, notes: [n], deadlines: [exam], now: now)
-        XCTAssertTrue(r.text.hasPrefix("Aus deinen Notizen:"), r.text)
+        XCTAssertTrue(r.text.hasPrefix("Aus deinen Dateien:"), r.text)
     }
 
     func testSampleWeekHasNoWeekendDates() {
