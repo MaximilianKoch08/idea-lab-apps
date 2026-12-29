@@ -45,7 +45,10 @@ final class SheetView: UIView {
 
     /// Off the screen: nothing of it is needed any more.
     func discard() {
-        ([printTask, partTask, inkTask] + pictureTasks.values).forEach { $0?.cancel() }
+        printTask?.cancel()
+        partTask?.cancel()
+        inkTask?.cancel()
+        pictureTasks.values.forEach { $0.cancel() }
         removeFromSuperview()
     }
 
