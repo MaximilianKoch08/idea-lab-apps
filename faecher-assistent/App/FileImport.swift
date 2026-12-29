@@ -275,7 +275,7 @@ extension Store {
             return .added(n)
         }
         let pages = await Task.detached(priority: .userInitiated) { FileText.read(raw, type: type, ext: url.pathExtension.lowercased()) }.value
-        let read = TextCleanup.clean(pages: pages)
+        let read = TextCleanup.clean(pages: pages, headers: false)
         var n = Note(subjectID: subject, title: title, body: read.text, addedAt: now, source: .file,
                      pageCount: pages.count > 1 ? pages.count : nil, pageStarts: pages.count > 1 ? read.pageStarts : nil)
         n.fileName = "original." + (url.pathExtension.isEmpty ? "dat" : url.pathExtension.lowercased())

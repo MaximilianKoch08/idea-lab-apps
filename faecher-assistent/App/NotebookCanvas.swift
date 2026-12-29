@@ -185,16 +185,17 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         set {}
     }
 
-    /// ⌘Z with the canvas in front.
-    @objc(undo:) func undoStroke(_ sender: Any?) { activeUndoManager?.undo() }
-    @objc(redo:) func redoStroke(_ sender: Any?) { activeUndoManager?.redo() }
-    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        switch action {
-        case #selector(undoStroke(_:)): return activeUndoManager?.canUndo == true
-        case #selector(redoStroke(_:)): return activeUndoManager?.canRedo == true
-        default: return super.canPerformAction(action, withSender: sender)
+    /// ⌘Z and ⇧⌘Z for this notebook, also while a picture is being moved and nothing else has the keyboard.
+    override var canBecomeFirstResponder: Bool { true }
+    override var keyCommands: [UIKeyCommand]? {
+        [("Rückgängig", UIKeyModifierFlags.command, #selector(undoLast)), ("Wiederholen", [.command, .shift], #selector(redoLast))].map { title, keys, action in
+            let c = UIKeyCommand(title: title, action: action, input: "z", modifierFlags: keys)
+            c.wantsPriorityOverSystemBehavior = true
+            return c
         }
     }
+    @objc private func undoLast() { activeUndoManager?.undo() }
+    @objc private func redoLast() { activeUndoManager?.redo() }
 
     /// Its own history, so "undo" in one notebook never changes the one beside it.
     override var undoManager: UndoManager? { ownUndo }
@@ -226,6 +227,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         applyPolicy()
         if on {
             canvas.resignFirstResponder()
+            becomeFirstResponder()
         } else {
             over.endEditing(true)
             showTools()
@@ -352,6 +354,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         super.layoutSubviews()
         guard bounds.width > 40, bounds.height > 40, bounds.size != laidOut else { return }
         let first = laidOut == .zero
+        // Setting up scrolls to and fro, which must not count as leaving the page to start with.
+        if first { target = current }
         let atFit = abs(canvas.zoomScale - fitZoom) < 0.01
         // What is in the middle now stays there.
         let centre = CGPoint(x: (canvas.contentOffset.x + laidOut.width / 2) / canvas.zoomScale, y: (canvas.contentOffset.y + laidOut.height / 2) / canvas.zoomScale)
@@ -493,6 +497,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         l.endOthers = { [weak self] in
             guard let self else { return false }
             return layers.filter { $0.key != id }.values.reduce(false) { $1.endActivity() || $0 }
+        }
+        l.onIdle = { [weak self] in
+            guard let self, isTyping, !layers.values.contains(where: { $0.activeFrame != nil }) else { return }
+            becomeFirstResponder()
         }
         layers[id] = l
         over.addSubview(l)

@@ -135,6 +135,13 @@ final class OfficeTextTests: XCTestCase {
         XCTAssertEqual(OfficeText.pages(show) { _, _ in nil }, ["eins", "zwei", "zehn"])
     }
 
+    func testSlideTitlesAreNoHeaders() {
+        let slides = (1...3).map { "Folie \($0) zur Weimarer Republik" }
+        XCTAssertEqual(TextCleanup.clean(pages: slides, headers: false).pageStarts, [0, 1, 2])
+        XCTAssertEqual(TextCleanup.clean(pages: slides).text, slides.joined(separator: "\n"))
+        XCTAssertEqual(TextCleanup.clean(pages: ["Kopf 1\na", "Kopf 2\nb", "Kopf 3\nc"]).text, "a\nb\nc")
+    }
+
     func testBrokenFilesAreRefusedNotCrashing() {
         let good = OfficeTextTests.zip([("word/document.xml", "<w:p><w:t>a</w:t></w:p>")])
         XCTAssertNil(OfficeText.pages(Data()) { _, _ in nil })

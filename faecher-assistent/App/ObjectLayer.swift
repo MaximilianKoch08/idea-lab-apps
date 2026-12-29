@@ -12,6 +12,8 @@ final class ObjectLayerView: UIView, UITextViewDelegate, UIEditMenuInteractionDe
     var onPictures: (([PagePicture], _ done: Bool) -> Void)?
     /// Something on another page is being edited: then a tap only ends that. Returns whether it was so.
     var endOthers: (() -> Bool)?
+    /// No text is being typed any more.
+    var onIdle: (() -> Void)?
     var isTyping = false {
         didSet {
             guard isTyping != oldValue else { return }
@@ -188,6 +190,7 @@ final class ObjectLayerView: UIView, UITextViewDelegate, UIEditMenuInteractionDe
             b.removeFromSuperview()
         }
         report()
+        Task { [weak self] in self?.onIdle?() }
     }
 
     // MARK: Pictures
@@ -210,6 +213,7 @@ final class ObjectLayerView: UIView, UITextViewDelegate, UIEditMenuInteractionDe
             return
         }
         frameView.id = id
+        onIdle?()
         frameView.zoom = zoom
         frameView.frame = PictureFrame.area(p)
         if frameView.superview == nil { addSubview(frameView) }

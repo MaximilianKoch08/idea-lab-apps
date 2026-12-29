@@ -9,12 +9,17 @@ public enum TextCleanup {
     }
 
     /// Cleans every page, drops lines repeated as header or footer on most pages, and joins the pages.
-    public static func clean(pages: [String]) -> Result {
+    /// `headers`: the pages may carry running headers (PDF, scans). Slides don't, their repeated titles are content.
+    public static func clean(pages: [String], headers: Bool = true) -> Result {
         var pageLines = pages.map(cleanLines)
-        if pages.count >= 3 {
+        if headers, pages.count >= 3 {
             let repeated = repeatedEdgeLines(pageLines)
             if !repeated.isEmpty {
-                pageLines = pageLines.map { lines in lines.filter { isTask($0) || !repeated.contains(edgeKey($0)) } }
+                pageLines = pageLines.map { lines in
+                    let kept = lines.filter { isTask($0) || !repeated.contains(edgeKey($0)) }
+                    // A page with nothing but such a line: better the header than an empty page.
+                    return kept.isEmpty ? lines : kept
+                }
             }
         }
         var all: [String] = []
