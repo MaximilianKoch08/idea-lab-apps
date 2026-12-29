@@ -61,10 +61,11 @@ final class TouchTests: XCTestCase {
         wait("a finger draws one stroke") { strokes() == before + 1 }
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.7)).press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.7)))
         wait("and another") { strokes() == before + 2 }
-        app.typeKey("z", modifierFlags: .command)
-        wait("⌘Z takes the last one away") { strokes() == before + 1 }
-        app.typeKey("z", modifierFlags: [.command, .shift])
-        wait("⇧⌘Z brings it back") { strokes() == before + 2 }
+        // The palette's own arrows. (The simulator does not pass ⌘Z on to the app.)
+        app.buttons["Undo-Button"].tap()
+        wait("undo takes the last one away") { strokes() == before + 1 }
+        app.buttons["Redo-Button"].tap()
+        wait("redo brings it back") { strokes() == before + 2 }
     }
 
     func testTypingOnThePage() {
@@ -90,8 +91,12 @@ final class TouchTests: XCTestCase {
         let was = frame.frame
         frame.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).press(forDuration: 0.1, thenDragTo: frame.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.1)))
         wait("it follows the finger") { frame.frame.minX < was.minX - 20 }
-        app.typeKey("z", modifierFlags: .command)
+        app.buttons["Rückgängig"].tap()
         wait("undo puts it back") { !frame.exists }
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.66)).tap()
+        wait("where it was") { frame.exists && abs(frame.frame.minX - was.minX) < 3 }
+        app.buttons["Löschen"].firstMatch.tap()
+        wait("and it can be deleted") { !frame.exists }
     }
 
     func testTwoSideBySide() {

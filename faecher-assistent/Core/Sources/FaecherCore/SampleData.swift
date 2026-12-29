@@ -140,7 +140,7 @@ public enum SampleData {
 
         let q = ChatMessage(subjectID: ma.id, role: .student, text: "Wie geht nochmal die Kettenregel?", at: earlier)
         let a = ChatMessage(subjectID: ma.id, role: .tutor, text: """
-            Aus deinen Notizen:
+            Aus deinen Dateien:
             • Kettenregel: (f(g(x)))' = f'(g(x)) · g'(x), also äußere Ableitung mal innere Ableitung.
             • Beispiel: (3x² + 1)⁴ ableiten → 4·(3x² + 1)³ · 6x = 24x·(3x² + 1)³.
             • Typischer Fehler: die innere Ableitung vergessen.

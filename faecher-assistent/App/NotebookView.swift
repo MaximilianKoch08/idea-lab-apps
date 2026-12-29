@@ -5,20 +5,22 @@ import FaecherCore
 
 /// Pictures and PDFs of notebook pages.
 enum PageRenderer {
+    /// A small picture of a page for lists, put together away from the main thread: scrolling must not wait for it.
     @MainActor
-    static func image(_ page: NotebookPage, note: UUID, ink: InkStore, width: CGFloat, scale: CGFloat) -> UIImage {
+    static func image(_ page: NotebookPage, note: UUID, ink: InkStore, width: CGFloat, scale: CGFloat) async -> UIImage {
         let size = CGSize(width: page.width, height: page.height), z = width / size.width
-        var drawing: PKDrawing?
-        if case let .drawing(d) = ink.load(page: page.id, note: note) { drawing = d }
-        let print = page.pdfPage.flatMap { ink.pdf(note: note)?.page(at: $0) }
-        let pictures = pictureSources(page, note: note, ink: ink)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = scale
-        format.opaque = true
-        return UIGraphicsImageRenderer(size: CGSize(width: width, height: size.height * z), format: format).image { r in
-            r.cgContext.scaleBy(x: z, y: z)
-            draw(page, drawing: drawing, print: print, pictures: pictures, in: r.cgContext, forPaper: false, inkScale: max(z * scale, 0.5))
-        }
+        let strokes = ink.strokes(page.id, note: note), pictures = pictureSources(page, note: note, ink: ink)
+        let print = await ink.print(page, note: note, scale: InkStore.previewScale)
+        return await Task.detached(priority: .userInitiated) {
+            let drawing = strokes()
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = scale
+            format.opaque = true
+            return UIGraphicsImageRenderer(size: CGSize(width: width, height: size.height * z), format: format).image { r in
+                r.cgContext.scaleBy(x: z, y: z)
+                draw(page, drawing: drawing, print: nil, picture: print, pictures: pictures, in: r.cgContext, forPaper: false, inkScale: max(z * scale, 0.5))
+            }
+        }.value
     }
 
     @MainActor
@@ -74,11 +76,13 @@ enum PageRenderer {
         c.restoreGState()
     }
 
-    private static func draw(_ page: NotebookPage, drawing: PKDrawing?, print: PDFPage?, pictures: [UUID: InkStore.Source], in c: CGContext, forPaper: Bool, inkScale: CGFloat) {
+    private static func draw(_ page: NotebookPage, drawing: PKDrawing?, print: PDFPage?, picture: UIImage? = nil, pictures: [UUID: InkStore.Source], in c: CGContext, forPaper: Bool, inkScale: CGFloat) {
         let area = CGRect(x: 0, y: 0, width: page.width, height: page.height)
         c.setFillColor((forPaper ? UIColor.white : PaperView.color).cgColor)
         c.fill(area)
-        if let print {
+        if let picture {
+            picture.draw(in: area)
+        } else if let print {
             if forPaper, drawsDirectly(print) {
                 drawPDF(print, area: area, in: c)
             } else {
@@ -696,7 +700,7 @@ private struct PageThumb: View {
             // Redrawn once the pen rests, not after every stroke.
             if image != nil { try? await Task.sleep(for: .milliseconds(700)) }
             guard !Task.isCancelled else { return }
-            image = PageRenderer.image(page, note: noteID, ink: store.ink, width: 92, scale: 3)
+            image = await PageRenderer.image(page, note: noteID, ink: store.ink, width: 92, scale: 3)
         }
     }
 }

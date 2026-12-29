@@ -308,7 +308,7 @@ enum SelfTest {
         let b = Store()
         check("the picture is there after a restart", b.note(n.id)?.notebook?.pages[0].pictures.first?.id == made.id && files(n.id).contains(InkStore.pictureName(made.id)))
         check("what is on it can be found", FileSearch.hits("tangente", in: b.data.notes).contains { $0.noteID == n.id }, b.note(n.id)?.body ?? "nil")
-        let image = PageRenderer.image(b.note(n.id)!.notebook!.pages[0], note: n.id, ink: b.ink, width: 595, scale: 1)
+        let image = await PageRenderer.image(b.note(n.id)!.notebook!.pages[0], note: n.id, ink: b.ink, width: 595, scale: 1)
         let p = b.note(n.id)!.notebook!.pages[0].pictures[0]
         check("it is on the page's picture", isGreen(image, CGPoint(x: p.x + 8, y: p.y + 8)) && !isGreen(image, CGPoint(x: p.x + 8, y: p.y - 8)))
         if let url = try? await PageRenderer.pdf(b.note(n.id)!, ink: b.ink), let out = PDFDocument(url: url)?.page(at: 0) {

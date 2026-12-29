@@ -75,7 +75,7 @@ struct NoteRow: View {
                 .frame(width: 46)
                 .overlay(Rectangle().stroke(Palette.rule, lineWidth: 1))
                 .task(id: "\(first.id)\(store.ink.revision(first.id))\(first.paper.rawValue)\(first.texts.hashValue)\(first.pictures.hashValue)\(first.pdfPage ?? -1)") {
-                    cover = PageRenderer.image(first, note: note.id, ink: store.ink, width: 46, scale: 3)
+                    cover = await PageRenderer.image(first, note: note.id, ink: store.ink, width: 46, scale: 3)
                 }
                 .accessibilityHidden(true)
             } else {

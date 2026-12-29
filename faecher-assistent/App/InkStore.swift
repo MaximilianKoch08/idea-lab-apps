@@ -54,6 +54,12 @@ final class InkStore {
         return .drawing(d)
     }
 
+    /// Gets a page's strokes on any thread, without keeping them in memory.
+    func strokes(_ page: UUID, note: UUID) -> @Sendable () -> PKDrawing? {
+        let ready = drawings[page], url = file(page, note)
+        return { ready ?? url.flatMap { try? Data(contentsOf: $0) }.flatMap { try? PKDrawing(data: $0) } }
+    }
+
     /// About how many strokes a page has (0: none), without reading it.
     func weight(page: UUID, note: UUID) -> Int {
         if let d = drawings[page] { return d.strokes.count }
@@ -71,10 +77,10 @@ final class InkStore {
 
     /// A page's strokes as a picture, read and drawn away from the main thread. nil: nothing to see.
     func inkPicture(_ page: NotebookPage, note: UUID, scale: CGFloat) async -> UIImage? {
-        let ready = drawings[page.id], url = file(page.id, note)
-        guard ready != nil || weight(page: page.id, note: note) > 0 else { return nil }
+        guard weight(page: page.id, note: note) > 0 else { return nil }
+        let strokes = strokes(page.id, note: note)
         return await Task.detached(priority: .userInitiated) {
-            guard let d = ready ?? url.flatMap({ try? Data(contentsOf: $0) }).flatMap({ try? PKDrawing(data: $0) }), !d.strokes.isEmpty else { return nil }
+            guard let d = strokes(), !d.strokes.isEmpty else { return nil }
             var image: UIImage?
             UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
                 image = d.image(from: CGRect(x: 0, y: 0, width: page.width, height: page.height), scale: scale)

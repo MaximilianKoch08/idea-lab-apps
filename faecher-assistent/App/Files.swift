@@ -186,9 +186,12 @@ struct SearchHits: View {
         } header: {
             // The header is always there, rows are not: so the search hangs here.
             Text(hits.map { $0.count == 1 ? "1 Fundstelle in Dateien" : "\($0.count) Fundstellen in Dateien" } ?? "Suche …")
-                .task(id: query) { await search() }
+                .task(id: Asked(query: query, sizes: notes.map(\.body.utf8.count))) { await search() }
         }
     }
+
+    /// Searched again when a file is read, added or changed meanwhile.
+    private struct Asked: Hashable { let query: String; let sizes: [Int] }
 
     /// Away from the main thread: hundreds of pages can take longer than the pause between two keys.
     private func search() async {

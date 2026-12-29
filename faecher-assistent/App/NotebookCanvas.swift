@@ -20,6 +20,14 @@ enum PenPalette {
     }()
 }
 
+/// Whether the palette is on the screen, for things that would lie under it.
+@MainActor
+@Observable
+final class PaletteState {
+    static let shared = PaletteState()
+    var isVisible = false
+}
+
 /// The way from the buttons around an open notebook to its canvas.
 @MainActor
 final class NotebookSession {
@@ -266,6 +274,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         PenPalette.picker.setVisible(false, forFirstResponder: canvas)
         PenPalette.picker.removeObserver(canvas)
         PenPalette.picker.removeObserver(self)
+        Task { @MainActor in PaletteState.shared.isVisible = PenPalette.picker.isVisible }
         ownUndo.removeAllActions()
         canvas.delegate = nil
         sheets.values.forEach { $0.discard() }
@@ -441,6 +450,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         guard canWrite, !isTyping else { return 0 }
         let f = PenPalette.picker.frameObscured(in: self)
         return f.isNull || f.isEmpty ? 120 : max(bounds.maxY - f.minY, 0)
+    }
+
+    func toolPickerVisibilityDidChange(_ toolPicker: PKToolPicker) {
+        let on = toolPicker.isVisible
+        Task { @MainActor in if PaletteState.shared.isVisible != on { PaletteState.shared.isVisible = on } }
     }
 
     func toolPickerFramesObscuredDidChange(_ toolPicker: PKToolPicker) { if laidOut != .zero { follow() } }

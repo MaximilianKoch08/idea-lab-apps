@@ -22,7 +22,10 @@ public struct SearchHit: Hashable, Identifiable, Sendable {
 public enum FileSearch {
     /// "Übung" and "ubung" are the same. The number of characters stays, so positions carry over.
     static func fold(_ s: String) -> String {
-        String(s.map { c -> Character in
+        // Most lines are plain letters, and there can be tens of thousands of lines.
+        if s.utf8.allSatisfy({ $0 < 128 && $0 != 13 }) { return s.lowercased() }
+        return String(s.map { c -> Character in
+            if let a = c.asciiValue, a != 10 { return a >= 65 && a <= 90 ? Character(UnicodeScalar(a + 32)) : c }
             let f = String(c).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "de_DE"))
             return f.count == 1 ? Character(f) : c
         })
