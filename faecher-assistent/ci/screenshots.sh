@@ -84,6 +84,7 @@ for scene in $SCENES; do
     done
     echo "== selftest ($DEVICE)"
     cp "$RESULT" "shots/$SHOT-selftest.txt" && cat "$RESULT" && echo
+    grep -q "^done" "$RESULT" || sleep 15
     for f in $(ls -t ~/Library/Logs/DiagnosticReports/FaecherAssistent*.ips 2>/dev/null | head -1); do
       echo "== crash"; python3 - "$f" <<'PY'
 import json, sys

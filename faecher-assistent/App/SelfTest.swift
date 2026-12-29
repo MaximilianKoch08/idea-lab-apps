@@ -330,7 +330,7 @@ enum SelfTest {
         let w = CGFloat(cg.width), h = CGFloat(cg.height), x = p.x / image.size.width * w, y = p.y / image.size.height * h
         c.draw(cg, in: CGRect(x: -x, y: y - h + 1, width: w, height: h))
         guard let px = c.data?.assumingMemoryBound(to: UInt8.self) else { return false }
-        return px[1] > px[0] + 20 && px[0] < 90
+        return Int(px[1]) > Int(px[0]) + 20 && px[0] < 90
     }
 
     /// Word and PowerPoint files are packed; these are packed the same way.
