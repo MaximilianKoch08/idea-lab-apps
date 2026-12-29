@@ -80,14 +80,14 @@ final class InkStore {
     func inkPicture(_ page: NotebookPage, note: UUID, scale: CGFloat) async -> UIImage? {
         guard weight(page: page.id, note: note) > 0 else { return nil }
         let strokes = strokes(page.id, note: note)
-        return await Task.detached(priority: .userInitiated) {
+        return await InkPictures.make {
             guard let d = strokes(), !d.strokes.isEmpty else { return nil }
             var image: UIImage?
             UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
                 image = d.image(from: CGRect(x: 0, y: 0, width: page.width, height: page.height), scale: scale)
             }
             return image
-        }.value
+        }
     }
 
     /// Something on the page besides its strokes changed (a new picture): readings under way are stale, its picture too.

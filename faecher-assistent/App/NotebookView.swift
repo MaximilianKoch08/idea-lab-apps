@@ -11,7 +11,7 @@ enum PageRenderer {
         let size = CGSize(width: page.width, height: page.height), z = width / size.width
         let strokes = ink.strokes(page.id, note: note), pictures = pictureSources(page, note: note, ink: ink)
         let print = await ink.print(page, note: note, scale: InkStore.previewScale)
-        return await Task.detached(priority: .userInitiated) {
+        return await InkPictures.make {
             let drawing = strokes()
             let format = UIGraphicsImageRendererFormat()
             format.scale = scale
@@ -20,7 +20,7 @@ enum PageRenderer {
                 r.cgContext.scaleBy(x: z, y: z)
                 draw(page, drawing: drawing, print: nil, picture: print, pictures: pictures, in: r.cgContext, forPaper: false, inkScale: max(z * scale, 0.5))
             }
-        }.value
+        }
     }
 
     @MainActor
@@ -49,7 +49,7 @@ enum PageRenderer {
         let name = note.title.components(separatedBy: bad).joined(separator: " ").trimmingCharacters(in: .whitespaces)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent((name.isEmpty ? "Heft" : String(name.prefix(80))) + ".pdf")
         let strokes = drawings, photos = pictures
-        return try await Task.detached(priority: .userInitiated) {
+        return try await InkPictures.export {
             let document = source.flatMap { PDFDocument(data: $0) }
             let first = CGRect(x: 0, y: 0, width: NotebookPage.a4.width, height: NotebookPage.a4.height)
             try UIGraphicsPDFRenderer(bounds: first).writePDF(to: url) { r in
@@ -61,7 +61,7 @@ enum PageRenderer {
                 }
             }
             return url
-        }.value
+        }
     }
 
     /// Turned pages and cropped ones go through a picture; everything else is drawn as text and lines.
