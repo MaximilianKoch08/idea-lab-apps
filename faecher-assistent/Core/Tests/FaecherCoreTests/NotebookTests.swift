@@ -82,6 +82,14 @@ final class NotebookTests: XCTestCase {
         XCTAssertTrue(empty.notebook!.pages[0].looksEmpty)
     }
 
+    func testTasksAreNoPageHeaders() {
+        let pages = (1...4).map { "Mathe Q1 · Folie \($0)\nAufgabe \($0)\nInhalt \(["a", "b", "c", "d"][$0 - 1])\nb) Berechne die Steigung." }
+        let lines = TextCleanup.clean(pages: pages).text.components(separatedBy: "\n")
+        XCTAssertEqual(lines.filter { $0.hasPrefix("Aufgabe") }.count, 4)
+        XCTAssertEqual(lines.filter { $0.hasPrefix("b)") }.count, 4)
+        XCTAssertFalse(lines.contains { $0.contains("Folie") })
+    }
+
     func testTextSizeSteps() {
         var t = PageText(x: 0, y: 0)
         t.step(by: 1); XCTAssertEqual(t.size, 19)

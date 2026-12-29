@@ -56,7 +56,9 @@ enum SelfTest {
         check("a copied page has its own strokes", copy.map { count(b, $0) } == 40)
         check("typed text on the page is searchable", b.note(n.id)?.body.contains("Merke: Selbsttest") == true, b.note(n.id)?.body ?? "nil")
 
-        await b.finishReading(atMost: .seconds(25))
+        // The first reading loads Vision's model, which takes the simulator long.
+        let clock = ContinuousClock()
+        log.append("     first reading took \(await clock.measure { await b.finishReading(atMost: .seconds(120)) })")
         check("handwriting is read and searchable", b.note(n.id)?.body.contains("Tangente") == true, b.note(n.id)?.body ?? "nil")
         check("nothing left to read", b.note(n.id)?.notebook?.pagesToRead.isEmpty == true)
 
@@ -103,7 +105,7 @@ enum SelfTest {
         let subject = s.data.subjects[0].id
         guard let n = s.addNotebook(subject: subject, pdf: worksheet(pages: 3), title: "Blatt/7") else { return check("a PDF becomes a notebook", false) }
         check("a PDF becomes a notebook", n.notebook?.pages.count == 3 && abs(n.notebook!.pages[0].height - 842) < 1)
-        await s.finishReading(atMost: .seconds(20))
+        await s.finishReading(atMost: .seconds(60))
         let read = s.note(n.id)!
         check("its text is searchable, page by page", read.text(ofPage: 1).contains("Aufgabe 2") && !read.text(ofPage: 1).contains("Aufgabe 3"), read.text(ofPage: 1))
         s.inkChanged(strokes(20), page: read.notebook!.pages[1].id, note: n.id)

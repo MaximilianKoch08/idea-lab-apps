@@ -14,7 +14,7 @@ public enum TextCleanup {
         if pages.count >= 3 {
             let repeated = repeatedEdgeLines(pageLines)
             if !repeated.isEmpty {
-                pageLines = pageLines.map { lines in lines.filter { !repeated.contains(edgeKey($0)) } }
+                pageLines = pageLines.map { lines in lines.filter { isTask($0) || !repeated.contains(edgeKey($0)) } }
             }
         }
         var all: [String] = []
@@ -53,6 +53,18 @@ public enum TextCleanup {
         return t.contains(where: { $0.isNumber }) && t.allSatisfy { allowed.contains($0) } && line.count <= 20
     }
 
+    /// "Aufgabe 2", "Kapitel 3: …", "b) Berechne …": what the page is about, even when every page starts like that.
+    static func isTask(_ line: String) -> Bool {
+        let low = line.lowercased()
+        let words = ["aufgabe", "übung", "kapitel", "thema", "beispiel", "satz", "definition", "lemma", "frage", "teil", "station", "material",
+                     "exercise", "task", "chapter", "example"]
+        for w in words where low.hasPrefix(w) {
+            if low.dropFirst(w.count).first(where: { !$0.isWhitespace })?.isNumber == true { return true }
+        }
+        let start = Array(low.prefix(3))
+        return start.count == 3 && start[0].isLetter && start[1] == ")" && start[2] == " "
+    }
+
     /// Compared without digits, so "Analysis – Folie 3" and "Analysis – Folie 4" count as the same footer.
     static func edgeKey(_ line: String) -> String {
         line.lowercased().filter { !$0.isNumber }.trimmingCharacters(in: .whitespaces)
@@ -62,7 +74,7 @@ public enum TextCleanup {
     static func repeatedEdgeLines(_ pages: [[String]]) -> Set<String> {
         var counts: [String: Int] = [:]
         for lines in pages {
-            let edges = Set((lines.prefix(2) + lines.suffix(2)).map(edgeKey).filter { $0.count >= 3 })
+            let edges = Set((lines.prefix(2) + lines.suffix(2)).filter { !isTask($0) }.map(edgeKey).filter { $0.count >= 3 })
             for e in edges { counts[e, default: 0] += 1 }
         }
         let needed = max(3, Int((Double(pages.count) * 0.6).rounded(.up)))
