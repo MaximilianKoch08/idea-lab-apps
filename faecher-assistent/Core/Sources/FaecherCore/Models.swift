@@ -105,6 +105,8 @@ public enum NoteSource: String, Codable, Sendable {
     case typed, photo, scan, pdf
     /// A notebook with handwritten pages (`Note.notebook`).
     case notebook
+    /// Any other file, kept as it is (Word, PowerPoint, text): `Note.fileName`. `body` is the text read from it.
+    case file
 }
 
 /// Something the student wrote down or pasted for a subject: lesson notes, a summary, a task sheet,
@@ -124,6 +126,10 @@ public struct Note: Codable, Hashable, Identifiable, Sendable {
     public var format: TextFormat?
     /// Last change to the words, the pages or the strokes. nil: never changed since `addedAt`.
     public var editedAt: Date?
+    /// Name of the stored file of a `.file` note, with its ending.
+    public var fileName: String?
+    /// False: the student switched this file off for the assistant. nil: it may read it.
+    public var readByAssistant: Bool?
     /// Pages to write on. `body` then holds what can be read on them (`syncNotebookText`).
     public var notebook: Notebook?
 
@@ -139,6 +145,8 @@ public struct Note: Codable, Hashable, Identifiable, Sendable {
         self.pageStarts = pageStarts
         self.format = format
     }
+
+    public var isReadByAssistant: Bool { readByAssistant ?? true }
 
     /// What the lists sort by: a notebook used all year stays on top.
     public var lastTouched: Date { max(editedAt ?? addedAt, addedAt) }
@@ -172,9 +180,11 @@ public struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
     public var origin: ReplyOrigin?
     /// Model answers: for each source, the line of the notes behind it. nil otherwise and in older files.
     public var quotes: [String]?
+    /// Tutor answers: how much of the subject's files was read for it. nil in older files.
+    public var read: ReadReport?
 
     public init(id: UUID = UUID(), subjectID: UUID, role: Role, text: String, sources: [String] = [], at: Date = Date(),
-                origin: ReplyOrigin? = nil, quotes: [String]? = nil) {
+                origin: ReplyOrigin? = nil, quotes: [String]? = nil, read: ReadReport? = nil) {
         self.id = id
         self.subjectID = subjectID
         self.role = role
@@ -183,5 +193,39 @@ public struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
         self.at = at
         self.origin = origin
         self.quotes = quotes
+        self.read = read
+    }
+}
+
+/// What the assistant looked at for one answer. It never gets all files: a search over all of them picks a few
+/// places, and only those are read.
+public struct ReadReport: Codable, Hashable, Sendable {
+    /// Files with a place that was read, and all files that were searched.
+    public var files: Int
+    public var allFiles: Int
+    public var words: Int
+    public var allWords: Int
+    /// A second round with other search words was needed.
+    public var lookedTwice: Bool
+
+    public init(files: Int, allFiles: Int, words: Int, allWords: Int, lookedTwice: Bool = false) {
+        self.files = files
+        self.allFiles = allFiles
+        self.words = words
+        self.allWords = allWords
+        self.lookedTwice = lookedTwice
+    }
+
+    static func words(_ s: String) -> Int { s.split(whereSeparator: \.isWhitespace).count }
+
+    /// "Gelesen: 3 Stellen …" in one line. nil when nothing was read.
+    public var line: String? {
+        guard files > 0, words > 0 else { return nil }
+        func n(_ i: Int) -> String {
+            let digits = String(i)
+            return i < 10_000 ? digits : digits.dropLast(3) + "." + digits.suffix(3)
+        }
+        let what = allFiles == 1 ? "1 Datei" : "\(files) von \(allFiles) Dateien"
+        return "Gelesen: \(what), \(n(min(words, allWords))) von \(n(allWords)) Wörtern" + (lookedTwice ? ", zwei Suchläufe" : "")
     }
 }

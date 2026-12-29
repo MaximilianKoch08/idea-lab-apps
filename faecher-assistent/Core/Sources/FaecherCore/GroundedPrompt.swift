@@ -6,6 +6,15 @@ public struct GroundedPassage: Equatable, Sendable {
     public var text: String
     /// "Folien Analysis, S. 4", or the note's title.
     public var citation: String
+    /// The file it comes from.
+    public var noteID: UUID?
+
+    public init(number: Int, text: String, citation: String, noteID: UUID? = nil) {
+        self.number = number
+        self.text = text
+        self.citation = citation
+        self.noteID = noteID
+    }
 }
 
 /// How much fits into one request to the on-device model.
@@ -57,6 +66,8 @@ public struct GroundedPrompt: Equatable, Sendable {
     public var passages: [GroundedPassage]
     /// The question as it went into the prompt.
     public var question: String
+    /// How much of the files went in.
+    public var read = ReadReport(files: 0, allFiles: 0, words: 0, allWords: 0)
 
     /// What the model writes when the passages don't answer the question.
     public static let notCoveredMarker = "NICHT_IN_NOTIZEN"
@@ -65,13 +76,14 @@ public struct GroundedPrompt: Equatable, Sendable {
     /// (and says plainly that the notes don't cover it) without asking the model.
     /// `previousQuestion`: the question this one leans on (`FollowUp.context`). It helps to find the passages and to
     /// understand the question; the previous answer is never passed on.
-    public static func make(question: String, previousQuestion: String? = nil, subjectName: String, notes: [Note],
+    /// `otherWords`: further search words for a second look (`GroundedTutor`). They only help to find passages.
+    public static func make(question: String, previousQuestion: String? = nil, otherWords: [String] = [], subjectName: String, notes: [Note],
                             budget: ContextBudget = ContextBudget()) -> GroundedPrompt? {
         let q = sanitize(question.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !q.isEmpty, q.count <= budget.maxQuestionCharacters else { return nil }
         let qTerms = NotesSearchTutor.queryTerms(q)
         let before = previousQuestion.map { oneLine(sanitize($0), max: 300) }
-        let context = before.map(NotesSearchTutor.queryTerms) ?? []
+        let context = (before.map(NotesSearchTutor.queryTerms) ?? []).union(NotesSearchTutor.queryTerms(otherWords.joined(separator: " ")))
         guard !qTerms.isEmpty || !context.isEmpty else { return nil }
         let asked = (before.map { "Vorherige Frage: \($0)\n" } ?? "") + "Frage: " + q
         let name = oneLine(subjectName, max: 60)
@@ -115,13 +127,15 @@ public struct GroundedPrompt: Equatable, Sendable {
             guard used + cost <= budget.promptTokens else { continue }
             used += cost
             for j in lo...hi { covered.insert(SegmentKey(note: s.note, index: j)) }
-            passages.append(GroundedPassage(number: passages.count + 1, text: sanitize(text), citation: citation))
+            passages.append(GroundedPassage(number: passages.count + 1, text: sanitize(text), citation: citation, noteID: notes[s.note].id))
         }
         guard !passages.isEmpty else { return nil }
 
         let blocks = passages.map { "[\($0.number)] \(oneLine(sanitize($0.citation), max: 80))\n\($0.text)" }
         let prompt = ([header] + blocks + [asked]).joined(separator: "\n\n")
-        return GroundedPrompt(instructions: instructions, prompt: prompt, passages: passages, question: q)
+        let read = ReadReport(files: Set(passages.compactMap(\.noteID)).count, allFiles: notes.count,
+                              words: passages.reduce(0) { $0 + ReadReport.words($1.text) }, allWords: notes.reduce(0) { $0 + ReadReport.words($1.body) })
+        return GroundedPrompt(instructions: instructions, prompt: prompt, passages: passages, question: q, read: read)
     }
 
     static func makeInstructions(subjectName: String) -> String {

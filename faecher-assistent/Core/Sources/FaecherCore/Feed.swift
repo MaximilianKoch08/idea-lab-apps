@@ -37,9 +37,10 @@ public struct AppData: Codable, Equatable, Sendable {
     /// `bundesland` (run 8): an older build only drops the choice, so the Halbjahre show generic names again and
     /// every grade keeps its slot; a read-only app would be worse.
     /// 3: `ReplyOrigin.notesAfterModelError` (26 Dec); an older build would drop those answers.
+    /// 5: pictures on pages, other files (`NoteSource.file`), what the assistant may read (30 Dec).
     /// 4: notebooks and text formatting (`Note.notebook`, `Note.format`, `NoteSource.notebook`, 29 Dec); an older
     /// build would drop the pages and the formatting.
-    public static let schemaVersion = 4
+    public static let schemaVersion = 5
 
     public init(subjects: [Subject] = [], deadlines: [Deadline] = [], notes: [Note] = [], messages: [ChatMessage] = [],
                 calendarURL: String? = nil, lastImport: Date? = nil, lastSeenFeed: Date? = nil,
@@ -201,7 +202,7 @@ public enum FeedBuilder {
         }
         for n in data.notes where n.addedAt > since {
             fresh.append(FeedItem(id: "n-\(n.id)", kind: .noteAdded, subjectID: n.subjectID, title: n.title,
-                                  detail: "\(name(n.subjectID)) · neue Notiz", date: n.addedAt, noteID: n.id))
+                                  detail: "\(name(n.subjectID)) · neu", date: n.addedAt, noteID: n.id))
         }
         out += fresh.sorted { $0.date > $1.date }
         return out

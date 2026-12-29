@@ -7,8 +7,10 @@ public struct TutorReply: Equatable, Sendable {
     public var origin: ReplyOrigin
     /// Model answers: for each source, the line of the notes that carries it, so the student can compare.
     public var quotes: [String]
+    public var read: ReadReport?
 
-    public init(text: String, sources: [String], quotes: [String] = [], origin: ReplyOrigin = .notes) {
+    public init(text: String, sources: [String], quotes: [String] = [], origin: ReplyOrigin = .notes, read: ReadReport? = nil) {
+        self.read = read
         self.text = text
         self.sources = sources
         self.quotes = quotes
@@ -159,11 +161,11 @@ public struct NotesSearchTutor: SubjectTutor {
     static let weakest = 0.7
 
     /// The search alone: the best three lines of the notes, or a plain "nothing there".
-    func notesReply(to question: String, subject: Subject, notes: [Note], intro: String = "Aus deinen Notizen:") -> TutorReply {
+    func notesReply(to question: String, subject: Subject, notes: [Note], intro: String = "Aus deinen Dateien:") -> TutorReply {
         let qTerms = NotesSearchTutor.queryTerms(question)
         let context = previousQuestion.map(NotesSearchTutor.queryTerms) ?? []
         guard !qTerms.isEmpty || !context.isEmpty else {
-            return TutorReply(text: "Frag nach einem Begriff aus deinen Notizen, zum Beispiel „Was ist die Kettenregel?“.", sources: [])
+            return TutorReply(text: "Frag nach einem Begriff aus deinen Dateien, zum Beispiel „Was ist die Kettenregel?“.", sources: [])
         }
         let all = NotesSearchTutor.passages(notes)
         let ranking = Ranking(qTerms, context: context, texts: all.map(\.text))
@@ -178,9 +180,9 @@ public struct NotesSearchTutor: SubjectTutor {
 
         guard !scored.isEmpty else {
             if notes.isEmpty {
-                return TutorReply(text: "Zu \(subject.name) hast du noch keine Notizen. Füg unter „Notizen“ deinen Hefteintrag oder ein Skript ein, dann suche ich darin.", sources: [])
+                return TutorReply(text: "Zu \(subject.name) hast du noch keine Dateien. Leg unter „Dateien“ ein Heft an oder füg ein Skript hinzu, dann suche ich darin.", sources: [])
             }
-            let where_ = notes.count == 1 ? "deiner Notiz" : "deinen \(notes.count) Notizen"
+            let where_ = notes.count == 1 ? "deiner Datei" : "deinen \(notes.count) Dateien"
             return TutorReply(text: "Dazu steht nichts in \(where_) zu \(subject.name).", sources: [])
         }
         let top = Array(scored.prefix(3))
@@ -189,7 +191,9 @@ public struct NotesSearchTutor: SubjectTutor {
         let lines = top.filter { !under.contains($0.0.text) }.map { "• " + $0.0.shown }
         var titles: [String] = []
         for t in top.map({ NotesSearchTutor.citation($0.0) }) where !titles.contains(t) { titles.append(t) }
-        return TutorReply(text: intro + "\n" + lines.joined(separator: "\n"), sources: titles)
+        let read = ReadReport(files: Set(top.map(\.0.note.id)).count, allFiles: notes.count, words: lines.reduce(0) { $0 + ReadReport.words($1) - 1 },
+                              allWords: notes.reduce(0) { $0 + ReadReport.words($1.body) })
+        return TutorReply(text: intro + "\n" + lines.joined(separator: "\n"), sources: titles, read: read)
     }
 }
 

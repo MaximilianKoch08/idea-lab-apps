@@ -304,7 +304,7 @@ final class GroundedTutorTests: XCTestCase {
             let tutor = GroundedTutor(generator: fake) { seen.add($0.report) }
             let r = await tutor.reply(to: "Wie funktioniert die Kettenregel?", subject: ma, notes: notes, deadlines: deadlines, now: now)
             XCTAssertEqual(r.origin, origin)
-            XCTAssertTrue(r.text.hasPrefix("Aus deinen Notizen:"), r.text)
+            XCTAssertTrue(r.text.hasPrefix("Aus deinen Dateien:"), r.text)
             XCTAssertEqual(r.sources.first, "Kettenregel")
             XCTAssertEqual(seen.all.count, 1)
             XCTAssertTrue(seen.all[0].contains(logged), seen.all[0])
@@ -317,7 +317,7 @@ final class GroundedTutorTests: XCTestCase {
         let r = await GroundedTutor(generator: fake).reply(to: "Wie funktioniert die Kettenregel?", subject: ma, notes: notes,
                                                            deadlines: deadlines, now: now)
         XCTAssertEqual(r.origin, .model)
-        XCTAssertTrue(r.text.hasSuffix("(Ein Satz ohne Beleg in deinen Notizen wurde weggelassen.)"), r.text)
+        XCTAssertTrue(r.text.hasSuffix("(Ein Satz ohne Beleg in deinen Dateien wurde weggelassen.)"), r.text)
         XCTAssertFalse(r.text.contains("Euler"))
         XCTAssertEqual(r.quotes.count, r.sources.count)
         XCTAssertTrue(r.quotes[0].contains("äußere Ableitung mal innere Ableitung"))
@@ -328,7 +328,7 @@ final class GroundedTutorTests: XCTestCase {
         let fake = FakeGenerator { _ in "NICHT_IN_NOTIZEN" }
         let r = await GroundedTutor(generator: fake).reply(to: "Wie beweist man die Kettenregel?", subject: ma, notes: notes,
                                                            deadlines: deadlines, now: now)
-        XCTAssertTrue(r.text.hasPrefix("Die Antwort steht so nicht in deinen Notizen."), r.text)
+        XCTAssertTrue(r.text.hasPrefix("Die Antwort steht so nicht in deinen Dateien."), r.text)
         XCTAssertEqual(r.origin, .notes)
     }
 

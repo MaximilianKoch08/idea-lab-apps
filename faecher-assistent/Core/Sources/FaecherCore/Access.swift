@@ -139,8 +139,8 @@ public enum AnswerMode: Equatable, Sendable {
 
     /// The dashed notice on top of the chat.
     public func notice(notesCount: Int) -> String {
-        let notes = notesCount == 0 ? "deinen Notizen" : "deinen \(notesCount) Notizen"
-        let none = notesCount == 0 ? " Noch keine Notizen in diesem Fach." : ""
+        let notes = notesCount == 0 ? "deinen Dateien" : notesCount == 1 ? "deiner Datei" : "deinen \(notesCount) Dateien"
+        let none = notesCount == 0 ? " Noch keine Dateien in diesem Fach." : ""
         switch self {
         case let .appleModel(freeLeft):
             var s = "Beta: Apple Intelligence antwortet aus \(notes), auf deinem Gerät."
