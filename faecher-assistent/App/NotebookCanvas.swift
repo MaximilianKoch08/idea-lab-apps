@@ -114,7 +114,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
     private var strokeCount = 0 { didSet { canvas.accessibilityValue = "\(strokeCount) Striche" } }
     private var newestStroke = Date.distantPast
     /// Strokes of a page that is not live, from before something was written on it.
-    private var hidden: [UUID: PKDrawing] = [:]
+    private var unseen: [UUID: PKDrawing] = [:]
     private var settling: Task<Void, Never>?
     private var isDrawing = false
     private var swapping: Task<Void, Never>?
@@ -530,7 +530,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         var parts: [(frame: CGRect, drawing: PKDrawing)] = []
         live = []
         unreadable = []
-        hidden = [:]
+        unseen = [:]
         for i in window {
             switch ink.load(page: pages[i].id, note: noteID) {
             case .drawing(let d):
@@ -584,7 +584,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         }
         let id = pages[i].id
         guard case let .drawing(old) = ink.load(page: id, note: noteID) else { return }
-        if !live.contains(id), hidden[id] == nil { hidden[id] = old }
+        if !live.contains(id), unseen[id] == nil { unseen[id] = old }
         newestStroke = stroke.path.creationDate
         noteReported()
         events.ink(old.appending(InkStack.onPage([stroke], stack.frames[i])), id)
@@ -633,8 +633,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         changes.map { i, d in
             let id = pages[i].id
             guard !live.contains(id) else { return (id, d) }
-            if hidden[id] == nil, case let .drawing(h) = ink.load(page: id, note: noteID) { hidden[id] = h }
-            return (id, hidden[id]?.appending(d) ?? d)
+            if unseen[id] == nil, case let .drawing(h) = ink.load(page: id, note: noteID) { unseen[id] = h }
+            return (id, unseen[id]?.appending(d) ?? d)
         }
     }
 
