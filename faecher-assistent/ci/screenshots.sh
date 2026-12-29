@@ -100,7 +100,7 @@ PY
     done
     if ! grep -q "^done" "$RESULT" || grep -q "^FAIL" "$RESULT"; then echo "::error::selftest failed on $DEVICE"; SELFTEST_FAILED=1; fi
   elif [[ "$scene" =~ ^(heft|notiz|daneben|dateien) ]]; then
-    shoot "$scene" 9 -screenshotScene "$scene"
+    shoot "$scene" 9 -screenshotScene "$scene" -heft.finger $([ "$SHOT" = ipad ] && echo 2 || echo 1)
   else
     shoot "$scene" 5 -screenshotScene "$scene"
   fi

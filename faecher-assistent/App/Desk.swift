@@ -149,7 +149,7 @@ struct DeskView: View {
                 NavigationStack {
                     ChatView(subject: s)
                         // The pen palette of the notebook beside it would cover the question field.
-                        .padding(.bottom, PaletteState.shared.isVisible ? 104 : 0)
+                        .padding(.bottom, PaletteState.shared.isVisible ? 116 : 0)
                         .background(Palette.paper)
                         .navigationTitle("Fragen zu \(s.name)")
                         .navigationBarTitleDisplayMode(.inline)

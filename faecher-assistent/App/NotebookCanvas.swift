@@ -109,7 +109,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
     private var fitZoom: CGFloat = 1
     private var keyboard: CGFloat = 0
     private(set) var isTyping = false
-    private var fingerWrites = true
+    private var fingerWrites = false
     private(set) var current: UUID?
     /// Scrolling there on its own: pages flying past are not "the current page".
     private var target: UUID?
@@ -125,6 +125,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
     private var unseen: [UUID: PKDrawing] = [:]
     private var settling: Task<Void, Never>?
     private var isDrawing = false
+    private var penLifted = Date.distantPast
     private var swapping: Task<Void, Never>?
     private var inkIsNew = false
     /// This many strokes at once keep the canvas quick; a normal notebook has fewer altogether.
@@ -157,6 +158,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         canvas.insertSubview(under, at: 0)
         canvas.addSubview(over)
         canvas.drawingGestureRecognizer.isEnabled = canWrite
+        applyPolicy()
         fillCanvas()
         canvas.delegate = self
         if canWrite {
@@ -214,8 +216,16 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         if window != nil { showTools() }
     }
 
+    /// iPhone: without the finger nobody writes there, so no palette either and more room to read.
+    private var isReading: Bool { !fingerWrites && UIDevice.current.userInterfaceIdiom == .phone }
+
     private func showTools() {
         guard canWrite, !isTyping, window != nil else { return }
+        guard !isReading else {
+            PenPalette.picker.setVisible(false, forFirstResponder: canvas)
+            canvas.resignFirstResponder()
+            return
+        }
         PenPalette.picker.setVisible(true, forFirstResponder: canvas)
         canvas.becomeFirstResponder()
     }
@@ -223,7 +233,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
     private func touched(withPencil pencil: Bool) {
         if pencil { events.pencil() }
         // Two notebooks side by side: the one touched last has the palette and its undo.
-        if canWrite, !isTyping, !canvas.isFirstResponder { canvas.becomeFirstResponder() }
+        if canWrite, !isTyping, !isReading, !canvas.isFirstResponder { canvas.becomeFirstResponder() }
     }
 
     func setTyping(_ on: Bool) {
@@ -244,8 +254,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
     }
 
     func setFingerWrites(_ on: Bool) {
+        guard on != fingerWrites else { return }
         fingerWrites = on
         applyPolicy()
+        showTools()
+        if laidOut != .zero { follow() }
     }
 
     /// While typing nobody draws, so one finger scrolls.
@@ -447,7 +460,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
     /// Room below the last page, so it can be scrolled out from under the pen palette. The floating palette of the
     /// iPad covers no fixed frame and reports none: then about its height.
     private var paletteHeight: CGFloat {
-        guard canWrite, !isTyping else { return 0 }
+        guard canWrite, !isTyping, !isReading else { return 0 }
         let f = PenPalette.picker.frameObscured(in: self)
         return f.isNull || f.isEmpty ? 120 : max(bounds.maxY - f.minY, 0)
     }
@@ -512,6 +525,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
             guard let self else { return false }
             return layers.filter { $0.key != id }.values.reduce(false) { $1.endActivity() || $0 }
         }
+        l.onUndoable = { [weak self] before in self?.rememberForUndo(before, page: id) }
         l.onIdle = { [weak self] in
             guard let self, isTyping, !layers.values.contains(where: { $0.activeFrame != nil }) else { return }
             becomeFirstResponder()
@@ -519,6 +533,20 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         layers[id] = l
         over.addSubview(l)
         return l
+    }
+
+    /// Typed text and pictures of a page, taken back wherever the notebook is scrolled to by then.
+    private func rememberForUndo(_ before: ObjectLayerView.Content, page id: UUID) {
+        ownUndo.registerUndo(withTarget: self) { v in
+            MainActor.assumeIsolated {
+                guard let i = v.index(id) else { return }
+                let layer = v.layer(for: i)
+                v.rememberForUndo(layer.content, page: id)
+                layer.restore(before)
+                // So one sees what changed.
+                if v.laidOut != .zero, !v.visible.intersects(v.stack.frames[i]) { v.show(id, animated: true) }
+            }
+        }
     }
 
     private var typeScale: CGFloat { min(screenScale * max(canvas.zoomScale, 1), 6) }
@@ -589,15 +617,19 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
 
     // MARK: Ink
 
+    /// The pages around the open one whose strokes fit into the canvas together.
+    private var liveRange: Range<Int> {
+        PageStack.window(around: index(current) ?? 0, weights: pages.map { ink.weight(page: $0.id, note: noteID) }, budget: budget)
+    }
+
     /// Puts the strokes around the open page into the canvas: of the whole notebook, unless it is very thick.
     private func fillCanvas() {
-        let weights = pages.map { ink.weight(page: $0.id, note: noteID) }
-        let window = PageStack.window(around: index(current) ?? 0, weights: weights, budget: budget)
+        let range = liveRange
         var parts: [(frame: CGRect, drawing: PKDrawing)] = []
         live = []
         unreadable = []
         unseen = [:]
-        for i in window {
+        for i in range {
             switch ink.load(page: pages[i].id, note: noteID) {
             case .drawing(let d):
                 live.insert(pages[i].id)
@@ -628,7 +660,23 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
     }
 
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) { isDrawing = true }
-    func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) { isDrawing = false }
+    func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+        isDrawing = false
+        penLifted = Date()
+        // Written on right after scrolling: the page's ink may still be only a picture.
+        swapSoon()
+    }
+
+    /// PencilKit hands over a stroke a moment after the pen lifts. Until then the canvas must not be filled anew.
+    private var penRests: Bool { !isDrawing && Date().timeIntervalSince(penLifted) > 0.5 }
+
+    private func swapSoon() {
+        guard needsOtherInk else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            self?.swapInkIfNeeded()
+        }
+    }
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         guard canWrite else { return }
@@ -725,25 +773,38 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         for (page, drawing) in unreportedPages() { events.ink(drawing, page) }
     }
 
+    /// A page on the screen whose strokes are not in the canvas.
+    private var needsOtherInk: Bool {
+        stack.indices(in: visible).contains { i in
+            let id = pages[i].id
+            return !live.contains(id) && !unreadable.contains(id) && ink.weight(page: id, note: noteID) > 0
+        }
+    }
+
     /// Thick notebooks: once scrolling rests on pages whose ink is only a picture, their strokes take over. The
     /// pictures stay below until the canvas has drawn them, so nothing blinks.
     private func swapInkIfNeeded() {
-        let shown = stack.indices(in: visible).map { pages[$0] }
-        guard swapping == nil, shown.contains(where: { !live.contains($0.id) && !unreadable.contains($0.id) && ink.weight(page: $0.id, note: noteID) > 0 }) else { return }
+        guard laidOut != .zero, swapping == nil, needsOtherInk else { return }
         swapping = Task { @MainActor [weak self] in
-            defer { self?.swapping = nil }
             guard let self else { return }
-            let scale = min(screenScale * canvas.zoomScale, 3)
+            let shown = stack.indices(in: visible).map { pages[$0] }, scale = min(screenScale * canvas.zoomScale, 3)
             for p in shown {
                 if let s = sheets[p.id], !s.showsInk { await s.showInk(scale: scale) }
             }
-            guard !Task.isCancelled, window != nil, !isDrawing, !canvas.isDragging, !canvas.isDecelerating, !canvas.isZooming else { return rejectSwap() }
-            flush()
-            inkIsNew = true
-            fillCanvas()
-            // In case the canvas never says it is done.
-            try? await Task.sleep(for: .milliseconds(800))
-            if inkIsNew { showLiveInk() }
+            await ink.preload(liveRange.map { pages[$0].id }, note: noteID)
+            if !Task.isCancelled, superview != nil, penRests, !canvas.isDragging, !canvas.isDecelerating, !canvas.isZooming {
+                flush()
+                inkIsNew = true
+                fillCanvas()
+                // In case the canvas never says it is done.
+                try? await Task.sleep(for: .milliseconds(800))
+                if inkIsNew { showLiveInk() }
+            } else {
+                rejectSwap()
+            }
+            swapping = nil
+            // Scrolled on or written meanwhile: try again when that is over.
+            if !Task.isCancelled { swapSoon() }
         }
     }
 

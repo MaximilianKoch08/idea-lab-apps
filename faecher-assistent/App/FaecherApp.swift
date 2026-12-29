@@ -81,8 +81,10 @@ struct RootView: View {
             if store.isSample { SampleBar() }
             tabs
         }
+        .background(Palette.paper.ignoresSafeArea())
         .background { TabShortcuts(selection: $selection) }
         .task {
+            store.deleteForGood()
             store.readPendingPages()
             await store.refreshCalendarIfDue()
         }
@@ -97,7 +99,7 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
             store.reloadIfNeeded()
         }
-        .alert("Gespeicherte Daten", isPresented: loadProblemShown) {
+        .alert("Fächer", isPresented: loadProblemShown) {
             Button("OK", role: .cancel) { store.loadProblem = nil }
         } message: {
             Text(store.loadProblem ?? "")

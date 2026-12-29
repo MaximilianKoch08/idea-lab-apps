@@ -95,7 +95,7 @@ final class TouchTests: XCTestCase {
         wait("undo puts it back") { !frame.exists }
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.66)).tap()
         wait("where it was") { frame.exists && abs(frame.frame.minX - was.minX) < 3 }
-        app.buttons["Löschen"].firstMatch.tap()
+        app.descendants(matching: .any)["Löschen"].firstMatch.tap()
         wait("and it can be deleted") { !frame.exists }
     }
 

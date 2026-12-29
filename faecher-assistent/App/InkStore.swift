@@ -36,6 +36,7 @@ final class InkStore {
     /// Pages whose strokes an open canvas holds.
     @ObservationIgnored private var inUse: [ObjectIdentifier: Set<UUID>] = [:]
     @ObservationIgnored private let root: URL?
+    @ObservationIgnored let disk = DiskWriter()
 
     init(root: URL?) {
         self.root = root?.appendingPathComponent("Hefte", isDirectory: true)
@@ -104,17 +105,46 @@ final class InkStore {
     @discardableResult
     func flush(persist: Bool) -> Bool {
         guard persist else { return true }
-        var ok = true
-        for (page, note) in unsaved {
-            guard let folder = folder(note), let url = file(page, note), let d = drawings[page] else { continue }
-            do {
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                try d.dataRepresentation().write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-                unsaved[page] = nil
-                inkFiles[note]?[page] = d.strokes.count * 400
-            } catch { ok = false }
-        }
+        let all = pending(), (done, ok) = InkStore.write(all, disk)
+        written(done)
         return ok
+    }
+
+    /// One changed page, on its way to the disk.
+    struct Pending: Sendable {
+        let page: UUID, note: UUID, url: URL, drawing: PKDrawing, revision: Int, turn: Int
+    }
+
+    func pending() -> [Pending] {
+        let turn = disk.turn()
+        return unsaved.compactMap { page, note in
+            guard let url = file(page, note), let d = drawings[page] else { return nil }
+            return Pending(page: page, note: note, url: url, drawing: d, revision: revision(page), turn: turn)
+        }
+    }
+
+    /// On any thread. Returns what is safely on the disk, and whether that is everything.
+    nonisolated static func write(_ pages: [Pending], _ disk: DiskWriter) -> (done: [Pending], ok: Bool) {
+        var done: [Pending] = []
+        for p in pages {
+            if (try? disk.write(p.drawing.dataRepresentation(), to: p.url, turn: p.turn)) != nil { done.append(p) }
+        }
+        return (done, done.count == pages.count)
+    }
+
+    func written(_ pages: [Pending]) {
+        for p in pages where revision(p.page) == p.revision && unsaved[p.page] != nil {
+            unsaved[p.page] = nil
+            inkFiles[p.note]?[p.page] = p.drawing.strokes.count * 400
+        }
+    }
+
+    /// Reads strokes ahead, away from the main thread, for a canvas that will need them.
+    func preload(_ pages: [UUID], note: UUID) async {
+        let missing = pages.filter { drawings[$0] == nil && weight(page: $0, note: note) > 0 }.map { ($0, strokes($0, note: note)) }
+        guard !missing.isEmpty else { return }
+        let read = await Task.detached(priority: .userInitiated) { missing.map { ($0.0, $0.1()) } }.value
+        for (page, d) in read where drawings[page] == nil { drawings[page] = d }
     }
 
     /// Says which pages an open canvas works with; strokes of all others leave the memory once they are on disk.
@@ -138,7 +168,7 @@ final class InkStore {
         drawings[page] = nil
         unsaved[page] = nil
         inkFiles[note]?[page] = nil
-        if persist, let url = file(page, note) { try? FileManager.default.removeItem(at: url) }
+        if persist, let url = file(page, note) { disk.remove(url, turn: disk.turn()) }
     }
 
     /// A note and everything of it is deleted.
@@ -148,7 +178,7 @@ final class InkStore {
         printers[note] = nil
         inkFiles[note] = nil
         memory = memory.filter { !$0.key.hasPrefix(note.uuidString) }
-        if persist, let f = folder(note) { try? FileManager.default.removeItem(at: f) }
+        if persist, let f = folder(note) { disk.remove(f, turn: disk.turn()) }
     }
 
     /// The example is over: its pages are gone.
@@ -168,8 +198,7 @@ final class InkStore {
 
     func setFile(_ data: Data, name: String, note: UUID, persist: Bool) throws {
         guard persist, let folder = folder(note) else { memory["\(note.uuidString)/\(name)"] = data; return }
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try data.write(to: folder.appendingPathComponent(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try disk.write(data, to: folder.appendingPathComponent(name), turn: disk.turn())
     }
 
     /// Where a file can be read from, on any thread.
@@ -222,8 +251,7 @@ final class InkStore {
 
     func setPDF(_ data: Data, document: PDFDocument, note: UUID, persist: Bool) throws {
         if persist, let folder = folder(note) {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try data.write(to: folder.appendingPathComponent("vorlage.pdf"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try disk.write(data, to: folder.appendingPathComponent("vorlage.pdf"), turn: disk.turn())
         }
         documents[note] = document
     }

@@ -317,6 +317,15 @@ final class CriticTests: XCTestCase {
         XCTAssertEqual(try AppData.decode(Data(#"{"subjects":[]}"#.utf8)).trash, [])
     }
 
+    func testGapsAreNamed() async {
+        var r = await NotesSearchTutor().reply(to: "Was ist die Kettenregel?", subject: s, notes: [], deadlines: [], now: Date())
+        r.explainGaps(unread: 0, allSwitchedOff: true, subject: s)
+        XCTAssertTrue(r.text.hasPrefix("Alle Dateien in Mathe sind für den Assistenten gesperrt."), r.text)
+        var n = await NotesSearchTutor().reply(to: "Was ist die Kettenregel?", subject: s, notes: [Note(subjectID: s.id, title: "Scan", body: "")], deadlines: [], now: Date())
+        n.explainGaps(unread: 34, allSwitchedOff: false, subject: s)
+        XCTAssertTrue(n.text.hasSuffix("(34 Seiten werden noch gelesen. Frag gleich noch einmal, dann zählt das mit.)"), n.text)
+    }
+
     func testMovePage() {
         var b = Notebook(pages: (0..<4).map { NotebookPage(handwriting: "\($0)") })
         b.movePage(b.pages[2].id, by: -1)

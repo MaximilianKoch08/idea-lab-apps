@@ -59,7 +59,8 @@ private struct FileTextView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     let text = note?.body ?? ""
                     Text(text.isEmpty ? "Aus dieser Datei kann die App keinen Text lesen. Sichere sie in ihrer App als PDF und füg das PDF hinzu, dann geht es."
-                                      : "Daraus antwortet der Assistent, wenn du in „Fragen“ etwas fragst. Bilder und Formeln in der Datei sind nicht dabei.")
+                                      : (note?.isReadByAssistant == false ? "Diese Datei ist für den Assistenten gesperrt. Nur die Suche nutzt den Text." : "Daraus antwortet der Assistent, wenn du in „Fragen“ etwas fragst.")
+                                        + " Bilder und Formeln in der Datei sind nicht dabei.")
                         .font(.footnote).foregroundStyle(Palette.muted)
                     Text(text).textSelection(.enabled).foregroundStyle(Palette.ink)
                 }

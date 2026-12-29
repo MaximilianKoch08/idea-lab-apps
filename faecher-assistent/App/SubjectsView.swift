@@ -323,7 +323,7 @@ struct SubjectDetailView: View {
             switch part {
             case .fragen: ChatView(subject: subject)
             case .termine: termine
-            case .dateien: FilesView(subject: subject) { incoming = $0 }
+            case .dateien: FilesView(subject: subject) { incoming += $0 }
             case .noten: GradesView(subject: subject, halbjahr: halbjahr, editing: $editingGrade)
             }
         }

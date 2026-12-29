@@ -192,13 +192,21 @@ struct FileImport: ViewModifier {
             if let data = try? await item.loadTransferable(type: Data.self) { pages.append(data) }
         }
         guard !pages.isEmpty else { progress = nil; problem = "Die Fotos ließen sich nicht laden. Sind sie noch in der iCloud?"; return }
+        if pages.count < items.count { problem = missing(items.count - pages.count, of: items.count) }
         await finish(pages, title: (pages.count == 1 ? "Foto vom " : "Fotos vom ") + store.dayLabel, source: .photo)
+    }
+
+    private func missing(_ n: Int, of all: Int) -> String {
+        "\(n) von \(all) Fotos \(n == 1 ? "fehlt: Es ließ" : "fehlen: Sie ließen") sich nicht laden. Oft liegen sie noch in der iCloud. Öffne sie einmal in der Fotos-App und füge sie dann hinzu."
     }
 
     @MainActor private func finish(_ pages: [Data], title: String, source: NoteSource) async {
         let new = await store.addPhotos(pages, subject: subject.id, title: title, source: source)
         progress = nil
-        if let new { await open(new) } else { problem = "Das ließ sich nicht hinzufügen. Ist genug Speicher frei?" }
+        if let new {
+            // Hidden behind the open file nobody would read which photos are missing.
+            if problem == nil { await open(new) }
+        } else { problem = "Das ließ sich nicht hinzufügen. Ist genug Speicher frei?" }
     }
 
     /// The picker has to be gone before the file can open.
@@ -213,7 +221,7 @@ enum PictureSource: Hashable { case photos, camera }
 
 struct PictureImport: ViewModifier {
     @Binding var source: PictureSource?
-    let insert: (Data) -> Void
+    let insert: (Data?) -> Void
     @State private var item: PhotosPickerItem?
 
     private func shown(_ s: PictureSource) -> Binding<Bool> {
@@ -226,7 +234,7 @@ struct PictureImport: ViewModifier {
             .onChange(of: item) { _, new in
                 guard let new else { return }
                 item = nil
-                Task { @MainActor in if let data = try? await new.loadTransferable(type: Data.self) { insert(data) } }
+                Task { @MainActor in insert(try? await new.loadTransferable(type: Data.self)) }
             }
             .fullScreenCover(isPresented: shown(.camera)) {
                 DocumentCamera { images in

@@ -147,11 +147,10 @@ struct NotebookView: View {
     @State private var pictureSource: PictureSource?
     @State private var problem: String?
 
-    /// iPad: 0 until an Apple Pencil touches a page (a finger writes), then 2, only the Pencil writes. 1: chosen in
-    /// the menu, both write.
+    /// A finger scrolls, unless it was switched to writing (1). 0: never chosen, 2: chosen, or an Apple Pencil was here.
     @AppStorage("heft.finger") private var finger = 0
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
-    private var fingerWrites: Bool { !isPad || finger != 2 }
+    private var fingerWrites: Bool { finger == 1 }
 
     /// The page a file is to open on, from a search or a source line.
     @MainActor static var asked: [UUID: UUID] = [:]
@@ -174,7 +173,7 @@ struct NotebookView: View {
         .modifier(dialogs)
         .modifier(PictureImport(source: $pictureSource) { insert($0) })
         .sheet(isPresented: $showGrid) {
-            PageGrid(noteID: noteID, pages: pages, current: page?.id) { go(to: $0); showGrid = false }
+            PageGrid(noteID: noteID, pages: pages, current: page?.id, actions: pageActions) { go(to: $0); showGrid = false }
         }
         .sheet(isPresented: $showSearch) {
             NotebookSearch(noteID: noteID) { n in
@@ -206,7 +205,7 @@ struct NotebookView: View {
         if let page {
             HStack(spacing: 0) {
                 if isWide, showPages {
-                    PageStrip(noteID: noteID, pages: pages, current: page.id) { go(to: $0) }
+                    PageStrip(noteID: noteID, pages: pages, current: page.id, actions: pageActions) { go(to: $0) }
                     Divider()
                 }
                 VStack(spacing: 0) {
@@ -249,6 +248,21 @@ struct NotebookView: View {
             .ignoresSafeArea(.container, edges: .bottom)
             .ignoresSafeArea(.keyboard)
             .onAppear { store.openCanvases.add(session) }
+            .overlay(alignment: .top) { if finger == 0, !isTyping, !store.isReadOnly { fingerHint } }
+    }
+
+    /// Once: what the finger does. Goes when it is answered or a Pencil writes.
+    private var fingerHint: some View {
+        HStack(spacing: 14) {
+            Text(isPad ? "Der Finger blättert, der Apple Pencil schreibt." : "Der Finger blättert.")
+            Button("Mit dem Finger schreiben") { finger = 1 }.fontWeight(.semibold)
+            Button { finger = 2 } label: { Image(systemName: "xmark") }.accessibilityLabel("Hinweis schließen")
+        }
+        .font(.footnote)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(Palette.card, in: Capsule())
+        .overlay(Capsule().stroke(Palette.rule))
+        .padding(.top, 10)
     }
 
     private var events: NotebookEvents {
@@ -284,22 +298,29 @@ struct NotebookView: View {
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             // On the iPad the pen palette has its own undo and redo.
-            if !isPad || isTyping {
+            if isTyping || !isPad && fingerWrites {
                 Button { session.undo() } label: { Image(systemName: "arrow.uturn.backward") }.accessibilityLabel("Rückgängig")
             }
             if isWide, isTyping {
                 Button { session.redo() } label: { Image(systemName: "arrow.uturn.forward") }.accessibilityLabel("Wiederholen")
             }
+            if !isPad {
+                Button { finger = fingerWrites ? 2 : 1; isTyping = false } label: {
+                    Image(systemName: fingerWrites && !isTyping ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle")
+                }
+                .accessibilityLabel(fingerWrites ? "Finger schreibt, zum Blättern umschalten" : "Mit dem Finger schreiben")
+                .disabled(store.isReadOnly)
+            }
             Button { isTyping.toggle() } label: {
-                Image(systemName: isTyping ? "pencil.tip.crop.circle" : "character.textbox")
+                Image(systemName: isTyping ? (isPad ? "pencil.tip.crop.circle" : "checkmark.circle") : "character.textbox")
             }
             .accessibilityLabel(isTyping ? "Mit dem Stift schreiben" : "Text und Bilder bearbeiten")
             .keyboardShortcut("t", modifiers: .command)
             .disabled(store.isReadOnly)
-            pictureMenu
+            if isPad || !fingerWrites, !isTyping || isPad { pictureMenu }
             if isWide {
                 Button { addPage(atEnd: false) } label: { Image(systemName: "doc.badge.plus") }
-                    .accessibilityLabel("Neue Seite danach")
+                    .accessibilityLabel("Neue Seite einfügen")
                     .keyboardShortcut("n", modifiers: .command)
                     .disabled(store.isReadOnly)
             }
@@ -356,7 +377,7 @@ struct NotebookView: View {
     private var editItems: some View {
         Section {
             if !isWide {
-                Button { addPage(atEnd: false) } label: { Label("Neue Seite danach", systemImage: "doc.badge.plus") }
+                Button { addPage(atEnd: false) } label: { Label("Neue Seite einfügen", systemImage: "doc.badge.plus") }
                 Button { session.redo() } label: { Label("Wiederholen", systemImage: "arrow.uturn.forward") }
                 Button { newTitle = note?.title ?? ""; renaming = true } label: { Label("Umbenennen", systemImage: "pencil") }
             }
@@ -410,6 +431,13 @@ struct NotebookView: View {
         }
     }
 
+    /// For the small pictures of the pages, on a long press.
+    private var pageActions: PageActions? {
+        store.isReadOnly ? nil : PageActions(move: { id, steps in
+            changePages { store.editNotebook(noteID) { $0.movePage(id, by: steps) }; return id }
+        }, duplicate: { id in changePages { store.duplicatePage(id, note: noteID) } }, delete: { p in showGrid = false; deletingPage = p })
+    }
+
     private func duplicate() {
         guard let page else { return }
         changePages { store.duplicatePage(page.id, note: noteID) }
@@ -426,7 +454,11 @@ struct NotebookView: View {
 
     // MARK: Pictures
 
-    private func insert(_ data: Data, page: UUID? = nil, at point: CGPoint? = nil) {
+    private func insert(_ data: Data?, page: UUID? = nil, at point: CGPoint? = nil) {
+        guard let data else {
+            problem = "Das Foto ließ sich nicht laden. Oft liegt es noch in der iCloud: Öffne es einmal in der Fotos-App und versuch es dann noch einmal."
+            return
+        }
         Task {
             guard let made = await store.storePicture(data, note: noteID) else {
                 problem = "Das Bild ließ sich nicht einfügen. Ist genug Speicher frei?"
@@ -546,7 +578,7 @@ private struct NotebookDialogs: ViewModifier {
                 Button("Abbrechen", role: .cancel) {}
                 Button("Sichern") { rename() }
             }
-            .confirmationDialog("Seite \(pageNumber) löschen?", isPresented: isDeleting, titleVisibility: .visible, presenting: deletingPage) { p in
+            .confirmationDialog("Seite \((store.note(noteID)?.notebook?.pages.firstIndex { $0.id == deletingPage?.id } ?? pageNumber - 1) + 1) löschen?", isPresented: isDeleting, titleVisibility: .visible, presenting: deletingPage) { p in
                 Button("Seite löschen", role: .destructive) { delete(p) }
                 Button("Abbrechen", role: .cancel) {}
             } message: { _ in Text("Alles, was darauf steht, ist dann weg.") }
@@ -588,7 +620,8 @@ private struct ReadingSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Daraus antwortet der Assistent, wenn du in „Fragen“ etwas fragst. Die Schrift wird auf deinem Gerät gelesen. Undeutliches kann falsch ankommen, Formeln besonders.")
+                    Text((note?.isReadByAssistant == false ? "Dieses Heft ist für den Assistenten gesperrt. Nur die Suche nutzt den Text." : "Daraus antwortet der Assistent, wenn du in „Fragen“ etwas fragst.")
+                         + " Die Schrift wird auf deinem Gerät gelesen. Undeutliches kann falsch ankommen, Formeln besonders.")
                         .font(.footnote).foregroundStyle(Palette.muted)
                     if page?.needsReading == true {
                         HStack(spacing: 10) { ProgressView(); Text("Seite wird gelesen …").foregroundStyle(Palette.muted) }
@@ -618,11 +651,29 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }
 
+/// What can be done with a page from its small picture.
+struct PageActions {
+    let move: (UUID, _ steps: Int) -> Void
+    let duplicate: (UUID) -> Void
+    let delete: (NotebookPage) -> Void
+
+    @ViewBuilder
+    func menu(_ p: NotebookPage, index: Int, count: Int) -> some View {
+        Button { move(p.id, -1) } label: { Label("Eine Seite nach vorn", systemImage: "arrow.up") }.disabled(index == 0)
+        Button { move(p.id, 1) } label: { Label("Eine Seite nach hinten", systemImage: "arrow.down") }.disabled(index + 1 == count)
+        Button { move(p.id, -count) } label: { Label("Ganz nach vorn", systemImage: "arrow.up.to.line") }.disabled(index == 0)
+        Button { move(p.id, count) } label: { Label("Ganz nach hinten", systemImage: "arrow.down.to.line") }.disabled(index + 1 == count)
+        Button { duplicate(p.id) } label: { Label("Seite duplizieren", systemImage: "plus.square.on.square") }
+        Button(role: .destructive) { delete(p) } label: { Label("Seite löschen", systemImage: "trash") }.disabled(count < 2)
+    }
+}
+
 /// The pages as small pictures on the left (iPad).
 private struct PageStrip: View {
     let noteID: UUID
     let pages: [NotebookPage]
     let current: UUID
+    let actions: PageActions?
     let pick: (UUID) -> Void
 
     var body: some View {
@@ -632,6 +683,7 @@ private struct PageStrip: View {
                     ForEach(Array(pages.enumerated()), id: \.element.id) { i, p in
                         Button { pick(p.id) } label: { PageThumb(noteID: noteID, page: p, number: i + 1, isCurrent: p.id == current) }
                             .buttonStyle(.plain)
+                            .contextMenu { actions?.menu(p, index: i, count: pages.count) }
                             .id(p.id)
                     }
                 }
@@ -650,6 +702,7 @@ private struct PageGrid: View {
     let noteID: UUID
     let pages: [NotebookPage]
     let current: UUID?
+    let actions: PageActions?
     let pick: (UUID) -> Void
 
     var body: some View {
@@ -659,6 +712,7 @@ private struct PageGrid: View {
                     ForEach(Array(pages.enumerated()), id: \.element.id) { i, p in
                         Button { pick(p.id) } label: { PageThumb(noteID: noteID, page: p, number: i + 1, isCurrent: p.id == current) }
                             .buttonStyle(.plain)
+                            .contextMenu { actions?.menu(p, index: i, count: pages.count) }
                     }
                 }
                 .padding(16)

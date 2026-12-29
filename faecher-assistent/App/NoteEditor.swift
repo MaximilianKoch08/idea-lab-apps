@@ -88,7 +88,7 @@ struct NoteRow: View {
                 Text(note.title.isEmpty ? "Ohne Titel" : note.title).font(.headline).foregroundStyle(Palette.ink)
                 HStack(spacing: 6) {
                     Text(originLabel(note))
-                    if !note.isReadByAssistant { Label("Assistent liest es nicht", systemImage: "eye.slash").labelStyle(.titleAndIcon) }
+                    if !note.isReadByAssistant { Label("für den Assistenten gesperrt", systemImage: "eye.slash").labelStyle(.titleAndIcon) }
                 }
                 .font(.caption).foregroundStyle(Palette.muted)
                 if !note.body.isEmpty {

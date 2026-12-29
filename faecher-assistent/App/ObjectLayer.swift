@@ -14,6 +14,9 @@ final class ObjectLayerView: UIView, UITextViewDelegate, UIEditMenuInteractionDe
     var endOthers: (() -> Bool)?
     /// No text is being typed any more.
     var onIdle: (() -> Void)?
+    /// Something was changed that can be taken back. The history belongs to the notebook, not to this view: that comes
+    /// and goes with scrolling.
+    var onUndoable: ((_ before: Content) -> Void)?
     var isTyping = false {
         didSet {
             guard isTyping != oldValue else { return }
@@ -29,6 +32,8 @@ final class ObjectLayerView: UIView, UITextViewDelegate, UIEditMenuInteractionDe
     private var scale: CGFloat = 2
     private var zoom: CGFloat = 1
     private var beforeMove: Content?
+    /// How it was before the text that is being typed now.
+    private var beforeTyping: Content?
     private lazy var bar = TextBoxBar { [weak self] in self?.perform($0) }
     private lazy var frameView = PictureFrame(self, move: #selector(pictureMoved(_:)), resize: #selector(pictureResized(_:)))
     private lazy var menu = UIEditMenuInteraction(delegate: self)
@@ -80,22 +85,18 @@ final class ObjectLayerView: UIView, UITextViewDelegate, UIEditMenuInteractionDe
         return b
     }
 
-    /// Adding, moving, restyling and deleting can be taken back; typing inside a text is the text view's own undo.
-    private func rememberForUndo(_ before: Content) {
-        undoManager?.registerUndo(withTarget: self) { layer in
-            MainActor.assumeIsolated { layer.restore(before) }
-        }
-    }
+    /// While a text is being typed the text view has its own undo; when it is done, the whole text counts as one step.
+    private func rememberForUndo(_ before: Content) { onUndoable?(before) }
 
-    private func restore(_ before: Content) {
-        let now = content
+    /// Puts everything back as it was, for the notebook's undo and redo.
+    func restore(_ before: Content) {
+        beforeTyping = nil
         endEditing(true)
         select(nil)
         boxes.forEach { $0.removeFromSuperview() }
         boxes = []
         before.texts.forEach { add($0) }
         pictures = before.pictures
-        rememberForUndo(now)
         report()
         onPictures?(pictures, true)
     }
@@ -134,12 +135,14 @@ final class ObjectLayerView: UIView, UITextViewDelegate, UIEditMenuInteractionDe
     private func addText(at p: CGPoint) {
         let style = boxes.last?.item
         let t = PageText(x: Double(min(p.x, bounds.width - 60)), y: Double(max(p.y - 12, 0)), size: style?.size ?? 15, color: style?.color ?? 0)
+        beforeTyping = content
         edit(add(t))
     }
 
     // MARK: Text
 
     private func edit(_ b: TextBox) {
+        if beforeTyping == nil { beforeTyping = content }
         b.inputAccessoryView = bar
         b.isEditing = true
         b.becomeFirstResponder()
@@ -161,7 +164,6 @@ final class ObjectLayerView: UIView, UITextViewDelegate, UIEditMenuInteractionDe
 
     private func perform(_ a: TextBoxBar.Action) {
         guard let b = active else { return }
-        if case .done = a {} else { rememberForUndo(content) }
         switch a {
         case .smaller: b.item.step(by: -1)
         case .larger: b.item.step(by: 1)
@@ -189,6 +191,8 @@ final class ObjectLayerView: UIView, UITextViewDelegate, UIEditMenuInteractionDe
             boxes.removeAll { $0 === b }
             b.removeFromSuperview()
         }
+        if let before = beforeTyping, before != content { rememberForUndo(before) }
+        beforeTyping = nil
         report()
         Task { [weak self] in self?.onIdle?() }
     }
@@ -196,9 +200,12 @@ final class ObjectLayerView: UIView, UITextViewDelegate, UIEditMenuInteractionDe
     // MARK: Pictures
 
     /// A new picture, selected so it can be put in place at once.
-    func add(_ p: PagePicture) {
+    func add(_ new: PagePicture) {
         endActivity()
         rememberForUndo(content)
+        // Several at once would lie exactly on top of each other.
+        var p = new
+        while pictures.contains(where: { abs($0.x - p.x) < 6 && abs($0.y - p.y) < 6 }) { p.move(dx: 22, dy: 22, page: page) }
         pictures.append(p)
         onPictures?(pictures, true)
         select(p.id)

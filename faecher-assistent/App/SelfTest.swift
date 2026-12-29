@@ -271,6 +271,21 @@ enum SelfTest {
         await change(v, PKDrawing(strokes: Array(v.canvas.drawing.strokes.dropLast(2))))
         check("thick: and taking it away again leaves the rest", heard.ink.last?.page == ids[12] && heard.ink.last?.count == 40, "\(heard.ink.map(\.count))")
 
+        // How long the main thread is busy with one more stroke in a full canvas.
+        for many in [6000, 15000] {
+            let full = PKDrawing(strokes: (0..<many).map { stroke(x: CGFloat($0 % 25) * 20, y: CGFloat($0 / 25) * 20, date: Date(timeIntervalSince1970: 1_700_000_000)) })
+            let bigInk = InkStore(root: nil), big = Note.notebook(subjectID: UUID(), title: "Voll", paper: .grid, at: Date())
+            bigInk.set(full, page: big.notebook!.pages[0].id, note: big.id)
+            let (w, _) = open(big, bigInk, budget: 20_000)
+            try? await Task.sleep(for: .seconds(2))
+            w.canvas.tool = PKInkingTool(.pen)
+            w.canvas.drawing = PKDrawing(strokes: w.canvas.drawing.strokes + [stroke(x: 100, y: 100)])
+            let took = ContinuousClock().measure { w.canvasViewDrawingDidChange(w.canvas) }
+            log.append("     one more stroke with \(many) on the canvas: \(took)")
+            w.close()
+            w.removeFromSuperview()
+        }
+
         heard.ink = []
         v.show(ids[20], animated: false)
         for _ in 0..<40 where !v.live.contains(ids[20]) { try? await Task.sleep(for: .milliseconds(100)) }
@@ -300,6 +315,16 @@ enum SelfTest {
         check("undo takes it away", heard.isEmpty)
         v.undoManager?.redo()
         check("redo brings it back", heard.count == 1)
+        // Scrolled away meanwhile: the page's views are gone, its history is not.
+        var longer = a.note(n.id)!.notebook!.pages
+        for _ in 0..<8 { longer.append(NotebookPage()) }
+        v.setPages(longer)
+        v.show(longer[8].id, animated: false)
+        try? await Task.sleep(for: .milliseconds(300))
+        v.undoManager?.undo()
+        check("undo works on a page that is out of sight", heard.isEmpty, "\(heard.count)")
+        v.undoManager?.redo()
+        check("and redo", heard.count == 1, "\(heard.count)")
         v.close()
         v.removeFromSuperview()
         await a.finishReading(atMost: .seconds(60))
@@ -385,14 +410,23 @@ enum SelfTest {
         // The assistant gets what it may read, and only the fitting places.
         await a.ask("Wie lautet die Potenzregel?", subject: a.data.subject(subject)!)
         let answer = a.messages(for: subject).last
-        check("answers name the file and how much was read", answer?.sources.first?.contains("Regeln") == true && answer?.read?.allFiles == 5, "\(answer?.sources ?? []) \(answer?.read?.line ?? "nil")")
+        check("answers name the file and how much was read", answer?.sources.first?.contains("Regeln") == true && answer?.read?.allFiles == 5, "\(answer?.sources ?? []) \(answer?.read?.line(byModel: false) ?? "nil")")
         a.setReadByAssistant(word!.id, false)
         await a.ask("Wie lautet die Potenzregel?", subject: a.data.subject(subject)!)
         check("a file that is switched off is not read", a.messages(for: subject).last?.sources.contains { $0.contains("Regeln") } == false, a.messages(for: subject).last?.text ?? "nil")
 
+        // Deleted, brought back, deleted for good.
+        a.deleteNote(slides!.id)
+        check("a deleted file is out of sight, but still there", a.note(slides!.id) == nil && !files(slides!.id).isEmpty)
+        a.restoreNote(slides!.id)
+        check("and can be brought back", a.note(slides!.id)?.pageCount == 3)
+        a.deleteNote(odd!.id)
+        a.deleteForGood(odd!.id)
+        check("for good means the file too", files(odd!.id).isEmpty && a.data.trash.isEmpty)
+
         a.saveNow()
         let b = Store()
-        check("files are there after a restart", b.notes(for: subject).count == 5 && b.note(word!.id)?.isReadByAssistant == false)
+        check("files are there after a restart", b.notes(for: subject).count == 4 && b.note(word!.id)?.isReadByAssistant == false)
         b.removeSubject(subject)
         check("and gone with their subject", files(word!.id).isEmpty && files(photo!.id).isEmpty)
     }

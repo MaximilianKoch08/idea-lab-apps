@@ -213,6 +213,17 @@ public struct NotesSearchTutor: SubjectTutor {
     }
 }
 
+extension TutorReply {
+    /// "Nothing there" is only true when everything was looked at: says what was not.
+    public mutating func explainGaps(unread: Int, allSwitchedOff: Bool, subject: Subject) {
+        if allSwitchedOff, sources.isEmpty, text.contains("noch keine Dateien") {
+            text = "Alle Dateien in \(subject.name) sind für den Assistenten gesperrt. Halte unter „Dateien“ eine gedrückt, um sie freizugeben."
+        } else if unread > 0, !text.isEmpty {
+            text += "\n\n(" + (unread == 1 ? "1 Seite wird" : "\(unread) Seiten werden") + " noch gelesen. Frag gleich noch einmal, dann zählt das mit.)"
+        }
+    }
+}
+
 /// Questions about dates ("Wann ist die nächste Klausur?") are answered from the subject's deadlines, never from
 /// the notes or a model. Matched by whole words, so "Determinante" or "Wer gewann …" are not date questions.
 public enum DateQuestion {

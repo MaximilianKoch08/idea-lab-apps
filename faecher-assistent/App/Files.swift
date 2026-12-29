@@ -13,12 +13,16 @@ struct FilesView: View {
     @State private var renaming: Note?
     @State private var newTitle = ""
     @State private var isTarget = false
+    @State private var showTrash = false
+
+    private var deleted: [TrashedNote] { store.data.trash.filter { $0.note.subjectID == subject.id } }
 
     var body: some View {
         let files = store.notes(for: subject.id)
         List {
             if !files.isEmpty {
                 SearchField(text: $query, prompt: "In \(subject.name) suchen")
+                    .padding(1)   // the outline would be cut off
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
             }
@@ -33,7 +37,19 @@ struct FilesView: View {
                     Text(summary(files)).font(.footnote).foregroundStyle(Palette.muted)
                 }
             }
+            if !deleted.isEmpty, query.isEmpty {
+                Button { showTrash = true } label: {
+                    HStack {
+                        Label("Zuletzt gelöscht", systemImage: "trash").foregroundStyle(Palette.muted)
+                        Spacer()
+                        Text("\(deleted.count)").foregroundStyle(Palette.muted).monospacedDigit()
+                    }
+                    .font(.subheadline)
+                }
+                .listRowBackground(Palette.card)
+            }
         }
+        .sheet(isPresented: $showTrash) { TrashView(subject: subject) }
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .overlay { if isTarget { RoundedRectangle(cornerRadius: 14).stroke(Palette.accent, lineWidth: 3).padding(6).allowsHitTesting(false) } }
@@ -44,7 +60,7 @@ struct FilesView: View {
     private var empty: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Noch keine Dateien").font(.headline)
-            Text("Hier liegt alles zu \(subject.name): Hefte, PDFs zum Hineinschreiben, Fotos, Word und PowerPoint. Füg sie über + hinzu oder zieh sie hierher. Unter „Fragen“ sucht der Assistent in genau diesen Dateien.")
+            Text("Hier liegt alles zu \(subject.name): Hefte, PDFs zum Hineinschreiben, Fotos, Word und PowerPoint. Füge sie über + hinzu oder zieh sie hierher. Unter „Fragen“ sucht der Assistent in genau diesen Dateien.")
                 .font(.subheadline).foregroundStyle(Palette.muted)
         }
         .padding(.vertical, 6)
@@ -82,28 +98,83 @@ struct FilesView: View {
 
     private func readButton(_ n: Note) -> some View {
         Button { store.setReadByAssistant(n.id, !n.isReadByAssistant) } label: {
-            if n.isReadByAssistant { Label("Assistent soll es nicht lesen", systemImage: "eye.slash") } else { Label("Assistent darf es lesen", systemImage: "eye") }
+            if n.isReadByAssistant { Label("Für den Assistenten sperren", systemImage: "eye.slash") } else { Label("Für den Assistenten freigeben", systemImage: "eye") }
         }
     }
 
-    /// Dragged in from Files, Mail or Safari: any kind of file.
+    /// Dragged in from Files, Mail or Safari: any kind of file. All of one drop are added together.
     private func drop(_ providers: [NSItemProvider]) -> Bool {
         guard !store.isReadOnly else { return false }
-        var any = false
+        let group = DispatchGroup(), found = Dropped()
         for p in providers {
             guard let type = p.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .data) == true }) else { continue }
-            any = true
+            group.enter()
             _ = p.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
+                defer { group.leave() }
                 guard let url else { return }
                 // The system deletes its copy as soon as this returns.
                 let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
                 let copy = dir.appendingPathComponent(url.lastPathComponent)
                 guard (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil,
                       (try? FileManager.default.copyItem(at: url, to: copy)) != nil else { return }
-                Task { @MainActor in add([copy]) }
+                found.add(copy)
             }
         }
-        return any
+        group.notify(queue: .main) { if !found.urls.isEmpty { add(found.urls) } }
+        return true
+    }
+}
+
+/// Filled from the threads the system hands files over on.
+private final class Dropped: @unchecked Sendable {
+    private let lock = NSLock()
+    private(set) var urls: [URL] = []
+    func add(_ u: URL) { lock.lock(); urls.append(u); lock.unlock() }
+}
+
+/// "Zuletzt gelöscht": 30 days to change one's mind.
+private struct TrashView: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let subject: Subject
+    @State private var asking: TrashedNote?
+
+    var body: some View {
+        let items = store.data.trash.filter { $0.note.subjectID == subject.id }.sorted { $0.at > $1.at }
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(items) { t in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(t.note.title.isEmpty ? "Ohne Titel" : t.note.title).foregroundStyle(Palette.ink)
+                                Text("\(originLabel(t.note)) · noch \(daysLeft(t)) Tage").font(.caption).foregroundStyle(Palette.muted)
+                            }
+                            Spacer()
+                            Button("Zurückholen") { store.restoreNote(t.id) }.buttonStyle(.bordered).controlSize(.small)
+                        }
+                        .listRowBackground(Palette.card)
+                        .swipeActions { Button("Endgültig löschen", role: .destructive) { asking = t } }
+                    }
+                } footer: { Text("Nach 30 Tagen werden Dateien endgültig gelöscht.") }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Palette.paper)
+            .overlay { if items.isEmpty { Text("Hier ist nichts mehr.").foregroundStyle(Palette.muted) } }
+            .navigationTitle("Zuletzt gelöscht")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+            .confirmationDialog("Endgültig löschen?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+                                titleVisibility: .visible, presenting: asking) { t in
+                Button("Endgültig löschen", role: .destructive) { store.deleteForGood(t.id) }
+                Button("Abbrechen", role: .cancel) {}
+            } message: { _ in Text("Das lässt sich nicht rückgängig machen.") }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func daysLeft(_ t: TrashedNote) -> Int {
+        max(1, Int(TrashedNote.days - store.now.timeIntervalSince(t.at) / 86_400))
     }
 }
 
@@ -121,10 +192,7 @@ private struct FileQuestions: ViewModifier {
                                 titleVisibility: .visible, presenting: deleting) { n in
                 Button("Löschen", role: .destructive) { store.deleteNote(n.id) }
                 Button("Abbrechen", role: .cancel) {}
-            } message: { n in
-                Text(!n.isNotebook ? "Das lässt sich nicht rückgängig machen."
-                     : n.pageCount == 1 ? "Die Seite und alles, was darauf steht, ist dann weg." : "Alle \(n.pageCount ?? 0) Seiten sind dann weg.")
-            }
+            } message: { _ in Text("30 Tage lang kannst du die Datei unter „Zuletzt gelöscht“ zurückholen.") }
             .alert("Umbenennen", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { n in
                 TextField("Name", text: $newTitle)
                 Button("Abbrechen", role: .cancel) {}
@@ -169,6 +237,8 @@ struct SearchHits: View {
     let showsSubject: Bool
     let open: (Note, Int?) -> Void
     @State private var hits: [SearchHit]?
+    /// Files of which every page is listed.
+    @State private var whole: Set<UUID> = []
 
     var body: some View {
         Section {
@@ -181,25 +251,32 @@ struct SearchHits: View {
                 if let n = notes.first(where: { $0.id == h.noteID }) {
                     Button { open(n, h.page) } label: { row(h, n) }
                         .listRowBackground(Palette.card)
+                    if h.more > 0 {
+                        Button(h.more == 1 ? "1 weitere Seite in dieser Datei" : "\(h.more) weitere Seiten in dieser Datei") { whole.insert(n.id) }
+                            .font(.footnote)
+                            .listRowBackground(Palette.card)
+                    }
                 }
             }
         } header: {
             // The header is always there, rows are not: so the search hangs here.
-            Text(hits.map { $0.count == 1 ? "1 Fundstelle in Dateien" : "\($0.count) Fundstellen in Dateien" } ?? "Suche …")
-                .task(id: Asked(query: query, sizes: notes.map(\.body.utf8.count))) { await search() }
+            Text(count.map { $0 == 1 ? "1 Fundstelle in Dateien" : "\($0) Fundstellen in Dateien" } ?? "Suche …")
+                .task(id: Asked(query: query, sizes: notes.map(\.body.utf8.count), whole: whole)) { await search() }
         }
     }
 
     /// Searched again when a file is read, added or changed meanwhile.
-    private struct Asked: Hashable { let query: String; let sizes: [Int] }
+    private struct Asked: Hashable { let query: String; let sizes: [Int]; let whole: Set<UUID> }
+
+    private var count: Int? { hits.map { $0.reduce(0) { $0 + 1 + $1.more } } }
 
     /// Away from the main thread: hundreds of pages can take longer than the pause between two keys.
     private func search() async {
         if hits != nil { try? await Task.sleep(for: .milliseconds(120)) }
         guard !Task.isCancelled else { return }
         store.syncNotebookTexts()
-        let notes = self.notes, query = self.query
-        let found = await Task.detached(priority: .userInitiated) { FileSearch.hits(query, in: notes) }.value
+        let notes = self.notes, query = self.query, whole = self.whole
+        let found = await Task.detached(priority: .userInitiated) { FileSearch.hits(query, in: notes, whole: whole, limit: whole.isEmpty ? 60 : 400) }.value
         if !Task.isCancelled { hits = found }
     }
 
