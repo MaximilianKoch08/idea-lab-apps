@@ -8,6 +8,10 @@ on:
       - "!faecher-assistent/STATUS.md"
       - ".github/workflows/faecher-assistent.yml"
   workflow_dispatch:
+    inputs:
+      scenes:
+        description: "Only these iPad scenes, e.g. selftest (empty: everything)"
+        default: ""
 
 concurrency:
   group: faecher-${{ github.ref }}
@@ -98,7 +102,9 @@ jobs:
           DEVICE: ${{ matrix.device }}
           FALLBACK: ${{ matrix.fallback }}
           SCENES: ${{ matrix.scenes }}
+          ONLY: ${{ inputs.scenes }}
         run: |
+          if [ -n "$ONLY" ]; then [ "$SHOT" = ipad ] && [ "$ONLY" != touch ] || exit 0; SCENES="$ONLY"; fi
           tar -xzf app.tar.gz
           ci/screenshots.sh FaecherAssistent.app de.maxkoch.faecher
       - uses: actions/upload-artifact@v4
@@ -110,6 +116,7 @@ jobs:
   # Fingers on the iPad: scrolling, drawing, undo, typing, moving pictures, two side by side, search.
   touch:
     needs: build
+    if: inputs.scenes == '' || inputs.scenes == 'touch'
     runs-on: macos-26
     timeout-minutes: 30
     steps:

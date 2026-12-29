@@ -176,6 +176,26 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    /// PencilKit speaks only about its strokes and hides what lies on them from VoiceOver.
+    override var accessibilityElements: [Any]? {
+        get {
+            let here = pages.compactMap { layers[$0.id] }
+            return [canvas] + here + (addButton.isHidden ? [] : [addButton])
+        }
+        set {}
+    }
+
+    /// ⌘Z with the canvas in front.
+    @objc(undo:) func undoStroke(_ sender: Any?) { activeUndoManager?.undo() }
+    @objc(redo:) func redoStroke(_ sender: Any?) { activeUndoManager?.redo() }
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        switch action {
+        case #selector(undoStroke(_:)): return activeUndoManager?.canUndo == true
+        case #selector(redoStroke(_:)): return activeUndoManager?.canRedo == true
+        default: return super.canPerformAction(action, withSender: sender)
+        }
+    }
+
     /// Its own history, so "undo" in one notebook never changes the one beside it.
     override var undoManager: UndoManager? { ownUndo }
     var activeUndoManager: UndoManager? { layers.values.lazy.compactMap(\.typingUndoManager).first ?? ownUndo }
@@ -337,6 +357,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         let centre = CGPoint(x: (canvas.contentOffset.x + laidOut.width / 2) / canvas.zoomScale, y: (canvas.contentOffset.y + laidOut.height / 2) / canvas.zoomScale)
         laidOut = bounds.size
         canvas.frame = bounds
+        // Otherwise PencilKit's own first layout puts the content back to the top afterwards.
+        canvas.layoutIfNeeded()
         let margin: CGFloat = bounds.width > 600 ? 24 : 8
         let tallest = stack.frames.map(\.height).max() ?? 842
         let whole = min((bounds.width - 2 * margin) / stack.size.width, (bounds.height - 2 * margin) / tallest)
@@ -348,13 +370,35 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         if first || atFit { canvas.zoomScale = first ? startZoom ?? fitZoom : fitZoom }
         follow()
         if first {
-            let i = index(current) ?? 0
-            scroll(to: CGPoint(x: 0, y: (stack.frames.indices.contains(i) ? stack.frames[i].minY : 0) * canvas.zoomScale - canvas.contentInset.top))
+            start()
         } else {
             scroll(to: CGPoint(x: centre.x * canvas.zoomScale - bounds.width / 2, y: centre.y * canvas.zoomScale - bounds.height / 2))
         }
         showSheets()
         rest()
+    }
+
+    /// Opens at the page that was asked for, and stays there while PencilKit is still setting itself up.
+    private func start() {
+        let i = index(current) ?? 0
+        guard stack.frames.indices.contains(i) else { return }
+        let id = pages[i].id
+        target = id
+        let go = { [weak self] in
+            guard let self else { return }
+            follow()
+            scroll(to: CGPoint(x: canvas.contentOffset.x, y: stack.frames[i].minY * canvas.zoomScale - canvas.contentInset.top))
+        }
+        go()
+        Task { @MainActor [weak self] in
+            for _ in 0..<6 {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard let self, target == id, !canvas.isDragging, !canvas.isZooming, pages.indices.contains(i), pages[i].id == id else { return }
+                go()
+            }
+            self?.target = nil
+            self?.rest()
+        }
     }
 
     private func scroll(to p: CGPoint, animated: Bool = false) {

@@ -42,6 +42,7 @@ final class ObjectLayerView: UIView, UITextViewDelegate, UIEditMenuInteractionDe
         page.texts.forEach { add($0) }
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
         addInteraction(menu)
+        accessibilityContainerType = .semanticGroup
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }

@@ -11,7 +11,10 @@ import FaecherCore
 /// Writes "ok"/"FAIL" lines to Documents/selftest.txt; ci/screenshots.sh fails on a FAIL.
 @MainActor
 enum SelfTest {
-    private static var log: [String] = []
+    /// Written after every line: if the app crashes, the file says how far it came.
+    private static var log: [String] = [] {
+        didSet { try? log.joined(separator: "\n").write(to: URL.documentsDirectory.appending(path: "selftest.txt"), atomically: true, encoding: .utf8) }
+    }
 
     private static func check(_ what: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
         log.append((ok ? "ok   " : "FAIL ") + what + (ok || detail().isEmpty ? "" : " → " + detail()))
@@ -29,7 +32,6 @@ enum SelfTest {
         editor()
         speed()
         log.append("done")
-        try? log.joined(separator: "\n").write(to: URL.documentsDirectory.appending(path: "selftest.txt"), atomically: true, encoding: .utf8)
     }
 
     private static func strokes(_ n: Int) -> PKDrawing { PKDrawing(strokes: Array(SampleInk.drawing.strokes.prefix(n))) }

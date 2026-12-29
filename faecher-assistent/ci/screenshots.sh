@@ -76,9 +76,27 @@ for scene in $SCENES; do
     # Notebooks, PDF export and the text editor against the real UIKit, PencilKit and disk.
     xcrun simctl launch "$UDID" "$BUNDLE" "${GERMAN[@]}" -screenshotScene selftest
     RESULT="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents/selftest.txt"
-    for _ in $(seq 1 90); do [ -f "$RESULT" ] && break; sleep 4; done
+    for _ in $(seq 1 90); do
+      grep -q "^done" "$RESULT" 2>/dev/null && break
+      # Crashed: no need to wait for the rest.
+      xcrun simctl spawn "$UDID" launchctl list | grep -q "$BUNDLE" || break
+      sleep 4
+    done
     echo "== selftest ($DEVICE)"
     cp "$RESULT" "shots/$SHOT-selftest.txt" && cat "$RESULT" && echo
+    for f in $(ls -t ~/Library/Logs/DiagnosticReports/FaecherAssistent*.ips 2>/dev/null | head -1); do
+      echo "== crash"; python3 - "$f" <<'PY'
+import json, sys
+body = open(sys.argv[1]).read().split("\n", 1)[1]
+r = json.loads(body)
+print(r.get("exception"), r.get("asi"), r.get("termination"))
+images = r["usedImages"]
+for t in r["threads"]:
+    if t.get("triggered"):
+        for fr in t["frames"][:25]:
+            print(images[fr["imageIndex"]].get("name"), fr.get("symbol", ""), fr.get("sourceFile", ""), fr.get("sourceLine", ""))
+PY
+    done
     if ! grep -q "^done" "$RESULT" || grep -q "^FAIL" "$RESULT"; then echo "::error::selftest failed on $DEVICE"; SELFTEST_FAILED=1; fi
   elif [[ "$scene" =~ ^(heft|notiz|daneben|dateien) ]]; then
     shoot "$scene" 9 -screenshotScene "$scene"

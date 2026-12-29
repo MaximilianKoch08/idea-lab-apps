@@ -25,6 +25,9 @@ final class TouchTests: XCTestCase {
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.lifetime = .keepAlways
             add(shot)
+            let tree = XCTAttachment(string: app.debugDescription)
+            tree.lifetime = .keepAlways
+            add(tree)
             XCTFail(what)
         }
     }
@@ -59,9 +62,9 @@ final class TouchTests: XCTestCase {
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.7)).press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.7)))
         wait("and another") { strokes() == before + 2 }
         app.typeKey("z", modifierFlags: .command)
-        wait("undo takes the last one away") { strokes() == before + 1 }
+        wait("⌘Z takes the last one away") { strokes() == before + 1 }
         app.typeKey("z", modifierFlags: [.command, .shift])
-        wait("redo brings it back") { strokes() == before + 2 }
+        wait("⇧⌘Z brings it back") { strokes() == before + 2 }
     }
 
     func testTypingOnThePage() {
@@ -82,7 +85,7 @@ final class TouchTests: XCTestCase {
         app.buttons["Text und Bilder bearbeiten"].tap()
         // The example picture lies at 330/520 on an A4 page, a bit right of the middle.
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.66)).tap()
-        let frame = app.otherElements["bildrahmen"]
+        let frame = app.descendants(matching: .any)["bildrahmen"]
         wait("a tap selects the picture") { frame.exists }
         let was = frame.frame
         frame.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).press(forDuration: 0.1, thenDragTo: frame.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.1)))
