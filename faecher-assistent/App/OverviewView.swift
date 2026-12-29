@@ -13,7 +13,6 @@ struct OverviewView: View {
     @State private var settingUp = false
     @State private var feedSnapshot: [FeedItem] = []
     @State private var editingDeadline: Deadline?
-    @State private var editingNote: Note?
 
     private var dateTitle: String {
         let f = DateFormatter()
@@ -74,7 +73,6 @@ struct OverviewView: View {
             }
             .animation(.snappy, value: store.tickedOff?.id)
             .sheet(item: $editingDeadline) { EditDeadlineView(deadline: $0) }
-            .sheet(item: $editingNote) { NoteEditor(note: $0) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showImport = true } label: {
@@ -97,7 +95,7 @@ struct OverviewView: View {
 
     private func open(_ item: FeedItem) {
         if let id = item.deadlineID { editingDeadline = store.data.deadlines.first { $0.id == id } }
-        if let id = item.noteID { editingNote = store.data.notes.first { $0.id == id } }
+        if let id = item.noteID { store.openNote = store.data.notes.first { $0.id == id } }
     }
 
     /// iPad: feed on the left, the coming two weeks on the right, instead of one narrow centred column.

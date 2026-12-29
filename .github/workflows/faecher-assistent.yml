@@ -84,8 +84,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { shot: iphone, device: "iPhone 17", fallback: "iPhone 1", scenes: "overview ticked deadlines subjects chat ask grades noteimport" }
-          - { shot: ipad, device: "iPad Pro 13", fallback: "iPad", scenes: "overview deadlines subjects chat grades" }
+          - { shot: iphone, device: "iPhone 17", fallback: "iPhone 1", scenes: "overview ticked deadlines subjects chat ask grades noteimport notizen heft notiz heftfrage" }
+          - { shot: ipad, device: "iPad Pro 13", fallback: "iPad", scenes: "selftest overview deadlines subjects chat grades notizen heft heftzoom heftpdf notiz heftfrage" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

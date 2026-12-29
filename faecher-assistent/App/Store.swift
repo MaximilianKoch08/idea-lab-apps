@@ -41,21 +41,36 @@ final class Store {
     /// The school-year pass from StoreKit. Always nil until the pass phase: StoreKit comes with that update
     /// (`Transaction.currentEntitlements` → `SchoolYearPass.from(purchases:)`; checklist in the release pack).
     var pass: SchoolYearPass? { nil }
-    var tutor: SubjectTutor {
+    func tutor(previousQuestion: String?) -> SubjectTutor {
         if answerMode.usesModel {
             var diagnose: (@Sendable (ModelDiagnosis) -> Void)?
             #if DEBUG
             // Sample data in the screenshot scenes only, never a student's own notes.
             if fixedNow != nil { diagnose = { ModelLog.write($0.report) } }
             #endif
-            if let model = AppleModel.tutor(diagnose: diagnose) { return model }
+            if let model = AppleModel.tutor(previousQuestion: previousQuestion, diagnose: diagnose) { return model }
         }
-        return NotesSearchTutor()
+        return NotesSearchTutor(previousQuestion: previousQuestion)
     }
     /// Answers come from Apple Intelligence: the chat shows "Antwort wird geschrieben …" with "Abbrechen".
     var usesAppleModel: Bool { answerMode.usesModel }
     let schedule = Schedule()
+    /// Strokes and PDFs of the notebooks.
+    let ink: InkStore
+    @ObservationIgnored var readingTask: Task<Void, Never>?
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    /// When the oldest change that is not on disk was made. nil: everything is saved.
+    @ObservationIgnored private var unsavedSince: Date?
+    /// `data` differs from the file (strokes have their own marks in `ink`).
+    @ObservationIgnored var dataChanged = false
+    @ObservationIgnored private var saidSavingFails = false
+    /// Notebooks whose searchable text is behind their pages: put together once per save, not per key.
+    @ObservationIgnored var textsBehind: Set<UUID> = []
+    /// The note on the screen. Opened from the root view, so it stays open when an iPad window changes its size.
+    var openNote: Note?
     private let fileURL: URL?
+    /// False for the example, a read-only file and before the file was read: then nothing goes to the disk.
+    var canPersist: Bool { fileURL != nil && !isSample && isLoaded && !isReadOnly }
     /// When set, the app shows this fixed moment (screenshots).
     let fixedNow: Date?
 
@@ -66,12 +81,15 @@ final class Store {
         if sample {
             data = SampleData.make(now: fixedNow ?? Date())
             fileURL = nil
+            ink = InkStore(root: nil)
+            installSampleInk()
             return
         }
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("faecher.json")
         fileURL = url
+        ink = InkStore(root: dir)
         data = AppData()
         reloadIfNeeded(force: true)
     }
@@ -142,15 +160,71 @@ final class Store {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    func save() {
-        guard let fileURL, !isSample, isLoaded, !isReadOnly else { return }
+    /// While writing or typing: one save shortly after the last change instead of one per stroke, and at the latest
+    /// four seconds after the first one, however fast the strokes come.
+    func saveSoon() {
+        let since = unsavedSince ?? Date()
+        unsavedSince = since
+        scheduleSave(after: Date().timeIntervalSince(since) > 4 ? 0 : 1)
+    }
+
+    private func scheduleSave(after seconds: Double) {
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            if seconds > 0 { try? await Task.sleep(for: .seconds(seconds)) }
+            guard !Task.isCancelled else { return }
+            self?.saveNow()
+        }
+    }
+
+    /// The app goes to the background or a page is closed: don't wait.
+    func savePending() {
+        if unsavedSince != nil { saveNow() }
+    }
+
+    /// Strokes first, then the file that says which pages exist. What fails stays marked and is tried again every
+    /// few seconds and at every occasion, until it works.
+    func saveNow() {
+        saveTask?.cancel()
+        saveTask = nil
+        syncNotebookTexts()
+        let strokes = ink.flush(persist: canPersist)
+        let rest = dataChanged ? save() : true
+        if strokes, rest {
+            unsavedSince = nil
+            saidSavingFails = false
+        } else {
+            savingFailed()
+        }
+    }
+
+    private func savingFailed() {
+        unsavedSince = unsavedSince ?? Date()
+        if !saidSavingFails {
+            saidSavingFails = true
+            loadProblem = "Deine letzten Änderungen ließen sich nicht speichern. Ist der Speicher voll? Schaff etwas Platz und lass die App offen: Sie versucht es alle paar Sekunden wieder."
+        }
+        scheduleSave(after: 5)
+    }
+
+    @discardableResult
+    func save() -> Bool {
+        guard let fileURL, !isSample, isLoaded, !isReadOnly else { return true }
+        dataChanged = true
         let encoded = data.encoded()
-        guard !encoded.isEmpty else { return }
-        // Readable after the first unlock, so background refresh can read it while the phone is locked.
-        try? encoded.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        do {
+            guard !encoded.isEmpty else { throw CocoaError(.coderInvalidValue) }
+            // Readable after the first unlock, so background refresh can read it while the phone is locked.
+            try encoded.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            savingFailed()
+            return false
+        }
+        dataChanged = false
         publishWidgetSnapshot()
         let snapshot = data, at = now
         Task { await Reminders.reschedule(snapshot, now: at) }
+        return true
     }
 
     /// Asked the first time the student has a real deadline (saved or imported), not on first launch.
@@ -186,20 +260,30 @@ final class Store {
     }
 
     func removeSubject(_ id: UUID) {
+        let notebooks = data.notes.filter { $0.subjectID == id && $0.isNotebook }.map(\.id)
         data.removeSubject(id)
         save()
+        for n in notebooks { ink.removeNotebook(n, persist: canPersist) }
     }
 
     func loadSample() {
         var sample = SampleData.make(now: now)
         sample.calendarURL = nil
         sample.answersWithAppleModel = data.answersWithAppleModel
+        saveNow()
+        guard unsavedSince == nil else { return }   // strokes that are not on disk yet would be gone
         data = sample
         isSample = true
+        ink.forgetMemory()
+        installSampleInk()
     }
 
     /// Leaves the example and goes back to what is saved on the device (normally: nothing yet).
     func endSample() {
+        ink.forgetMemory()
+        textsBehind = []
+        dataChanged = false
+        openNote = nil
         isSample = false
         importMessage = nil
         reloadIfNeeded(force: true)
@@ -287,18 +371,26 @@ final class Store {
 
     // MARK: Notes
 
-    func upsert(_ n: Note) {
+    /// `edited`: the student changed it just now.
+    func upsert(_ note: Note, edited: Bool = false) {
+        var n = note
+        if edited { n.editedAt = now }
         if let i = data.notes.firstIndex(where: { $0.id == n.id }) { data.notes[i] = n } else { data.notes.append(n) }
         save()
     }
 
     func deleteNote(_ id: UUID) {
+        let hadPages = note(id)?.isNotebook == true
         data.notes.removeAll { $0.id == id }
         save()
+        if hadPages {
+            ink.removeNotebook(id, persist: canPersist)
+            UserDefaults.standard.removeObject(forKey: NotebookView.lastPageKey(id))
+        }
     }
 
     func notes(for subject: UUID) -> [Note] {
-        data.notes.filter { $0.subjectID == subject }.sorted { $0.addedAt > $1.addedAt }
+        data.notes.filter { $0.subjectID == subject }.sorted { $0.lastTouched > $1.lastTouched }
     }
 
     // MARK: Questions
@@ -314,11 +406,16 @@ final class Store {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !isAsking else { return true }
         let access = aiAccess
+        let previous = FollowUp.context(for: q, in: messages(for: subject.id), now: now)
         let asked = ChatMessage(subjectID: subject.id, role: .student, text: q, at: now)
         data.messages.append(asked)
         askingSubject = subject.id
-        let tutor = self.tutor, subjectNotes = notes(for: subject.id), subjectDeadlines = deadlines(for: subject.id), at = now
-        let task = Task { await tutor.reply(to: q, subject: subject, notes: subjectNotes, deadlines: subjectDeadlines, now: at) }
+        let tutor = self.tutor(previousQuestion: previous), at = now
+        let task = Task { @MainActor in
+            // What was just written in a notebook counts too: read it first.
+            await finishReading(atMost: .seconds(6))
+            return await tutor.reply(to: q, subject: subject, notes: notes(for: subject.id), deadlines: deadlines(for: subject.id), now: at)
+        }
         replyTask = task
         let reply = await task.value
         replyTask = nil
@@ -330,7 +427,7 @@ final class Store {
         // The model takes seconds: meanwhile the chat may have been cleared, the subject deleted or the example opened.
         guard data.messages.contains(where: { $0.id == asked.id }) else { return true }
         data.messages.append(ChatMessage(subjectID: subject.id, role: .tutor, text: reply.text, sources: reply.sources,
-                                         at: Date(), origin: reply.origin,
+                                         at: fixedNow ?? Date(), origin: reply.origin,
                                          quotes: reply.quotes.isEmpty ? nil : reply.quotes))
         // Pass phase only: a free AI answer is counted when the model wrote it (a fallback to the search is free).
         if reply.origin == .model { AccessPolicy.current.countFreeAnswer(&data.allowance, access: access, now: at) }

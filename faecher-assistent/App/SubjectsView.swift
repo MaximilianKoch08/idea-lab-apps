@@ -1,16 +1,20 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import FaecherCore
 
 struct SubjectsView: View {
     @Environment(Store.self) private var store
     @State private var showAdd = false
-    @State private var path: [UUID] = []
+    /// The subject on the right (iPad) or on top (iPhone).
+    @State private var selected: UUID?
+    @State private var column: NavigationSplitViewColumn = .sidebar
+    @Environment(\.horizontalSizeClass) private var width
     @State private var pendingDelete: Subject?
     /// Screenshot scenes: open the first subject on this part.
     let openFirstPart: SubjectDetailView.Part?
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationSplitView(preferredCompactColumn: $column) {
             List {
                 if store.data.subjects.isEmpty {
                     ContentUnavailableView {
@@ -27,18 +31,23 @@ struct SubjectsView: View {
                         .listRowBackground(Palette.card)
                 }
                 ForEach(store.data.subjects) { s in
-                    NavigationLink(value: s.id) {
-                        SubjectRow(subject: s, halbjahr: overall == nil ? nil : halbjahr)
+                    // A button, not a list selection: that draws the system's thick focus frame around a paper-coloured row.
+                    Button { selected = s.id; column = .detail } label: {
+                        SubjectRow(subject: s, halbjahr: overall == nil ? nil : halbjahr, isSidebar: width == .regular)
                     }
-                        .listRowBackground(Palette.card)
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected == s.id && width == .regular ? .isSelected : [])
+                        .listRowBackground(selected == s.id && width == .regular ? Palette.rule : Palette.card)
                 }
                 .onDelete { idx in
                     pendingDelete = idx.first.map { store.data.subjects[$0] }
                 }
             }
+            .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(Palette.paper)
             .navigationTitle("Fächer")
+            .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 420)
             .confirmationDialog(pendingDelete.map { "\($0.name) löschen?" } ?? "",
                                 isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                                 titleVisibility: .visible, presenting: pendingDelete) { s in
@@ -50,11 +59,6 @@ struct SubjectsView: View {
             } message: { s in
                 Text(deleteSummary(s))
             }
-            .navigationDestination(for: UUID.self) { id in
-                if let s = store.data.subject(id) {
-                    SubjectDetailView(subject: s, initialPart: id == store.data.subjects.first?.id ? (openFirstPart ?? .fragen) : .fragen)
-                }
-            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showAdd = true } label: { Image(systemName: "plus") }
@@ -62,9 +66,32 @@ struct SubjectsView: View {
                 }
             }
             .sheet(isPresented: $showAdd) { AddSubjectView() }
-            .onAppear {
-                if openFirstPart != nil, path.isEmpty, let first = store.data.subjects.first { path = [first.id] }
-            }
+            .onAppear { selectFirst() }
+            .onChange(of: width) { selectFirst() }
+            .onChange(of: store.data.subjects.map(\.id)) { selectFirst() }
+        } detail: {
+            NavigationStack { detail }
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    /// Side by side there is always a subject open; on the iPhone the list comes first.
+    private func selectFirst() {
+        if let s = selected, store.data.subject(s) == nil { selected = nil }
+        if selected == nil, width == .regular || openFirstPart != nil {
+            selected = store.data.subjects.first?.id
+            if openFirstPart != nil { column = .detail }
+        }
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        if let s = store.data.subject(selected) {
+            SubjectDetailView(subject: s, initialPart: s.id == store.data.subjects.first?.id ? (openFirstPart ?? .fragen) : .fragen)
+                .id(s.id)
+        } else {
+            Text("Such dir links ein Fach aus.").foregroundStyle(Palette.muted)
+                .frame(maxWidth: .infinity, maxHeight: .infinity).background(Palette.paper)
         }
     }
 
@@ -117,6 +144,8 @@ private struct SubjectRow: View {
     let subject: Subject
     /// Set when any subject has grades: then every row shows its average for this Halbjahr (or a dash).
     let halbjahr: Halbjahr?
+    /// iPad, next to the open subject: only the name, what is next and the points.
+    var isSidebar = false
 
     var body: some View {
         let open = store.deadlines(for: subject.id).filter { !$0.done }.sorted { $0.due < $1.due }
@@ -154,14 +183,19 @@ private struct SubjectRow: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(spoken)
             }
-            VStack(alignment: .trailing, spacing: 2) {
-                Text("\(open.count) offen").font(.subheadline.weight(.semibold))
-                    .foregroundStyle(open.isEmpty ? Palette.muted : Palette.ink)
-                Text(notes == 1 ? "1 Notiz" : "\(notes) Notizen").font(.caption2).foregroundStyle(Palette.muted)
+            if !isSidebar {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(open.count) offen").font(.subheadline.weight(.semibold))
+                        .foregroundStyle(open.isEmpty ? Palette.muted : Palette.ink)
+                    Text(notes == 1 ? "1 Notiz" : "\(notes) Notizen").font(.caption2).foregroundStyle(Palette.muted)
+                }
+                .accessibilityElement(children: .combine)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted.opacity(0.6))
+                    .accessibilityHidden(true)
             }
-            .accessibilityElement(children: .combine)
         }
         .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
 
     /// "Klausur in 5 Tagen: Analysis", or "In 4 Tagen: Referat Effi Briest" when the title already says the kind.
@@ -181,7 +215,6 @@ private struct SubjectRow: View {
 struct SubjectDetailSheets: ViewModifier {
     @Environment(Store.self) private var store
     let subject: Subject
-    @Binding var editingNote: Note?
     @Binding var editingDeadline: Deadline?
     @Binding var editingGrade: Grade?
     @Binding var editingSubject: Bool
@@ -195,7 +228,6 @@ struct SubjectDetailSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $editingNote) { NoteEditor(note: $0) }
             .sheet(item: $editingDeadline) { EditDeadlineView(deadline: $0) }
             .sheet(item: $editingGrade) { g in
                 GradeEditor(grade: g, isNew: isNew(g))
@@ -215,10 +247,10 @@ struct SubjectDetailView: View {
     /// nil until the student picks one: then the current Halbjahr (from the newest grade, or the date) is shown.
     @State private var pickedHalbjahr: Halbjahr?
     @State private var editingGrade: Grade?
-    @State private var editingNote: Note?
     @State private var editingDeadline: Deadline?
     @State private var importRequest: NoteImportKind?
     @State private var editingSubject = false
+    @State private var deletingNote: Note?
 
     init(subject: Subject, initialPart: Part = .fragen) {
         self.subject = subject
@@ -242,7 +274,7 @@ struct SubjectDetailView: View {
 
     /// Split out of `body`: as one expression the Swift compiler gave up type-checking it.
     private var sheets: SubjectDetailSheets {
-        SubjectDetailSheets(subject: subject, editingNote: $editingNote, editingDeadline: $editingDeadline,
+        SubjectDetailSheets(subject: subject, editingDeadline: $editingDeadline,
                             editingGrade: $editingGrade, editingSubject: $editingSubject)
     }
 
@@ -306,18 +338,30 @@ struct SubjectDetailView: View {
 
     private var addNoteMenu: some View {
         Menu {
-            Button(action: addTypedNote) { Label("Schreiben oder einfügen", systemImage: "square.and.pencil") }
+            Section("Mit dem Stift") {
+                Menu {
+                    ForEach(PaperStyle.allCases, id: \.self) { p in Button(p.label) { addNotebook(p) } }
+                } label: { Label("Neues Heft", systemImage: "applepencil.and.scribble") }
+                Button { importRequest = .pdfToWrite } label: { Label("Auf ein PDF schreiben", systemImage: "doc.badge.arrow.up") }
+            }
+            Section("Als Text") {
+            Button(action: addTypedNote) { Label("Tippen oder einfügen", systemImage: "square.and.pencil") }
             Button { importRequest = .photos } label: { Label("Aus Foto", systemImage: "photo") }
             if NoteImportModifier.cameraAvailable {
                 Button { importRequest = .camera } label: { Label("Seiten scannen", systemImage: "doc.viewfinder") }
             }
-            Button { importRequest = .pdf } label: { Label("Aus PDF", systemImage: "doc.text") }
+            Button { importRequest = .pdf } label: { Label("Text aus PDF", systemImage: "doc.text") }
+            }
         } label: { Image(systemName: "plus") }
         .accessibilityLabel("Notiz hinzufügen")
     }
 
     private func addTypedNote() {
-        editingNote = Note(subjectID: subject.id, title: "", body: "", addedAt: store.now, source: .typed)
+        store.openNote = Note(subjectID: subject.id, title: "", body: "", addedAt: store.now, source: .typed)
+    }
+
+    private func addNotebook(_ paper: PaperStyle) {
+        store.openNote = store.addNotebook(subject: subject.id, paper: paper)
     }
 
     private func addGrade() {
@@ -328,6 +372,18 @@ struct SubjectDetailView: View {
     private func addDeadline() {
         let tomorrow: Date = Calendar.current.date(byAdding: .day, value: 1, to: store.now) ?? store.now
         editingDeadline = Deadline(subjectID: subject.id, title: "", kind: .abgabe, due: tomorrow)
+    }
+
+    /// A PDF dragged in from Files or Mail becomes a notebook to write on.
+    private func dropPDF(_ providers: [NSItemProvider]) -> Bool {
+        guard let p = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) }) else { return false }
+        let name = (p.suggestedName ?? "PDF") as NSString
+        let title = name.pathExtension.lowercased() == "pdf" ? name.deletingPathExtension : name as String
+        _ = p.loadDataRepresentation(forTypeIdentifier: UTType.pdf.identifier) { data, _ in
+            guard let data else { return }
+            Task { @MainActor in store.openNote = store.addNotebook(subject: subject.id, pdf: data, title: title) }
+        }
+        return true
     }
 
     private var termine: some View {
@@ -353,105 +409,30 @@ struct SubjectDetailView: View {
             if notes.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Noch keine Notizen").font(.headline)
-                    Text("Schreib Hefteinträge ab, füg Text ein oder hol ihn aus Fotos und PDFs (über +). Unter „Fragen“ wird dann genau darin gesucht.")
+                    Text("Leg ein Heft an und schreib mit dem Stift, tipp deine Notizen oder hol sie aus Fotos und PDFs (über +). Unter „Fragen“ wird dann genau darin gesucht.")
                         .font(.subheadline).foregroundStyle(Palette.muted)
                 }
                 .padding(.vertical, 6)
                 .listRowBackground(Palette.card)
             }
             ForEach(notes) { n in
-                Button { editingNote = n } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(n.title.isEmpty ? "Ohne Titel" : n.title).font(.headline).foregroundStyle(Palette.ink)
-                        if let origin = originLabel(n) {
-                            Text(origin).font(.caption).foregroundStyle(Palette.muted)
-                        }
-                        Text(n.body).font(.subheadline).foregroundStyle(Palette.muted).lineLimit(2)
-                    }
-                    .padding(.vertical, 2)
-                }
-                .listRowBackground(Palette.card)
+                Button { store.openNote = n } label: { NoteRow(note: n) }
+                    .listRowBackground(Palette.card)
             }
-            .onDelete { idx in for i in idx { store.deleteNote(notes[i].id) } }
+            .onDelete { idx in
+                guard let n = idx.first.map({ notes[$0] }) else { return }
+                deletingNote = n
+            }
         }
         .scrollContentBackground(.hidden)
-    }
-}
-
-private func originLabel(_ n: Note) -> String? {
-    let pages = (n.pageCount ?? 0) > 1 ? " · \(n.pageCount ?? 0) Seiten" : ""
-    switch n.source {
-    case .pdf: return "Aus PDF" + pages
-    case .photo: return "Aus Foto" + pages
-    case .scan: return "Gescannt" + pages
-    default: return nil
-    }
-}
-
-struct NoteEditor: View {
-    @Environment(Store.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @State var note: Note
-    private let originalBody: String
-    /// Extra line from the import, e.g. which PDF pages were not read.
-    private let notice: String?
-
-    init(note: Note, notice: String? = nil) {
-        _note = State(initialValue: note)
-        originalBody = note.body
-        self.notice = notice
-    }
-
-    /// Shown above recognised text: where it came from, and on first import a hint to check it.
-    private var originHint: String? {
-        guard let origin = originLabel(note) else { return nil }
-        guard !store.data.notes.contains(where: { $0.id == note.id }) else { return origin }
-        let kept = note.source == .pdf ? "Die Datei selbst wird nicht gespeichert." : "Die Bilder selbst werden nicht gespeichert."
-        let base = "\(origin). Erkannter Text, bitte kurz prüfen. \(kept)"
-        return notice.map { base + " " + $0 } ?? base
-    }
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                if let hint = originHint {
-                    Text(hint)
-                        .font(.footnote)
-                        .foregroundStyle(Palette.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 20).padding(.top, 10)
-                }
-                TextField("Titel, z. B. Kettenregel", text: $note.title)
-                    .font(.title3.weight(.semibold))
-                    .padding(.horizontal, 20).padding(.vertical, 12)
-                Divider()
-                TextEditor(text: $note.body)
-                    .font(.body)
-                    .scrollContentBackground(.hidden)
-                    .padding(.horizontal, 15)
-                    .overlay(alignment: .topLeading) {
-                        if note.body.isEmpty {
-                            Text("Text einfügen oder abtippen. Jede Zeile wird einzeln durchsucht.")
-                                .foregroundStyle(Palette.muted)
-                                .padding(.horizontal, 20).padding(.top, 8)
-                                .allowsHitTesting(false)
-                        }
-                    }
-            }
-            .background(Palette.card)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Sichern") {
-                        var saved = note
-                        saved.keepPageMapIfLinesUnchanged(from: originalBody)
-                        store.upsert(saved)
-                        dismiss()
-                    }
-                        .disabled(note.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
+        .onDrop(of: [.pdf], isTargeted: nil, perform: dropPDF)
+        .confirmationDialog(deletingNote.map { "„\($0.title.isEmpty ? "Ohne Titel" : $0.title)“ löschen?" } ?? "",
+                            isPresented: Binding(get: { deletingNote != nil }, set: { if !$0 { deletingNote = nil } }),
+                            titleVisibility: .visible, presenting: deletingNote) { n in
+            Button(n.isNotebook ? "Heft löschen" : "Notiz löschen", role: .destructive) { store.deleteNote(n.id) }
+            Button("Abbrechen", role: .cancel) {}
+        } message: { n in
+            Text(!n.isNotebook ? "Das lässt sich nicht rückgängig machen." : n.pageCount == 1 ? "Die Seite und alles, was darauf steht, ist dann weg." : "Alle \(n.pageCount ?? 0) Seiten sind dann weg.")
         }
     }
 }

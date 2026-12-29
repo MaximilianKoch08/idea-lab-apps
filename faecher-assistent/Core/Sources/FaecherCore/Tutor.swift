@@ -37,7 +37,12 @@ public protocol SubjectTutor: Sendable {
 /// Offline stand-in: finds the passages in the student's own notes that share the most words with the question.
 /// It never invents content, and says plainly when the notes don't cover the question.
 public struct NotesSearchTutor: SubjectTutor {
-    public init() {}
+    /// The question before this one, when this one leans on it (`FollowUp.context`).
+    public var previousQuestion: String?
+
+    public init(previousQuestion: String? = nil) {
+        self.previousQuestion = previousQuestion
+    }
 
     static let stopwords: Set<String> = [
         "der", "die", "das", "und", "oder", "ein", "eine", "einen", "ist", "sind", "was", "wie", "wo", "wann", "warum",
@@ -61,14 +66,32 @@ public struct NotesSearchTutor: SubjectTutor {
         return w
     }
 
-    struct Passage { var note: Note; var text: String; var line: Int }
+    struct Passage {
+        var note: Note
+        var text: String
+        var line: Int
+        /// The line below a heading ("Tangentengleichung"), which is what the student is after.
+        var below: String?
+
+        var shown: String { below.map { text + "\n   " + $0 } ?? text }
+    }
+
+    /// A few words without a full stop or a formula: a heading, on its own no answer.
+    static func isHeading(_ line: String) -> Bool {
+        line.count <= 40 && line.split(separator: " ").count <= 4 && !line.contains("=") && line.last.map { !".!?;,".contains($0) } == true
+    }
 
     static func passages(_ notes: [Note]) -> [Passage] {
         notes.flatMap { n -> [Passage] in
-            n.body.components(separatedBy: "\n").enumerated()
-                .map { (offset: $0.offset, text: $0.element.trimmingCharacters(in: .whitespaces)) }
-                .filter { $0.text.count > 12 }
-                .map { Passage(note: n, text: $0.text, line: $0.offset) }
+            let lines = n.body.components(separatedBy: "\n").map { ListEditing.withoutSign($0).trimmingCharacters(in: .whitespaces) }
+            return lines.enumerated().compactMap { i, text in
+                guard text.count > 12 else { return nil }
+                var below: String?
+                if isHeading(text), let j = lines.indices.first(where: { $0 > i && !lines[$0].isEmpty }), n.page(forLine: j) == n.page(forLine: i) {
+                    below = lines[j]
+                }
+                return Passage(note: n, text: text, line: i, below: below)
+            }
         }
     }
 
@@ -101,16 +124,32 @@ public struct NotesSearchTutor: SubjectTutor {
     struct Ranking {
         let weights: [String: Double]
 
-        init(_ qTerms: Set<String>, texts: [String]) {
+        /// `context`: words of the question before, which count half.
+        init(_ qTerms: Set<String>, context: Set<String> = [], texts: [String]) {
+            let all = qTerms.union(context)
             var df: [String: Int] = [:]
-            for t in texts { for w in Set(terms(t).map(stem)).intersection(qTerms) { df[w, default: 0] += 1 } }
+            for t in texts {
+                let there = Set(terms(t).map(stem))
+                for q in all where Ranking.match(q, in: there) > 0 { df[q, default: 0] += 1 }
+            }
             var w: [String: Double] = [:]
-            for q in qTerms { w[q] = log(1 + Double(max(texts.count, 1)) / Double(max(df[q] ?? 0, 1))) }
+            for q in all {
+                w[q] = log(1 + Double(max(texts.count, 1)) / Double(max(df[q] ?? 0, 1))) * (qTerms.contains(q) ? 1 : 0.5)
+            }
             weights = w
         }
 
         func sum(_ s: String) -> Double {
-            Set(terms(s).map(stem)).reduce(0) { $0 + (weights[$1] ?? 0) }
+            let there = Set(terms(s).map(stem))
+            return weights.reduce(0) { $0 + $1.value * Ranking.match($1.key, in: there) }
+        }
+
+        /// 1 for the word itself, less for a German compound that starts or ends with it: "Tangente" and "Gleichung"
+        /// both find "Tangentengleichung". Short words don't, or "Test" would find "Protest".
+        static func match(_ q: String, in words: Set<String>) -> Double {
+            if words.contains(q) { return 1 }
+            guard q.count >= 5 else { return 0 }
+            return words.contains { $0.count >= q.count + 3 && ($0.hasPrefix(q) || $0.hasSuffix(q)) } ? 0.6 : 0
         }
 
         func score(text: String, title: String) -> Double { sum(text) + sum(title) / 2 }
@@ -122,11 +161,12 @@ public struct NotesSearchTutor: SubjectTutor {
     /// The search alone: the best three lines of the notes, or a plain "nothing there".
     func notesReply(to question: String, subject: Subject, notes: [Note], intro: String = "Aus deinen Notizen:") -> TutorReply {
         let qTerms = NotesSearchTutor.queryTerms(question)
-        guard !qTerms.isEmpty else {
+        let context = previousQuestion.map(NotesSearchTutor.queryTerms) ?? []
+        guard !qTerms.isEmpty || !context.isEmpty else {
             return TutorReply(text: "Frag nach einem Begriff aus deinen Notizen, zum Beispiel „Was ist die Kettenregel?“.", sources: [])
         }
         let all = NotesSearchTutor.passages(notes)
-        let ranking = Ranking(qTerms, texts: all.map(\.text))
+        let ranking = Ranking(qTerms, context: context, texts: all.map(\.text))
         var scored = all.enumerated().map { i, p in (p, ranking.score(text: p.text, title: p.note.title), i) }
             .filter { ranking.sum($0.0.text) > 0 }
         // Only titles match ("Klausurstoff"): then the lines of that note.
@@ -140,10 +180,13 @@ public struct NotesSearchTutor: SubjectTutor {
             if notes.isEmpty {
                 return TutorReply(text: "Zu \(subject.name) hast du noch keine Notizen. Füg unter „Notizen“ deinen Hefteintrag oder ein Skript ein, dann suche ich darin.", sources: [])
             }
-            return TutorReply(text: "Dazu steht nichts in deinen \(notes.count) Notizen zu \(subject.name).", sources: [])
+            let where_ = notes.count == 1 ? "deiner Notiz" : "deinen \(notes.count) Notizen"
+            return TutorReply(text: "Dazu steht nichts in \(where_) zu \(subject.name).", sources: [])
         }
         let top = Array(scored.prefix(3))
-        let lines = top.map { "• " + $0.0.text }
+        // A line already shown under its heading is not listed again.
+        let under = Set(top.compactMap { $0.0.below })
+        let lines = top.filter { !under.contains($0.0.text) }.map { "• " + $0.0.shown }
         var titles: [String] = []
         for t in top.map({ NotesSearchTutor.citation($0.0) }) where !titles.contains(t) { titles.append(t) }
         return TutorReply(text: intro + "\n" + lines.joined(separator: "\n"), sources: titles)

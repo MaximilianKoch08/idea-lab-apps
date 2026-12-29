@@ -36,23 +36,26 @@ public struct GroundedTutor: SubjectTutor {
     public var generator: any TextGenerator
     public var budget: ContextBudget
     public var diagnose: (@Sendable (ModelDiagnosis) -> Void)?
+    /// The question before this one, when this one leans on it (`FollowUp.context`).
+    public var previousQuestion: String?
 
-    public init(generator: any TextGenerator, budget: ContextBudget = ContextBudget(),
+    public init(generator: any TextGenerator, budget: ContextBudget = ContextBudget(), previousQuestion: String? = nil,
                 diagnose: (@Sendable (ModelDiagnosis) -> Void)? = nil) {
+        self.previousQuestion = previousQuestion
         self.generator = generator
         self.budget = budget
         self.diagnose = diagnose
     }
 
     public func reply(to question: String, subject: Subject, notes: [Note], deadlines: [Deadline], now: Date) async -> TutorReply {
-        let search = NotesSearchTutor()
+        let search = NotesSearchTutor(previousQuestion: previousQuestion)
         func fallback(_ origin: ReplyOrigin) async -> TutorReply {
             var r = await search.reply(to: question, subject: subject, notes: notes, deadlines: deadlines, now: now)
             r.origin = r.sources.isEmpty ? .notes : origin
             return r
         }
         guard DateQuestion.classify(question) != .dates,
-              let prompt = GroundedPrompt.make(question: question, subjectName: subject.name, notes: notes, budget: budget)
+              let prompt = GroundedPrompt.make(question: question, previousQuestion: previousQuestion, subjectName: subject.name, notes: notes, budget: budget)
         else { return await fallback(.notes) }
 
         let raw: GeneratedAnswer

@@ -103,6 +103,8 @@ public struct Deadline: Codable, Hashable, Identifiable, Sendable {
 /// Where a note's text came from.
 public enum NoteSource: String, Codable, Sendable {
     case typed, photo, scan, pdf
+    /// A notebook with handwritten pages (`Note.notebook`).
+    case notebook
 }
 
 /// Something the student wrote down or pasted for a subject: lesson notes, a summary, a task sheet,
@@ -118,9 +120,15 @@ public struct Note: Codable, Hashable, Identifiable, Sendable {
     public var pageCount: Int?
     /// Page map: index of the first line (of `body` split by newline) of each page. nil when unknown.
     public var pageStarts: [Int]?
+    /// Headings, bold, highlighter … of a typed note. nil: plain text.
+    public var format: TextFormat?
+    /// Last change to the words, the pages or the strokes. nil: never changed since `addedAt`.
+    public var editedAt: Date?
+    /// Pages to write on. `body` then holds what can be read on them (`syncNotebookText`).
+    public var notebook: Notebook?
 
     public init(id: UUID = UUID(), subjectID: UUID, title: String, body: String, addedAt: Date = Date(),
-                source: NoteSource? = nil, pageCount: Int? = nil, pageStarts: [Int]? = nil) {
+                source: NoteSource? = nil, pageCount: Int? = nil, pageStarts: [Int]? = nil, format: TextFormat? = nil) {
         self.id = id
         self.subjectID = subjectID
         self.title = title
@@ -129,7 +137,11 @@ public struct Note: Codable, Hashable, Identifiable, Sendable {
         self.source = source
         self.pageCount = pageCount
         self.pageStarts = pageStarts
+        self.format = format
     }
+
+    /// What the lists sort by: a notebook used all year stays on top.
+    public var lastTouched: Date { max(editedAt ?? addedAt, addedAt) }
 
     /// The 1-based page that line `line` of the body is on, or nil without a page map.
     public func page(forLine line: Int) -> Int? {

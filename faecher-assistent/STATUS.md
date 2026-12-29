@@ -326,6 +326,35 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
     5 seconds to launch (seen on iPhone chat and iPad overview, different scenes each run).
   - Not tried: tapping the badge, the stepper or the Bundesland menu (screenshots only), VoiceOver, dark mode, large text.
 
+- 29 Dec 2026 (run 13, Idea HQ; Max: "text editing, iPad feel and everything as good as Goodnotes"). Built on branch
+  `heft`, merged to main. Run 52589112688: **172 core tests, 31 self-test checks in the iPad simulator**, build and
+  screenshots green. **Nothing here was tried on a real iPad or with an Apple Pencil.**
+  - **Hefte (notebooks)**: `Note.notebook` (core `Notebook.swift`: pages, paper kariert/liniert/gepunktet/blanko, typed
+    texts, what was read). Strokes are PencilKit drawings, one file per page in `Hefte/<note>/<page>.ink` (`InkStore`), the
+    PDF underneath is `vorlage.pdf`. `PageCanvas.swift`: Apple's pen palette, zoom to 5x, typed text boxes, swipe to turn
+    (on past the last page adds one), page strip on iPad, page grid on iPhone, last page remembered. `NotebookView.swift`:
+    bar, menu, PDF export (vector for the PDF's own text, off the main thread).
+  - **Writing on PDFs**: + menu, drag and drop onto Notizen, or "Öffnen in" from other apps (CFBundleDocumentTypes).
+  - **Handwriting is context**: Vision reads changed pages on the device (when a page is left, on closing, on app start,
+    before a question). `body` and the page map are built from it, so search and assistant cite "Heft Analysis, S. 1".
+    "Das liest der Assistent" shows exactly that text. Tested with drawn example letters (`SampleInkData`), which are far
+    neater than real handwriting: small mistakes even there ("0,5x?" for x²).
+  - **Text editor** (`RichTextEditor.swift`, UITextView): title, heading, bold, italic, underline, strike, highlighter, lists
+    that go on by themselves, tappable checklists, undo, ⌘F, shortcuts. The words stay plain text in `body`; looks are in
+    `Note.format`. Typed notes save themselves.
+  - **iPad**: subjects and content side by side, ⌘1/2/3, big note sheet, notes sorted by last change.
+  - **Answers**: follow-up questions carry the previous *question*, never the previous answer (`FollowUp`); compounds are
+    found by their parts ("Tangente" finds "Tangentengleichung"); a heading brings the line below it.
+  - `schemaVersion` 4. Saving: strokes first, then the JSON; a failed save is retried every 5 s and said once.
+  - `App/SelfTest.swift` (debug, scene `selftest`): disk, PDF, canvas and editor against the real UIKit; CI fails on "FAIL".
+  - Fresh critic, 14 findings, all taken up. Left open: text box undo and keyboard scrolling are written but untested; the
+    import check sheet still hangs on the detail column (could close when an iPad window shrinks).
+
+## Critic verdict (run 13, before fixes)
+"A usable organiser with a basic handwriting page, but nobody should trust it with a semester of notes until 1 to 6 are
+fixed." 1 to 6 (memory with long PDFs, silent save failures, undo hitting the wrong thing, deletes without a way back,
+lost last stroke, jumping zoom) are fixed. Its five biggest gaps to Goodnotes are first under Next.
+
 ## Critic verdict (run 3, before fixes)
 "It looks good and mostly works, but one hidden bug can quietly erase a student's data in the background, and the
 'assistant' people would pay for is still just a search box." Fixed: the data-loss bug, OCR progress/cancel/memory,
@@ -345,6 +374,17 @@ Of the critic's open points, widget, automatic refresh and iPad layout are done 
 first-launch card is a stock "3 steps + 2 buttons" pattern.
 
 ## Next (builder can do)
+- **Goodnotes gaps, in this order** (critic, 29 Dec):
+  1. Page flow: scroll through pages instead of one page at a time with a hard cut.
+  2. Pictures on a page: photo of the board, screenshot, scan; move, resize, crop.
+  3. A search field over all notes, and folders or a cover grid.
+  4. Sync between iPad and iPhone (iCloud, free; needs an iCloud container in Max's Apple account).
+  5. Two things side by side: second window or tabs (check first that two windows can't write the same page).
+  Later: tape for flashcard-style hiding, audio recording, tables in typed notes. Shapes and "copy as text" come with
+  Apple's palette or not at all: check on a device.
+- **On a real iPad with a Pencil (Max)**: writing feel and delay, palm rejection, finger scrolls after the first Pencil touch,
+  palette over the page's end, zoom while writing, text box above the keyboard, undo in text boxes, Scribble into a typed
+  note, a 100-page script, how well real handwriting is read.
 - After Max replaces the API key: re-run the workflow, check the TestFlight job, then check in the uploaded build that
   the App Group `group.de.maxkoch.faecher` is in the entitlements of the app and the widget.
 - See a real model answer on a device with Apple Intelligence: guided generation, the quotes under the answer and the
