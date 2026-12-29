@@ -107,3 +107,31 @@ targets:
         SKIP_INSTALL: YES
         DEVELOPMENT_TEAM: ""
         CODE_SIGN_STYLE: Automatic
+
+  # Real touches on the iPad simulator (CI only).
+  FaecherUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    dependencies:
+      - target: FaecherAssistent
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.maxkoch.faecher.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        DEVELOPMENT_TEAM: ""
+
+schemes:
+  FaecherAssistent:
+    build:
+      targets:
+        FaecherAssistent: all
+        FaecherUITests: [test]
+    test:
+      targets:
+        - FaecherUITests
+    archive:
+      config: Release

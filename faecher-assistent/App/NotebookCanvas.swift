@@ -111,7 +111,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
     private(set) var live: Set<UUID> = []
     private var unreadable: Set<UUID> = []
     private var reported = PKDrawing()
-    private var strokeCount = 0
+    private var strokeCount = 0 { didSet { canvas.accessibilityValue = "\(strokeCount) Striche" } }
     private var newestStroke = Date.distantPast
     /// Strokes of a page that is not live, from before something was written on it.
     private var hidden: [UUID: PKDrawing] = [:]

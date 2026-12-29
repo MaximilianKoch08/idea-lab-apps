@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Where the pages of a notebook lie when it is one long sheet to scroll: below each other, each in the middle.
 /// All in page points, before zooming.
