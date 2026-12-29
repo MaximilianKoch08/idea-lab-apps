@@ -126,7 +126,6 @@ struct NoteImportModifier: ViewModifier {
     @State private var showPhotos = false
     @State private var showPDF = false
     @State private var writesOnPDF = false
-    @State private var newNotebook: Note?
     @State private var showCamera = false
     @State private var step: ImportStep?
     @State private var job: Task<Void, Never>?
@@ -159,7 +158,6 @@ struct NoteImportModifier: ViewModifier {
                 guard case .success(let url) = result else { return }
                 if writesOnPDF { writeOn(url) } else { start { await fromPDF(url) } }
             }
-            .fullScreenCover(item: $newNotebook) { NotebookView(noteID: $0.id) }
             .fullScreenCover(isPresented: $showCamera) {
                 DocumentCamera { images in
                     showCamera = false
@@ -193,7 +191,7 @@ struct NoteImportModifier: ViewModifier {
             // The file picker has to be gone before the notebook can open.
             try? await Task.sleep(for: .milliseconds(450))
             if let raw, let n = store.addNotebook(subject: subject.id, pdf: raw, title: url.deletingPathExtension().lastPathComponent) {
-                newNotebook = n
+                store.openNote = n
             } else {
                 problem = "Das PDF ließ sich nicht öffnen. Ist es mit einem Passwort geschützt?"
             }

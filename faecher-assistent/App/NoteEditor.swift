@@ -16,11 +16,12 @@ func originLabel(_ n: Note) -> String? {
 
 extension View {
     /// Opens a note the way it is made: a notebook fills the screen, a typed note comes as a sheet (a big one on iPad).
-    func noteViewer(_ note: Binding<Note?>) -> some View { modifier(NoteViewer(note: note)) }
+    func noteViewer(_ note: Binding<Note?>, startZoom: CGFloat? = nil) -> some View { modifier(NoteViewer(note: note, startZoom: startZoom)) }
 }
 
 private struct NoteViewer: ViewModifier {
     @Binding var note: Note?
+    let startZoom: CGFloat?
 
     private func only(notebook: Bool) -> Binding<Note?> {
         Binding(get: { note?.isNotebook == notebook ? note : nil }, set: { if $0 == nil { note = nil } })
@@ -29,7 +30,7 @@ private struct NoteViewer: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(item: only(notebook: false)) { NoteEditor(note: $0).bigOnPad() }
-            .fullScreenCover(item: only(notebook: true)) { NotebookView(noteID: $0.id) }
+            .fullScreenCover(item: only(notebook: true)) { NotebookView(noteID: $0.id, startZoom: startZoom) }
     }
 }
 
@@ -59,7 +60,7 @@ struct NoteRow: View {
                 .aspectRatio(first.width / first.height, contentMode: .fit)
                 .frame(width: 46)
                 .overlay(Rectangle().stroke(Palette.rule, lineWidth: 1))
-                .task(id: "\(first.id)\(store.ink.revision(first.id))\(first.paper.rawValue)\(first.texts.hashValue)") {
+                .task(id: "\(first.id)\(store.ink.revision(first.id))\(first.paper.rawValue)\(first.texts.hashValue)\(first.pdfPage ?? -1)") {
                     cover = PageRenderer.image(first, note: note.id, ink: store.ink, width: 46, scale: 3)
                 }
                 .accessibilityHidden(true)
@@ -196,7 +197,7 @@ struct NoteEditor: View {
     private func keep() {
         var saved = note
         saved.keepPageMapIfLinesUnchanged(from: original.body)
-        store.upsert(saved)
+        store.upsert(saved, edited: true)
         changed = false
     }
 }

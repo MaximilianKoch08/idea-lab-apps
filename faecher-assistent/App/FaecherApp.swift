@@ -37,6 +37,13 @@ struct FaecherApp: App {
                     }
                     #endif
                     #if DEBUG
+                    if scene == "selftest" { await SelfTest.run() }
+                    // A PDF opened to write on, zoomed in: print, strokes and paper have to lie on each other.
+                    if scene == "heftpdf", let first = store.data.subjects.first,
+                       let n = store.addNotebook(subject: first.id, pdf: SelfTest.worksheet(pages: 4), title: "Übungsblatt Tangenten") {
+                        store.inkChanged(SampleInk.worksheetAnswer, page: n.notebook!.pages[0].id, note: n.id)
+                        store.openNote = n
+                    }
                     // Scene "heftfrage": the example's strokes are really read, then a question is asked about them.
                     if scene == "heftfrage", let first = store.data.subjects.first {
                         await store.finishReading(atMost: .seconds(30))
@@ -73,6 +80,7 @@ struct RootView: View {
     let noteScene: String?
     @State private var previewDraft: Note?
     @State private var previewNotebook: Note?
+    @State private var incoming: IncomingPDF?
 
     init(initialTab: Tab, openSubjectPart: SubjectDetailView.Part?, showImportPreview: Bool = false, noteScene: String? = nil) {
         self.noteScene = noteScene
@@ -95,7 +103,7 @@ struct RootView: View {
 
     static func tab(for scene: String?) -> Tab {
         switch scene {
-        case "subjects", "chat", "ask", "grades", "noteimport", "notizen", "heft", "heftzoom", "heftfrage", "notiz": return .subjects
+        case "subjects", "chat", "ask", "grades", "noteimport", "notizen", "heft", "heftzoom", "heftpdf", "heftfrage", "notiz": return .subjects
         case "deadlines": return .deadlines
         default: return .overview
         }
@@ -104,7 +112,7 @@ struct RootView: View {
     static func subjectPart(for scene: String?) -> SubjectDetailView.Part? {
         switch scene {
         case "chat", "ask", "heftfrage": return .fragen
-        case "notizen", "heft", "heftzoom", "notiz": return .notizen
+        case "notizen", "heft", "heftzoom", "heftpdf", "notiz": return .notizen
         case "grades": return .noten
         default: return nil
         }
@@ -139,6 +147,19 @@ struct RootView: View {
         } message: {
             Text(store.loadProblem ?? "")
         }
+        .noteViewer(Binding(get: { store.openNote }, set: { store.openNote = $0 }), startZoom: noteScene == "heftpdf" ? 2.2 : nil)
+        .sheet(item: $incoming) { pdf in
+            SubjectPicker(pdf: pdf) { subject in
+                incoming = nil
+                let new = store.addNotebook(subject: subject, pdf: pdf.data, title: pdf.title)
+                if new == nil { store.loadProblem = "Das PDF ließ sich nicht öffnen. Ist es mit einem Passwort geschützt?" }
+                // The picker has to be gone before the notebook can open.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    store.openNote = new
+                }
+            }
+        }
         .onAppear {
             if showImportPreview { previewDraft = samplePreview() }
             switch noteScene {
@@ -148,6 +169,7 @@ struct RootView: View {
             }
         }
         .onOpenURL { url in
+            if url.isFileURL { receive(url); return }
             guard let id = DeepLink.deadlineID(from: url) else { return }
             // Whatever sheet is open (a note, the import) would hide the deadline: close it first.
             let open = UIApplication.shared.connectedScenes
@@ -159,6 +181,22 @@ struct RootView: View {
             } else {
                 store.requestedDeadline = id
             }
+        }
+    }
+
+    /// "Öffnen in" from Safari, Files, Mail or Moodle: a PDF to write on. It only needs a subject.
+    private func receive(_ url: URL) {
+        let ok = url.startAccessingSecurityScopedResource()
+        let raw = try? Data(contentsOf: url)
+        if ok { url.stopAccessingSecurityScopedResource() }
+        if url.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: url) }
+        guard let raw else { store.loadProblem = "Die Datei ließ sich nicht öffnen."; return }
+        guard !store.data.subjects.isEmpty else { store.loadProblem = "Leg zuerst ein Fach an, dann kannst du das PDF dort öffnen."; return }
+        store.savePending()
+        store.openNote = nil
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            incoming = IncomingPDF(title: url.deletingPathExtension().lastPathComponent, data: raw)
         }
     }
 
@@ -178,6 +216,41 @@ struct RootView: View {
                 .tabItem { Label("Termine", systemImage: "calendar") }
                 .tag(Tab.deadlines)
         }
+    }
+}
+
+private struct IncomingPDF: Identifiable {
+    let id = UUID()
+    let title: String
+    let data: Data
+}
+
+private struct SubjectPicker: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let pdf: IncomingPDF
+    let pick: (UUID) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List(store.data.subjects) { s in
+                Button { pick(s.id) } label: {
+                    HStack(spacing: 12) {
+                        SubjectTag(subject: s)
+                        Text(s.name).foregroundStyle(Palette.ink)
+                    }
+                }
+            }
+            .safeAreaInset(edge: .top) {
+                Text("„\(pdf.title)“ wird ein Heft zum Hineinschreiben. In welches Fach?")
+                    .font(.subheadline).foregroundStyle(Palette.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20)
+            }
+            .navigationTitle("PDF öffnen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

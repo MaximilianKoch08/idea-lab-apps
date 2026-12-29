@@ -72,7 +72,15 @@ for scene in $SCENES; do
     # Example notebook only: what Vision read in the drawn letters.
     echo "== handwriting ($DEVICE)"
     cat "$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents/handwriting.txt" | tee "shots/$SHOT-handwriting.txt" || true
-  elif [ "$scene" = heft ] || [ "$scene" = heftzoom ] || [ "$scene" = notiz ]; then
+  elif [ "$scene" = selftest ]; then
+    # Notebooks, PDF export and the text editor against the real UIKit, PencilKit and disk.
+    xcrun simctl launch "$UDID" "$BUNDLE" "${GERMAN[@]}" -screenshotScene selftest
+    RESULT="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents/selftest.txt"
+    for _ in $(seq 1 30); do [ -f "$RESULT" ] && break; sleep 4; done
+    echo "== selftest ($DEVICE)"
+    cp "$RESULT" "shots/$SHOT-selftest.txt" && cat "$RESULT" && echo
+    if ! grep -q "^done" "$RESULT" || grep -q "^FAIL" "$RESULT"; then echo "::error::selftest failed on $DEVICE"; SELFTEST_FAILED=1; fi
+  elif [ "$scene" = heftpdf ] || [ "$scene" = heft ] || [ "$scene" = heftzoom ] || [ "$scene" = notiz ]; then
     shoot "$scene" 9 -screenshotScene "$scene"
   else
     shoot "$scene" 5 -screenshotScene "$scene"
@@ -80,3 +88,4 @@ for scene in $SCENES; do
   quit
 done
 ls -la shots
+exit "${SELFTEST_FAILED:-0}"

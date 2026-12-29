@@ -31,6 +31,8 @@ enum NoteTypography {
 
     static let marker = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.45, green: 0.38, blue: 0.05, alpha: 1) : UIColor(red: 1, green: 0.91, blue: 0.45, alpha: 1) }
 
+    static var boxFont: UIFont? { UIFont(name: "AppleSymbols", size: UIFont.preferredFont(forTextStyle: .body).pointSize * 1.25) }
+
     private static func scaled(_ size: CGFloat, _ weight: UIFont.Weight, _ style: UIFont.TextStyle) -> UIFont {
         UIFontMetrics(forTextStyle: style).scaledFont(for: .systemFont(ofSize: size, weight: weight))
     }
@@ -41,7 +43,11 @@ enum NoteTypography {
         p.lineSpacing = 3
         p.paragraphSpacing = 5
         if !isFirst { p.paragraphSpacingBefore = styles.contains(TextStyles(.title)) ? 18 : styles.contains(TextStyles(.heading)) ? 14 : 0 }
-        if let sign = ListEditing.sign(of: line) { p.headIndent = ceil((sign as NSString).size(withAttributes: [.font: font]).width) }
+        if let sign = ListEditing.sign(of: line) {
+            func width(_ s: String, _ f: UIFont) -> CGFloat { (s as NSString).size(withAttributes: [.font: f]).width }
+            let hasBox = line.hasPrefix("☐") || line.hasPrefix("☑")
+            p.headIndent = ceil(hasBox ? width(String(sign.prefix(1)), boxFont ?? font) + width(" ", font) : width(sign, font))
+        }
         return p
     }
 }
@@ -53,12 +59,6 @@ final class NoteTextView: UITextView {
     override func toggleBoldface(_ sender: Any?) { commands?.toggle(.bold) }
     override func toggleItalics(_ sender: Any?) { commands?.toggle(.italic) }
     override func toggleUnderline(_ sender: Any?) { commands?.toggle(.underline) }
-
-    override func paste(_ sender: Any?) {
-        let start = selectedRange.location, after = textStorage.length - selectedRange.location - selectedRange.length
-        super.paste(sender)
-        commands?.adopt(NSRange(location: start, length: max(0, textStorage.length - after - start)))
-    }
 
     override var keyCommands: [UIKeyCommand]? {
         func key(_ input: String, _ flags: UIKeyModifierFlags, _ title: String, _ action: Selector) -> UIKeyCommand {
@@ -138,6 +138,10 @@ final class RichTextController: NSObject, UITextViewDelegate, UIGestureRecognize
         view.textStorage.beginEditing()
         ns.enumerateSubstrings(in: ns.paragraphRange(for: safe), options: [.byParagraphs]) { line, _, whole, _ in
             guard whole.length > 0 else { return }
+            // The two boxes come from different fonts otherwise, one bigger than the other.
+            if let line, let box = NoteTypography.boxFont, line.hasPrefix("☐") || line.hasPrefix("☑") {
+                view.textStorage.addAttribute(.font, value: box, range: NSRange(location: whole.location, length: 1))
+            }
             view.textStorage.addAttribute(.paragraphStyle, value: NoteTypography.paragraph(line: line ?? "", font: body, styles: self.stylesAt(whole.location),
                                                                                                         isFirst: whole.location == 0), range: whole)
         }
@@ -217,8 +221,9 @@ final class RichTextController: NSObject, UITextViewDelegate, UIGestureRecognize
     func undo() { view?.undoManager?.undo() }
     func redo() { view?.undoManager?.redo() }
 
-    /// Pasted text: bold, italic and underline stay, foreign fonts, colours and pictures go.
-    func adopt(_ range: NSRange) {
+    /// Text from elsewhere: bold, italic and underline stay, foreign fonts and colours go. A picture becomes a space:
+    /// the length must stay the same, or undoing the paste would hit the wrong place.
+    private func adopt(_ range: NSRange) {
         guard let view, range.length > 0, range.location + range.length <= view.textStorage.length else { return }
         let storage = view.textStorage
         storage.beginEditing()
@@ -232,15 +237,13 @@ final class RichTextController: NSObject, UITextViewDelegate, UIGestureRecognize
             }
             storage.setAttributes(NoteTypography.attributes(s), range: r)
         }
-        var length = range.length
-        for i in stride(from: range.location + range.length - 1, through: range.location, by: -1)
-        where (storage.string as NSString).character(at: i) == 0xFFFC {
-            storage.deleteCharacters(in: NSRange(location: i, length: 1))
-            length -= 1
+        for i in range.location..<range.location + range.length where (storage.string as NSString).character(at: i) == 0xFFFC {
+            storage.replaceCharacters(in: NSRange(location: i, length: 1), with: " ")
         }
         storage.endEditing()
-        layoutParagraphs(NSRange(location: range.location, length: length))
-        changed()
+        layoutParagraphs(range)
+        // Typing goes on in our own font, not in the one that was pasted.
+        typingStyles = stylesAt(range.location + range.length - 1).subtracting(.lineStyles)
     }
 
     // MARK: Text view
@@ -249,7 +252,9 @@ final class RichTextController: NSObject, UITextViewDelegate, UIGestureRecognize
         guard text == "\n" else { return true }
         if let edit = ListEditing.returnPressed(view.text, selection: range) {
             apply(edit)
-            view.selectedRange = NSRange(location: edit.range.location + (edit.replacement as NSString).length, length: 0)
+            let cursor = NSRange(location: edit.range.location + (edit.replacement as NSString).length, length: 0)
+            ListEditing.renumber(view.text, after: cursor.location).forEach(apply)
+            view.selectedRange = cursor
             layoutParagraphs(view.selectedRange)
             changed()
             return false
@@ -260,6 +265,12 @@ final class RichTextController: NSObject, UITextViewDelegate, UIGestureRecognize
     }
 
     func textViewDidChange(_ textView: UITextView) {
+        // Whatever came in by paste, drag, dictation or autocorrection without our styles.
+        var foreign: [NSRange] = []
+        textView.textStorage.enumerateAttribute(.noteStyles, in: NSRange(location: 0, length: textView.textStorage.length)) { v, r, _ in
+            if v == nil { foreign.append(r) }
+        }
+        foreign.forEach(adopt)
         layoutParagraphs(textView.selectedRange)
         changed()
     }
@@ -285,6 +296,8 @@ final class RichTextController: NSObject, UITextViewDelegate, UIGestureRecognize
         }
         return nil
     }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
     /// Only a tap on a checkbox is ours; every other tap places the cursor as usual.
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {

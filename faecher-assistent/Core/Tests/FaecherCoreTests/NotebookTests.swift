@@ -50,7 +50,7 @@ final class NotebookTests: XCTestCase {
         XCTAssertEqual(b.pages[0].handwriting, "alt")
         XCTAssertEqual(b.pagesToRead.count, 1)
         XCTAssertTrue(b.setReading(id, handwriting: " neu \n\n", pdfText: "Blatt"))
-        XCTAssertEqual(b.pages[0].readableText, "Blatt\nneu")
+        XCTAssertEqual(notebook(b.pages).body, "Blatt\nneu")
         XCTAssertTrue(b.pagesToRead.isEmpty)
     }
 
@@ -66,6 +66,20 @@ final class NotebookTests: XCTestCase {
         XCTAssertNil(d.notes[0].notebook)
         // An unknown paper from a later build is blank, not a lost note.
         XCTAssertEqual(try JSONDecoder().decode([PaperStyle].self, from: Data(#"["cornell","grid"]"#.utf8)), [.blank, .grid])
+    }
+
+    func testNothingTheStudentWroteIsDropped() async {
+        let n = notebook((1...3).map { NotebookPage(texts: [PageText(x: 0, y: 0, text: "Aufgabe \($0)")], handwriting: $0 == 2 ? "1789\nSturm auf die Bastille" : "",
+                                                    pdfText: "Schule am Park\nText der Seite \(["eins", "zwei", "drei"][$0 - 1])\n\($0)") })
+        // The PDF's repeated header and page numbers go, "Aufgabe 2" and "1789" stay.
+        XCTAssertEqual(n.text(ofPage: 1), "Text der Seite zwei\nAufgabe 2\n1789\nSturm auf die Bastille")
+        XCTAssertEqual(n.text(ofPage: 2), "Text der Seite drei\nAufgabe 3")
+        XCTAssertEqual(n.text(ofPage: 9), "")
+        XCTAssertEqual(n.page(forLine: 3), 2)
+        let empty = notebook([NotebookPage(), NotebookPage()])
+        XCTAssertEqual(empty.body, "")
+        XCTAssertEqual(empty.text(ofPage: 0), "")
+        XCTAssertTrue(empty.notebook!.pages[0].looksEmpty)
     }
 
     func testTextSizeSteps() {
@@ -111,6 +125,16 @@ final class ListEditingTests: XCTestCase {
         XCTAssertNil(ListEditing.returnPressed("• Effi", selection: at(0)))   // before the marker
         XCTAssertNil(ListEditing.returnPressed("1914 begann", selection: at(11)))
         XCTAssertNil(ListEditing.returnPressed("", selection: at(0)))
+    }
+
+    func testDatesAreNoListsAndItemsBelowCountOn() {
+        XCTAssertNil(ListEditing.returnPressed("3. Oktober 1990: Deutsche Einheit", selection: at(33)))
+        XCTAssertNil(ListEditing.returnPressed("9. Nov. 1989", selection: at(12)))
+        XCTAssertNotNil(ListEditing.returnPressed("3. Maister", selection: at(10)))
+        let s = "1. a\n2. \n2. b\n3. c\n\n9. d"
+        XCTAssertEqual(apply(ListEditing.renumber(s, after: 6), to: s), "1. a\n2. \n3. b\n4. c\n\n9. d")
+        XCTAssertTrue(ListEditing.renumber("• a\n1. b", after: 0).isEmpty)
+        XCTAssertTrue(ListEditing.renumber("", after: 0).isEmpty)
     }
 
     func testToggleSeveralLines() {
@@ -194,7 +218,7 @@ final class FollowUpTests: XCTestCase {
         for q in ["Und bei e-Funktionen?", "Warum?", "Kannst du das nochmal erklären?", "Welche Fehler macht man dabei?", "Und wie geht das mit der inneren Ableitung?"] {
             XCTAssertEqual(FollowUp.context(for: q, in: c, now: now), "Was ist die Kettenregel?", q)
         }
-        for q in ["Was ist das Optimum?", "Wer ist Crampas?", "Wann ist die nächste Klausur?", "Erklär mir die Produktregel"] {
+        for q in ["Was ist das Optimum?", "Wer ist Crampas?", "Welche Vitamine gibt es?", "Wann ist die nächste Klausur?", "Erklär mir die Produktregel"] {
             XCTAssertNil(FollowUp.context(for: q, in: c, now: now), q)
         }
         XCTAssertNil(FollowUp.context(for: "Warum?", in: chat("Was ist die Kettenregel?", minutesAgo: 40), now: now))

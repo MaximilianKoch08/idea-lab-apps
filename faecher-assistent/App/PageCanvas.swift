@@ -1,6 +1,8 @@
+import PDFKit
 import PencilKit
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import FaecherCore
 
 /// What the pages of one open notebook share: Apple's tool palette (pens, marker, eraser, lasso, ruler) keeps the
@@ -10,31 +12,43 @@ final class NotebookSession {
     let picker = PKToolPicker()
     weak var page: PageCanvasView?
 
+    /// Undo of the open page. Kept because a page that is being taken off the screen no longer finds it.
+    weak var undoManager: UndoManager?
+
     init() {
+        // Pen, colour and width come back with the next notebook.
+        picker.stateAutosaveName = "heft"
+        picker.showsDrawingPolicyControls = false
         // The paper stays light at night, so the ink must not flip its colours either.
         picker.colorUserInterfaceStyle = .light
         picker.overrideUserInterfaceStyle = .light
     }
 
-    func undo() { page?.canvas.undoManager?.undo() }
-    func redo() { page?.canvas.undoManager?.redo() }
+    /// The text being typed first; it has its own history.
+    private var active: UndoManager? { page?.typingUndoManager ?? page?.canvas.undoManager ?? undoManager }
+    func undo() { active?.undo() }
+    func redo() { active?.redo() }
 }
 
 struct PageCanvas: UIViewRepresentable {
     let page: NotebookPage
     let pdfImage: UIImage?
+    let pdfPage: PDFPage?
     let session: NotebookSession
     let load: () -> InkStore.Loaded
     var isTyping: Bool
     var canWrite: Bool
+    /// A finger writes (iPhone, iPad without a Pencil) or scrolls and turns pages.
+    var fingerWrites: Bool
     /// Screenshot scene: opens zoomed in, to see that ink, paper and typed text stay together.
     var startZoom: CGFloat?
     let onInk: (PKDrawing) -> Void
     let onTexts: ([PageText]) -> Void
     let onTurn: (Int) -> Void
+    let onPencil: () -> Void
 
     func makeUIView(context: Context) -> PageCanvasView {
-        let v = PageCanvasView(page: page, pdfImage: pdfImage, loaded: load(), canWrite: canWrite, session: session)
+        let v = PageCanvasView(page: page, pdfImage: pdfImage, pdfPage: pdfPage, loaded: load(), canWrite: canWrite, session: session)
         v.startZoom = startZoom
         update(v)
         return v
@@ -46,6 +60,8 @@ struct PageCanvas: UIViewRepresentable {
         v.onInk = onInk
         v.onTexts = onTexts
         v.onTurn = onTurn
+        v.onPencil = onPencil
+        v.setFingerWrites(fingerWrites)
         v.setPaper(page.paper)
         v.setTyping(isTyping)
     }
@@ -54,42 +70,48 @@ struct PageCanvas: UIViewRepresentable {
 }
 
 /// One page: paper or PDF, the PencilKit canvas over it, typed text on top. All three zoom together.
-final class PageCanvasView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelegate {
+final class PageCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGestureRecognizerDelegate {
     let canvas = PKCanvasView()
     private let paper: PaperView
     private let texts: TextLayerView
     private let size: CGSize
     private let session: NotebookSession
     private let canDraw: Bool
-    private var fitted = CGSize.zero
-    private var ready = false
-    /// The strokes as loaded: PencilKit reports them once as a "change".
-    private var untouched: PKDrawing?
+    private var laidOut = CGSize.zero
+    private var fitZoom: CGFloat = 1
+    private var keyboard: CGFloat = 0
+    /// The strokes the store knows. PencilKit also reports "changes" that are none, and reports late.
+    private var reported: PKDrawing
     private(set) var isTyping = false
+    private var fingerWrites = true
     var startZoom: CGFloat?
     var onInk: ((PKDrawing) -> Void)?
     var onTexts: (([PageText]) -> Void)? { didSet { texts.onChange = onTexts } }
     var onTurn: ((Int) -> Void)?
+    var onPencil: (() -> Void)?
 
-    init(page: NotebookPage, pdfImage: UIImage?, loaded: InkStore.Loaded, canWrite: Bool, session: NotebookSession) {
+    init(page: NotebookPage, pdfImage: UIImage?, pdfPage: PDFPage?, loaded: InkStore.Loaded, canWrite: Bool, session: NotebookSession) {
         size = CGSize(width: page.width, height: page.height)
-        paper = PaperView(size: size, style: page.paper, image: pdfImage)
+        paper = PaperView(size: size, style: page.paper, image: pdfImage, pdf: pdfPage)
         texts = TextLayerView(size: size, texts: page.texts, canEdit: canWrite)
         self.session = session
-        var drawable = canWrite
-        if case .unreadable = loaded { drawable = false }
-        canDraw = drawable
+        if case let .drawing(d) = loaded {
+            canDraw = canWrite
+            reported = d
+        } else {
+            canDraw = false
+            reported = PKDrawing()
+        }
         super.init(frame: .zero)
         overrideUserInterfaceStyle = .light
+        clipsToBounds = true
 
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
         canvas.contentInsetAdjustmentBehavior = .never
         canvas.alwaysBounceVertical = true
         canvas.showsHorizontalScrollIndicator = false
-        // iPad: Pencil writes, fingers scroll (the palette has Apple's switch for drawing with a finger).
-        canvas.drawingPolicy = UIDevice.current.userInterfaceIdiom == .pad ? .default : .anyInput
-        if case let .drawing(d) = loaded { canvas.drawing = d; untouched = d }
+        canvas.drawing = reported
         canvas.drawingGestureRecognizer.isEnabled = canDraw
         addSubview(canvas)
         canvas.insertSubview(paper, at: 0)
@@ -98,6 +120,7 @@ final class PageCanvasView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDel
         session.page = self
         if canDraw {
             session.picker.addObserver(canvas)
+            session.picker.addObserver(self)
             canvas.tool = session.picker.selectedTool
         }
         for (direction, step) in [(UISwipeGestureRecognizer.Direction.left, 1), (.right, -1)] {
@@ -108,7 +131,11 @@ final class PageCanvasView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDel
             g.delegate = self
             canvas.addGestureRecognizer(g)
         }
-        ready = true
+        let pencil = PencilSpotter(target: nil, action: nil)
+        pencil.seen = { [weak self] in self?.onPencil?() }
+        pencil.delegate = self
+        canvas.addGestureRecognizer(pencil)
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardMoves(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -116,6 +143,7 @@ final class PageCanvasView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDel
     override func didMoveToWindow() {
         super.didMoveToWindow()
         guard window != nil else { return }
+        session.undoManager = canvas.undoManager
         showTools()
     }
 
@@ -138,74 +166,155 @@ final class PageCanvasView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDel
         }
     }
 
+    var typingUndoManager: UndoManager? { isTyping ? texts.currentUndoManager : nil }
+
     func setPaper(_ style: PaperStyle) { paper.style = style }
 
+    func setFingerWrites(_ on: Bool) {
+        fingerWrites = on
+        let policy: PKCanvasViewDrawingPolicy = on ? .anyInput : .pencilOnly
+        if canvas.drawingPolicy != policy { canvas.drawingPolicy = policy }
+    }
+
+    /// The page leaves the screen. PencilKit reports a stroke a moment after the pen lifts, so what it has not
+    /// reported yet is handed over here, and so is a text still being typed.
     func close() {
+        let lastInk = canDraw && canvas.drawing != reported ? canvas.drawing : nil
+        let before = texts.current
+        texts.onChange = nil
         texts.endEditing(true)
+        let lastTexts = texts.current != before ? texts.current : nil
+        if lastInk != nil || lastTexts != nil {
+            let ink = onInk, words = onTexts
+            // Not while SwiftUI is taking the page down.
+            Task { @MainActor in
+                if let lastInk { ink?(lastInk) }
+                if let lastTexts { words?(lastTexts) }
+            }
+        }
         session.picker.setVisible(false, forFirstResponder: canvas)
         session.picker.removeObserver(canvas)
+        session.picker.removeObserver(self)
+        // Undo must not reach a page nobody sees any more.
+        session.undoManager?.removeAllActions()
         canvas.delegate = nil
+        NotificationCenter.default.removeObserver(self)
     }
 
     // MARK: Size and zoom
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        guard bounds.width > 40, bounds.height > 40 else { return }
+        guard bounds.size != laidOut else { return }
+        let first = laidOut == .zero
+        let atFit = abs(canvas.zoomScale - fitZoom) < 0.01
+        // What is in the middle now stays there (page points).
+        let centre = CGPoint(x: (canvas.contentOffset.x + laidOut.width / 2) / canvas.zoomScale, y: (canvas.contentOffset.y + laidOut.height / 2) / canvas.zoomScale)
+        laidOut = bounds.size
         canvas.frame = bounds
-        guard bounds.width > 40, bounds.height > 40, bounds.size != fitted else { return }
-        let first = fitted == .zero
-        fitted = bounds.size
         let margin: CGFloat = bounds.width > 600 ? 24 : 8
         let whole = min((bounds.width - 2 * margin) / size.width, (bounds.height - 2 * margin) / size.height)
         let wide = (bounds.width - 2 * margin) / size.width
+        // The page fills the width, but on a wide iPad not so much that only a third of it shows.
+        fitZoom = min(wide, max(1.45, whole))
         canvas.minimumZoomScale = min(whole, 1)
         canvas.maximumZoomScale = 5
-        // The page fills the width, but on a wide iPad not so much that only a third of it shows.
-        canvas.zoomScale = startZoom ?? min(wide, max(1.45, whole))
-        follow(sharp: true)
-        if first { canvas.contentOffset = CGPoint(x: -canvas.contentInset.left, y: -canvas.contentInset.top) }
+        if first || atFit { canvas.zoomScale = first ? startZoom ?? fitZoom : fitZoom }
+        follow()
+        if first {
+            canvas.contentOffset = CGPoint(x: -canvas.contentInset.left, y: -canvas.contentInset.top)
+        } else {
+            scroll(to: CGPoint(x: centre.x * canvas.zoomScale - bounds.width / 2, y: centre.y * canvas.zoomScale - bounds.height / 2))
+        }
+        sharpen()
+    }
+
+    private func scroll(to p: CGPoint, animated: Bool = false) {
+        let i = canvas.contentInset
+        let most = CGPoint(x: max(canvas.contentSize.width + i.right - bounds.width, -i.left), y: max(canvas.contentSize.height + i.bottom - bounds.height, -i.top))
+        canvas.setContentOffset(CGPoint(x: min(max(p.x, -i.left), most.x), y: min(max(p.y, -i.top), most.y)), animated: animated)
     }
 
     /// Paper and typed text follow the canvas; the page sits in the middle while it is smaller than the screen.
-    private func follow(sharp: Bool) {
+    private func follow() {
         let z = canvas.zoomScale
         let content = CGSize(width: size.width * z, height: size.height * z)
         if abs(canvas.contentSize.width - content.width) > 0.5 || abs(canvas.contentSize.height - content.height) > 0.5 {
             canvas.contentSize = content
         }
         for v in [paper, texts] as [UIView] { v.transform = CGAffineTransform(scaleX: z, y: z); v.layer.position = .zero }
-        // Room below for the tool palette.
-        let side = max((canvas.bounds.width - content.width) / 2, 0), top = max(min((canvas.bounds.height - content.height) / 2, 24), 12)
-        canvas.contentInset = UIEdgeInsets(top: top, left: side, bottom: 110, right: side)
-        if sharp {
-            let scale = min(max(traitCollection.displayScale, 2) * max(z, 1), 5)
-            paper.sharpen(scale)
-            texts.sharpen(scale)
-        }
+        let side = max((bounds.width - content.width) / 2, 0), top = max(min((bounds.height - content.height) / 2, 24), 12)
+        canvas.contentInset = UIEdgeInsets(top: top, left: side, bottom: max(paletteHeight, keyboard) + 24, right: side)
     }
 
-    func scrollViewDidZoom(_ scrollView: UIScrollView) { follow(sharp: false) }
-    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) { follow(sharp: true) }
+    /// Room below the page, so its last lines can be scrolled out from under the pen palette. The floating palette
+    /// of the iPad covers no fixed frame and reports none: then about its height.
+    private var paletteHeight: CGFloat {
+        guard canDraw, !isTyping else { return 0 }
+        let f = session.picker.frameObscured(in: self)
+        return f.isNull || f.isEmpty ? 160 : max(bounds.maxY - f.minY, 0)
+    }
+
+    func toolPickerFramesObscuredDidChange(_ toolPicker: PKToolPicker) { if laidOut != .zero { follow() } }
+
+    /// Paper, type and print redrawn for the current zoom once it rests.
+    private func sharpen() {
+        let z = canvas.zoomScale, screen = max(traitCollection.displayScale, 2)
+        let scale = min(screen * max(z, 1), 5)
+        paper.sharpen(scale)
+        texts.sharpen(scale)
+        let visible = CGRect(x: canvas.contentOffset.x / z, y: canvas.contentOffset.y / z, width: bounds.width / z, height: bounds.height / z)
+        paper.showPrint(in: visible.intersection(CGRect(origin: .zero, size: size)), scale: screen * z)
+    }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) { follow() }
+    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) { sharpen() }
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { sharpen() }
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) { if !decelerate { sharpen() } }
+
+    /// The text being typed stays above the keyboard; the zoom stays as it is.
+    @objc private func keyboardMoves(_ n: Notification) {
+        guard window != nil, let end = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
+        keyboard = isTyping ? max(bounds.maxY - max(convert(end, from: nil).minY, 0), 0) : 0
+        follow()
+        guard keyboard > 0, let box = texts.activeFrame else { return }
+        let z = canvas.zoomScale, bottom = box.maxY * z + 16, visible = bounds.height - keyboard
+        if bottom > canvas.contentOffset.y + visible { scroll(to: CGPoint(x: canvas.contentOffset.x, y: bottom - visible), animated: true) }
+    }
 
     // MARK: Ink
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
-        guard ready, canDraw else { return }
-        if let untouched, canvasView.drawing == untouched { return }
-        untouched = nil
-        onInk?(canvasView.drawing)
+        guard canDraw, canvasView.drawing != reported else { return }
+        // A stroke entirely beside the paper would show here but be missing in the PDF.
+        if let last = canvasView.drawing.strokes.last, canvasView.drawing.strokes.count > reported.strokes.count,
+           !last.renderBounds.intersects(CGRect(origin: .zero, size: size)) {
+            canvasView.drawing = reported
+            return
+        }
+        reported = canvasView.drawing
+        onInk?(reported)
     }
 
     // MARK: Turning pages with a finger
 
-    private var fingerDraws: Bool { canvas.drawingPolicy == .anyInput || !UIPencilInteraction.prefersPencilOnlyDrawing && canvas.drawingPolicy == .default }
-
     @objc private func swiped(_ g: PageSwipe) {
-        guard isTyping || !fingerDraws, canvas.contentSize.width <= canvas.bounds.width + 1 else { return }
+        guard isTyping ? texts.activeFrame == nil : !fingerWrites, canvas.contentSize.width <= canvas.bounds.width + 1 else { return }
         onTurn?(g.step)
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+}
+
+/// Notices the first touch of an Apple Pencil and otherwise stays out of the way.
+private final class PencilSpotter: UIGestureRecognizer {
+    var seen: (() -> Void)?
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if touches.contains(where: { $0.type == .pencil }) { seen?() }
+        state = .failed
+    }
 }
 
 private final class PageSwipe: UISwipeGestureRecognizer { var step = 0 }
@@ -214,9 +323,13 @@ private final class PageSwipe: UISwipeGestureRecognizer { var step = 0 }
 final class PaperView: UIView {
     var style: PaperStyle { didSet { if style != oldValue { setNeedsDisplay() } } }
     private let picture: UIImageView?
+    private let pdf: PDFPage?
+    /// The visible part of the PDF page, drawn sharp for the current zoom.
+    private let print = UIImageView()
 
-    init(size: CGSize, style: PaperStyle, image: UIImage?) {
+    init(size: CGSize, style: PaperStyle, image: UIImage?, pdf: PDFPage?) {
         self.style = style
+        self.pdf = pdf
         picture = image.map(UIImageView.init(image:))
         super.init(frame: CGRect(origin: .zero, size: size))
         layer.anchorPoint = .zero
@@ -230,6 +343,9 @@ final class PaperView: UIView {
             picture.frame = bounds
             picture.contentMode = .scaleToFill
             addSubview(picture)
+            print.contentMode = .scaleToFill
+            print.isHidden = true
+            addSubview(print)
         }
     }
 
@@ -241,6 +357,25 @@ final class PaperView: UIView {
         guard picture == nil, abs(contentScaleFactor - scale) > 0.2 else { return }
         contentScaleFactor = scale
         setNeedsDisplay()
+    }
+
+    /// Zoomed in, a picture of the whole page goes soft: draws the part on the screen again, from the PDF itself.
+    func showPrint(in visible: CGRect, scale: CGFloat) {
+        guard picture != nil, let pdf, PageRenderer.drawsDirectly(pdf), scale > 3.1, !visible.isNull, visible.width > 1, visible.height > 1 else {
+            print.isHidden = true
+            return
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.opaque = true
+        print.image = UIGraphicsImageRenderer(size: visible.size, format: format).image { r in
+            UIColor.white.setFill()
+            r.fill(CGRect(origin: .zero, size: visible.size))
+            r.cgContext.translateBy(x: -visible.minX, y: -visible.minY)
+            PageRenderer.drawPDF(pdf, area: CGRect(origin: .zero, size: bounds.size), in: r.cgContext)
+        }
+        print.frame = visible
+        print.isHidden = false
     }
 
     override func draw(_ rect: CGRect) {
@@ -285,6 +420,7 @@ final class TextLayerView: UIView, UITextViewDelegate {
     private let canEdit: Bool
     private var boxes: [TextBox] = []
     private var scale: CGFloat = 2
+    private var beforeMove: [PageText] = []
     private lazy var bar = TextBoxBar { [weak self] in self?.perform($0) }
 
     init(size: CGSize, texts: [PageText], canEdit: Bool) {
@@ -318,6 +454,26 @@ final class TextLayerView: UIView, UITextViewDelegate {
     }
 
     private var active: TextBox? { boxes.first { $0.isFirstResponder } }
+    var activeFrame: CGRect? { active?.frame }
+    var currentUndoManager: UndoManager? { active?.undoManager ?? undoManager }
+    var current: [PageText] {
+        boxes.map { b in var t = b.item; t.text = b.text; return t }.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    /// Adding, moving, restyling and deleting a text can be taken back; typing inside it is the text view's own undo.
+    private func rememberForUndo(_ before: [PageText]) {
+        undoManager?.registerUndo(withTarget: self) { layer in
+            MainActor.assumeIsolated {
+                let now = layer.current
+                layer.endEditing(true)
+                layer.boxes.forEach { $0.removeFromSuperview() }
+                layer.boxes = []
+                before.forEach { layer.add($0) }
+                layer.rememberForUndo(now)
+                layer.report()
+            }
+        }
+    }
 
     @objc private func tapped(_ g: UITapGestureRecognizer) {
         let p = g.location(in: self)
@@ -336,16 +492,21 @@ final class TextLayerView: UIView, UITextViewDelegate {
 
     @objc private func moved(_ g: UIPanGestureRecognizer) {
         guard let b = g.view as? TextBox else { return }
+        if g.state == .began { beforeMove = current }
         let d = g.translation(in: self)
         g.setTranslation(.zero, in: self)
         b.item.x = min(max(b.item.x + d.x, 0), Double(bounds.width) - 30)
         b.item.y = min(max(b.item.y + d.y, 0), Double(bounds.height) - 20)
         b.fit()
-        if g.state == .ended || g.state == .cancelled { report() }
+        if g.state == .ended || g.state == .cancelled {
+            rememberForUndo(beforeMove)
+            report()
+        }
     }
 
     private func perform(_ a: TextBoxBar.Action) {
         guard let b = active else { return }
+        if case .done = a {} else { rememberForUndo(current) }
         switch a {
         case .smaller: b.item.step(by: -1)
         case .larger: b.item.step(by: 1)
@@ -358,7 +519,7 @@ final class TextLayerView: UIView, UITextViewDelegate {
         report()
     }
 
-    private func report() { onChange?(boxes.map(\.item).filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) }
+    private func report() { onChange?(current) }
 
     func textViewDidChange(_ v: UITextView) {
         guard let b = v as? TextBox else { return }
@@ -456,8 +617,8 @@ private final class TextBoxBar: UIToolbar {
         }))
         colors.accessibilityLabel = "Farbe"
         let done = UIBarButtonItem(title: "Fertig", primaryAction: UIAction(title: "Fertig") { _ in run(.done) })
-        items = [item("textformat.size.smaller", "Kleiner", .smaller), item("textformat.size.larger", "Größer", .larger),
-                 item("bold", "Fett", .bold), colors, .flexibleSpace(), item("trash", "Text löschen", .delete), done]
+        items = [item("trash", "Text löschen", .delete), .flexibleSpace(), item("textformat.size.smaller", "Kleiner", .smaller),
+                 item("textformat.size.larger", "Größer", .larger), item("bold", "Fett", .bold), colors, .flexibleSpace(), done]
         sizeToFit()
     }
 

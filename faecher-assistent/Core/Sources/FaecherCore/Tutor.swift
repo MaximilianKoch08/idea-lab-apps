@@ -180,7 +180,8 @@ public struct NotesSearchTutor: SubjectTutor {
             if notes.isEmpty {
                 return TutorReply(text: "Zu \(subject.name) hast du noch keine Notizen. Füg unter „Notizen“ deinen Hefteintrag oder ein Skript ein, dann suche ich darin.", sources: [])
             }
-            return TutorReply(text: "Dazu steht nichts in deinen \(notes.count) Notizen zu \(subject.name).", sources: [])
+            let where_ = notes.count == 1 ? "deiner Notiz" : "deinen \(notes.count) Notizen"
+            return TutorReply(text: "Dazu steht nichts in \(where_) zu \(subject.name).", sources: [])
         }
         let top = Array(scored.prefix(3))
         // A line already shown under its heading is not listed again.

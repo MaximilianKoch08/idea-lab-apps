@@ -59,6 +59,15 @@ final class Store {
     let ink: InkStore
     @ObservationIgnored var readingTask: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    /// When the oldest change that is not on disk was made. nil: everything is saved.
+    @ObservationIgnored private var unsavedSince: Date?
+    /// `data` differs from the file (strokes have their own marks in `ink`).
+    @ObservationIgnored var dataChanged = false
+    @ObservationIgnored private var saidSavingFails = false
+    /// Notebooks whose searchable text is behind their pages: put together once per save, not per key.
+    @ObservationIgnored var textsBehind: Set<UUID> = []
+    /// The note on the screen. Opened from the root view, so it stays open when an iPad window changes its size.
+    var openNote: Note?
     private let fileURL: URL?
     /// False for the example, a read-only file and before the file was read: then nothing goes to the disk.
     var canPersist: Bool { fileURL != nil && !isSample && isLoaded && !isReadOnly }
@@ -151,41 +160,71 @@ final class Store {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    /// While writing or typing: one save shortly after the last change instead of one per stroke.
+    /// While writing or typing: one save shortly after the last change instead of one per stroke, and at the latest
+    /// four seconds after the first one, however fast the strokes come.
     func saveSoon() {
+        let since = unsavedSince ?? Date()
+        unsavedSince = since
+        scheduleSave(after: Date().timeIntervalSince(since) > 4 ? 0 : 1)
+    }
+
+    private func scheduleSave(after seconds: Double) {
         saveTask?.cancel()
         saveTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1))
+            if seconds > 0 { try? await Task.sleep(for: .seconds(seconds)) }
             guard !Task.isCancelled else { return }
             self?.saveNow()
         }
     }
 
-    /// The app goes to the background or a page is closed: don't wait for the second to pass.
+    /// The app goes to the background or a page is closed: don't wait.
     func savePending() {
-        if saveTask != nil { saveNow() }
+        if unsavedSince != nil { saveNow() }
     }
 
-    /// Strokes first, then the file that says which pages exist.
+    /// Strokes first, then the file that says which pages exist. What fails stays marked and is tried again every
+    /// few seconds and at every occasion, until it works.
     func saveNow() {
         saveTask?.cancel()
         saveTask = nil
-        if !ink.flush(persist: canPersist), loadProblem == nil {
-            loadProblem = "Eine Seite ließ sich nicht speichern. Ist der Speicher voll? Lass die App offen, sie versucht es weiter."
-            saveSoon()
+        syncNotebookTexts()
+        let strokes = ink.flush(persist: canPersist)
+        let rest = dataChanged ? save() : true
+        if strokes, rest {
+            unsavedSince = nil
+            saidSavingFails = false
+        } else {
+            savingFailed()
         }
-        save()
     }
 
-    func save() {
-        guard let fileURL, !isSample, isLoaded, !isReadOnly else { return }
+    private func savingFailed() {
+        unsavedSince = unsavedSince ?? Date()
+        if !saidSavingFails {
+            saidSavingFails = true
+            loadProblem = "Deine letzten Änderungen ließen sich nicht speichern. Ist der Speicher voll? Schaff etwas Platz und lass die App offen: Sie versucht es alle paar Sekunden wieder."
+        }
+        scheduleSave(after: 5)
+    }
+
+    @discardableResult
+    func save() -> Bool {
+        guard let fileURL, !isSample, isLoaded, !isReadOnly else { return true }
+        dataChanged = true
         let encoded = data.encoded()
-        guard !encoded.isEmpty else { return }
-        // Readable after the first unlock, so background refresh can read it while the phone is locked.
-        try? encoded.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        do {
+            guard !encoded.isEmpty else { throw CocoaError(.coderInvalidValue) }
+            // Readable after the first unlock, so background refresh can read it while the phone is locked.
+            try encoded.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            savingFailed()
+            return false
+        }
+        dataChanged = false
         publishWidgetSnapshot()
         let snapshot = data, at = now
         Task { await Reminders.reschedule(snapshot, now: at) }
+        return true
     }
 
     /// Asked the first time the student has a real deadline (saved or imported), not on first launch.
@@ -232,6 +271,7 @@ final class Store {
         sample.calendarURL = nil
         sample.answersWithAppleModel = data.answersWithAppleModel
         saveNow()
+        guard unsavedSince == nil else { return }   // strokes that are not on disk yet would be gone
         data = sample
         isSample = true
         ink.forgetMemory()
@@ -241,6 +281,9 @@ final class Store {
     /// Leaves the example and goes back to what is saved on the device (normally: nothing yet).
     func endSample() {
         ink.forgetMemory()
+        textsBehind = []
+        dataChanged = false
+        openNote = nil
         isSample = false
         importMessage = nil
         reloadIfNeeded(force: true)
@@ -328,7 +371,10 @@ final class Store {
 
     // MARK: Notes
 
-    func upsert(_ n: Note) {
+    /// `edited`: the student changed it just now.
+    func upsert(_ note: Note, edited: Bool = false) {
+        var n = note
+        if edited { n.editedAt = now }
         if let i = data.notes.firstIndex(where: { $0.id == n.id }) { data.notes[i] = n } else { data.notes.append(n) }
         save()
     }
@@ -337,11 +383,14 @@ final class Store {
         let hadPages = note(id)?.isNotebook == true
         data.notes.removeAll { $0.id == id }
         save()
-        if hadPages { ink.removeNotebook(id, persist: canPersist) }
+        if hadPages {
+            ink.removeNotebook(id, persist: canPersist)
+            UserDefaults.standard.removeObject(forKey: NotebookView.lastPageKey(id))
+        }
     }
 
     func notes(for subject: UUID) -> [Note] {
-        data.notes.filter { $0.subjectID == subject }.sorted { $0.addedAt > $1.addedAt }
+        data.notes.filter { $0.subjectID == subject }.sorted { $0.lastTouched > $1.lastTouched }
     }
 
     // MARK: Questions

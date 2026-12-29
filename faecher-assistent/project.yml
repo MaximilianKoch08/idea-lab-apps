@@ -45,6 +45,13 @@ targets:
           - de.maxkoch.faecher.refresh
         UIBackgroundModes:
           - fetch
+        # "Öffnen in" for PDFs: they become notebooks to write on.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: PDF
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.adobe.pdf
+        LSSupportsOpeningDocumentsInPlace: false
         CFBundleURLTypes:
           - CFBundleURLName: de.maxkoch.faecher
             CFBundleURLSchemes:

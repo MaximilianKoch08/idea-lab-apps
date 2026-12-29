@@ -122,6 +122,8 @@ public struct Note: Codable, Hashable, Identifiable, Sendable {
     public var pageStarts: [Int]?
     /// Headings, bold, highlighter … of a typed note. nil: plain text.
     public var format: TextFormat?
+    /// Last change to the words, the pages or the strokes. nil: never changed since `addedAt`.
+    public var editedAt: Date?
     /// Pages to write on. `body` then holds what can be read on them (`syncNotebookText`).
     public var notebook: Notebook?
 
@@ -137,6 +139,9 @@ public struct Note: Codable, Hashable, Identifiable, Sendable {
         self.pageStarts = pageStarts
         self.format = format
     }
+
+    /// What the lists sort by: a notebook used all year stays on top.
+    public var lastTouched: Date { max(editedAt ?? addedAt, addedAt) }
 
     /// The 1-based page that line `line` of the body is on, or nil without a page map.
     public func page(forLine line: Int) -> Int? {

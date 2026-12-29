@@ -41,23 +41,39 @@ extension Store {
         return n
     }
 
-    /// Every change to a notebook goes through here, so its searchable text and page map always fit.
-    func editNotebook(_ id: UUID, _ change: (inout Notebook) -> Void) {
+    /// Every change to a notebook goes through here. Its searchable text follows with the next save
+    /// (`syncNotebookTexts`): putting 100 pages together on every key would make typing slow.
+    func editNotebook(_ id: UUID, byStudent: Bool = true, _ change: (inout Notebook) -> Void) {
         guard !isReadOnly, let i = data.notes.firstIndex(where: { $0.id == id }), var book = data.notes[i].notebook else { return }
         change(&book)
         guard book != data.notes[i].notebook else { return }
         data.notes[i].notebook = book
-        data.notes[i].syncNotebookText()
+        if byStudent { data.notes[i].editedAt = now }
+        textsBehind.insert(id)
+        dataChanged = true
         saveSoon()
     }
 
-    func inkChanged(_ drawing: PKDrawing, page: UUID, note: UUID) {
-        guard !isReadOnly else { return }
-        ink.set(drawing, page: page, note: note)
-        editNotebook(note) { b in
-            if let i = b.index(of: page) { b.pages[i].needsReading = true }
+    /// Brings `body` and the page map of changed notebooks up to date: before saving, searching and showing them.
+    func syncNotebookTexts() {
+        for id in textsBehind {
+            if let i = data.notes.firstIndex(where: { $0.id == id }) { data.notes[i].syncNotebookText() }
         }
+        textsBehind = []
+    }
+
+    func inkChanged(_ drawing: PKDrawing, page: UUID, note: UUID) {
+        // A page that was just deleted reports its strokes once more: it must not get its file back.
+        guard !isReadOnly, let i = self.note(note)?.notebook?.index(of: page) else { return }
+        ink.set(drawing, page: page, note: note)
+        editNotebook(note) { $0.pages[i].needsReading = true }
         saveSoon()
+    }
+
+    /// Nothing at all on the page, not even an unreadable sketch.
+    func isEmpty(_ page: NotebookPage, note: UUID) -> Bool {
+        guard page.looksEmpty, case let .drawing(d) = ink.load(page: page.id, note: note) else { return false }
+        return d.strokes.isEmpty
     }
 
     func duplicatePage(_ page: UUID, note: UUID) -> UUID? {
@@ -84,6 +100,7 @@ extension Store {
         guard readingTask == nil, isLoaded, !isReadOnly else { return }
         readingTask = Task { @MainActor in
             var tried = Set<UUID>()
+            var reader: (note: UUID, pdf: PDFReader)?
             while let (note, page) = nextToRead(except: tried) {
                 tried.insert(page.id)
                 guard case let .drawing(d) = ink.load(page: page.id, note: note) else { continue }
@@ -91,13 +108,11 @@ extension Store {
                 let handwriting = await InkReader.read(d, size: CGSize(width: page.width, height: page.height))
                 var pdfText: String?
                 if let index = page.pdfPage, page.pdfText.isEmpty {
-                    pdfText = ink.pdf(note: note)?.page(at: index)?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    if pdfText == "", let p = ink.pdf(note: note)?.page(at: index), let picture = TextRecognizer.render(p) {
-                        pdfText = await TextRecognizer.recognize(picture)
-                    }
+                    if reader?.note != note { reader = ink.pdfData(note: note).map { (note, PDFReader(data: $0)) } }
+                    if let pdf = reader?.pdf { pdfText = await pdf.text(ofPage: index) }
                 }
                 let current = ink.revision(page.id) == revision
-                editNotebook(note) { $0.setReading(page.id, handwriting: handwriting, pdfText: pdfText, stillCurrent: current) }
+                editNotebook(note, byStudent: false) { $0.setReading(page.id, handwriting: handwriting, pdfText: pdfText, stillCurrent: current) }
             }
             readingTask = nil
         }
@@ -108,6 +123,7 @@ extension Store {
         readPendingPages()
         let clock = ContinuousClock(), end = clock.now + limit
         while readingTask != nil, clock.now < end, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(80)) }
+        syncNotebookTexts()
     }
 
     private func nextToRead(except tried: Set<UUID>) -> (note: UUID, page: NotebookPage)? {
@@ -121,6 +137,21 @@ extension Store {
     func installSampleInk() {
         guard let n = data.notes.first(where: { $0.isNotebook }), let first = n.notebook?.pages.first else { return }
         ink.set(SampleInk.drawing, page: first.id, note: n.id)
+    }
+}
+
+/// The text of a PDF's pages, read away from the main thread with its own copy of the document, so the pen never
+/// waits for it. Scanned pages go through Apple's Vision.
+actor PDFReader {
+    private let document: PDFDocument?
+    init(data: Data) { document = PDFDocument(data: data) }
+
+    func text(ofPage index: Int) async -> String {
+        guard let page = document?.page(at: index) else { return "" }
+        let text = (page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { return text }
+        guard let picture = TextRecognizer.render(page) else { return "" }
+        return await TextRecognizer.recognize(picture)
     }
 }
 
@@ -153,12 +184,24 @@ enum InkReader {
 }
 
 enum SampleInk {
+    /// A box drawn exactly around the printed title of the self-test's worksheet, and a line under "Aufgabe 1".
+    static var worksheetAnswer: PKDrawing {
+        func line(_ p: [(CGFloat, CGFloat)]) -> PKStroke {
+            let points = p.enumerated().map { i, q in
+                PKStrokePoint(location: CGPoint(x: q.0, y: q.1), timeOffset: Double(i) * 0.05, size: CGSize(width: 2.6, height: 2.6), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+            }
+            return PKStroke(ink: PKInk(.monoline, color: UIColor(red: 0.78, green: 0.16, blue: 0.16, alpha: 1)), path: PKStrokePath(controlPoints: points, creationDate: Date()))
+        }
+        let box: [(CGFloat, CGFloat)] = [(56, 58), (300, 58), (300, 86), (56, 86), (56, 58)]
+        return PKDrawing(strokes: zip(box, box.dropFirst()).map { a, b in line([a, a, b, b]) } + [line([(60, 126), (60, 126), (110, 126), (110, 126)])])
+    }
+
     static var drawing: PKDrawing {
         let colors: [UIColor] = [UIColor(red: 0.10, green: 0.10, blue: 0.16, alpha: 1), UIColor(red: 0.13, green: 0.31, blue: 0.70, alpha: 1),
                                  UIColor(red: 0.78, green: 0.16, blue: 0.16, alpha: 1), UIColor(red: 1, green: 0.87, blue: 0.2, alpha: 1)]
         let strokes = SampleInkData.strokes.map { s -> PKStroke in
             // PencilKit draws a point size below about 2 as nothing at all.
-            let width = s[1] == 1 ? CGFloat(s[2]) / 10 : 1.9 + CGFloat(s[2]) / 13
+            let width = s[1] == 1 ? CGFloat(s[2]) / 10 : 1.9 + CGFloat(s[2]) / 20
             let points = stride(from: 3, to: s.count - 1, by: 2).enumerated().map { i, k in
                 PKStrokePoint(location: CGPoint(x: CGFloat(s[k]) / 10, y: CGFloat(s[k + 1]) / 10), timeOffset: Double(i) * 0.02,
                               size: CGSize(width: width, height: width), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)

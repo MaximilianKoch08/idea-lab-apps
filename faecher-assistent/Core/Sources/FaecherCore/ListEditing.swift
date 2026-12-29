@@ -34,10 +34,37 @@ public enum ListEditing {
         }
         var d = 0
         while d < rest.length, d < 3, (48...57).contains(rest.character(at: d)) { d += 1 }
-        if d > 0, rest.length >= d + 2, rest.substring(with: NSRange(location: d, length: 2)) == ". " {
+        if d > 0, rest.length >= d + 2, rest.substring(with: NSRange(location: d, length: 2)) == ". ",
+           !startsWithMonth(rest.substring(from: d + 2)) {
             return Marker(kind: .number, indent: i, length: d + 2, number: Int(rest.substring(to: d)) ?? 1)
         }
         return nil
+    }
+
+    /// "3. Oktober 1990: Deutsche Einheit" is a date, not the third item.
+    static func startsWithMonth(_ s: String) -> Bool {
+        let word = s.prefix { $0.isLetter }.lowercased()
+        return ["januar", "jänner", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember",
+                "jan", "feb", "mär", "apr", "jun", "jul", "aug", "sep", "sept", "okt", "nov", "dez"].contains(word)
+    }
+
+    /// The items below the numbered line at `location` count on from it. Last line first, like `toggle`.
+    public static func renumber(_ text: String, after location: Int) -> [TextEdit] {
+        let ns = text as NSString
+        let first = line(in: ns, at: location)
+        guard let m = marker(in: ns.substring(with: first) as NSString), m.kind == .number else { return [] }
+        var edits: [TextEdit] = []
+        var number = m.number, at = first.location + first.length + 1
+        while at < ns.length {
+            let r = line(in: ns, at: at)
+            guard let next = marker(in: ns.substring(with: r) as NSString), next.kind == .number, next.indent == m.indent else { break }
+            number += 1
+            if next.number != number {
+                edits.append(TextEdit(range: NSRange(location: r.location + next.indent, length: next.length), replacement: "\(number). "))
+            }
+            at = r.location + r.length + 1
+        }
+        return edits.reversed()
     }
 
     /// The line around `location` without its line break.

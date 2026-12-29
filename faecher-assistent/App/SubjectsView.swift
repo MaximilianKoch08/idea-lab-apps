@@ -215,7 +215,6 @@ private struct SubjectRow: View {
 struct SubjectDetailSheets: ViewModifier {
     @Environment(Store.self) private var store
     let subject: Subject
-    @Binding var editingNote: Note?
     @Binding var editingDeadline: Deadline?
     @Binding var editingGrade: Grade?
     @Binding var editingSubject: Bool
@@ -229,7 +228,6 @@ struct SubjectDetailSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .noteViewer($editingNote)
             .sheet(item: $editingDeadline) { EditDeadlineView(deadline: $0) }
             .sheet(item: $editingGrade) { g in
                 GradeEditor(grade: g, isNew: isNew(g))
@@ -249,11 +247,10 @@ struct SubjectDetailView: View {
     /// nil until the student picks one: then the current Halbjahr (from the newest grade, or the date) is shown.
     @State private var pickedHalbjahr: Halbjahr?
     @State private var editingGrade: Grade?
-    @State private var editingNote: Note?
     @State private var editingDeadline: Deadline?
     @State private var importRequest: NoteImportKind?
     @State private var editingSubject = false
-    @State private var deletingNotebook: Note?
+    @State private var deletingNote: Note?
 
     init(subject: Subject, initialPart: Part = .fragen) {
         self.subject = subject
@@ -277,7 +274,7 @@ struct SubjectDetailView: View {
 
     /// Split out of `body`: as one expression the Swift compiler gave up type-checking it.
     private var sheets: SubjectDetailSheets {
-        SubjectDetailSheets(subject: subject, editingNote: $editingNote, editingDeadline: $editingDeadline,
+        SubjectDetailSheets(subject: subject, editingDeadline: $editingDeadline,
                             editingGrade: $editingGrade, editingSubject: $editingSubject)
     }
 
@@ -360,11 +357,11 @@ struct SubjectDetailView: View {
     }
 
     private func addTypedNote() {
-        editingNote = Note(subjectID: subject.id, title: "", body: "", addedAt: store.now, source: .typed)
+        store.openNote = Note(subjectID: subject.id, title: "", body: "", addedAt: store.now, source: .typed)
     }
 
     private func addNotebook(_ paper: PaperStyle) {
-        editingNote = store.addNotebook(subject: subject.id, paper: paper)
+        store.openNote = store.addNotebook(subject: subject.id, paper: paper)
     }
 
     private func addGrade() {
@@ -384,7 +381,7 @@ struct SubjectDetailView: View {
         let title = name.pathExtension.lowercased() == "pdf" ? name.deletingPathExtension : name as String
         _ = p.loadDataRepresentation(forTypeIdentifier: UTType.pdf.identifier) { data, _ in
             guard let data else { return }
-            Task { @MainActor in editingNote = store.addNotebook(subject: subject.id, pdf: data, title: title) }
+            Task { @MainActor in store.openNote = store.addNotebook(subject: subject.id, pdf: data, title: title) }
         }
         return true
     }
@@ -419,23 +416,23 @@ struct SubjectDetailView: View {
                 .listRowBackground(Palette.card)
             }
             ForEach(notes) { n in
-                Button { editingNote = n } label: { NoteRow(note: n) }
+                Button { store.openNote = n } label: { NoteRow(note: n) }
                     .listRowBackground(Palette.card)
             }
             .onDelete { idx in
                 guard let n = idx.first.map({ notes[$0] }) else { return }
-                if n.isNotebook { deletingNotebook = n } else { store.deleteNote(n.id) }
+                deletingNote = n
             }
         }
         .scrollContentBackground(.hidden)
         .onDrop(of: [.pdf], isTargeted: nil, perform: dropPDF)
-        .confirmationDialog(deletingNotebook.map { "„\($0.title)“ löschen?" } ?? "",
-                            isPresented: Binding(get: { deletingNotebook != nil }, set: { if !$0 { deletingNotebook = nil } }),
-                            titleVisibility: .visible, presenting: deletingNotebook) { n in
-            Button("Heft löschen", role: .destructive) { store.deleteNote(n.id) }
+        .confirmationDialog(deletingNote.map { "„\($0.title.isEmpty ? "Ohne Titel" : $0.title)“ löschen?" } ?? "",
+                            isPresented: Binding(get: { deletingNote != nil }, set: { if !$0 { deletingNote = nil } }),
+                            titleVisibility: .visible, presenting: deletingNote) { n in
+            Button(n.isNotebook ? "Heft löschen" : "Notiz löschen", role: .destructive) { store.deleteNote(n.id) }
             Button("Abbrechen", role: .cancel) {}
         } message: { n in
-            Text(n.pageCount == 1 ? "Die Seite und alles, was darauf steht, ist dann weg." : "Alle \(n.pageCount ?? 0) Seiten sind dann weg.")
+            Text(!n.isNotebook ? "Das lässt sich nicht rückgängig machen." : n.pageCount == 1 ? "Die Seite und alles, was darauf steht, ist dann weg." : "Alle \(n.pageCount ?? 0) Seiten sind dann weg.")
         }
     }
 }

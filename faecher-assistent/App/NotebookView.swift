@@ -4,61 +4,83 @@ import SwiftUI
 import FaecherCore
 
 /// Pictures and PDFs of notebook pages.
-@MainActor
 enum PageRenderer {
+    @MainActor
     static func image(_ page: NotebookPage, note: UUID, ink: InkStore, width: CGFloat, scale: CGFloat) -> UIImage {
         let size = CGSize(width: page.width, height: page.height), z = width / size.width
+        var drawing: PKDrawing?
+        if case let .drawing(d) = ink.load(page: page.id, note: note) { drawing = d }
+        let print = page.pdfPage.flatMap { ink.pdf(note: note)?.page(at: $0) }
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
         return UIGraphicsImageRenderer(size: CGSize(width: width, height: size.height * z), format: format).image { r in
             r.cgContext.scaleBy(x: z, y: z)
-            draw(page, note: note, ink: ink, in: r.cgContext, vectorPDF: false, inkScale: max(z * scale, 0.5))
+            draw(page, drawing: drawing, print: print, in: r.cgContext, forPaper: false, inkScale: max(z * scale, 0.5))
         }
     }
 
-    /// The whole notebook as a PDF file in the temporary folder: paper, PDF, strokes and typed text.
-    static func pdf(_ note: Note, ink: InkStore) -> URL? {
-        guard let book = note.notebook else { return nil }
+    enum ExportProblem: Error { case unreadablePage(Int), failed }
+
+    /// The whole notebook as a PDF file in the temporary folder: paper, PDF, strokes and typed text. Drawn away from
+    /// the main thread with its own copy of the PDF.
+    @MainActor
+    static func pdf(_ note: Note, ink: InkStore) async throws -> URL {
+        guard let pages = note.notebook?.pages else { throw ExportProblem.failed }
+        var drawings: [PKDrawing] = []
+        for (i, p) in pages.enumerated() {
+            // Better no PDF than one with a page silently missing its writing.
+            guard case let .drawing(d) = ink.load(page: p.id, note: note.id) else { throw ExportProblem.unreadablePage(i + 1) }
+            drawings.append(d)
+        }
+        let source = pages.contains { $0.pdfPage != nil } ? ink.pdfData(note: note.id) : nil
         let bad = CharacterSet(charactersIn: "/\\:?%*|\"<>\n")
         let name = note.title.components(separatedBy: bad).joined(separator: " ").trimmingCharacters(in: .whitespaces)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent((name.isEmpty ? "Heft" : String(name.prefix(80))) + ".pdf")
-        do {
-            try UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: NotebookPage.a4.width, height: NotebookPage.a4.height)).writePDF(to: url) { r in
-                for p in book.pages {
+        let strokes = drawings
+        return try await Task.detached(priority: .userInitiated) {
+            let document = source.flatMap { PDFDocument(data: $0) }
+            let first = CGRect(x: 0, y: 0, width: NotebookPage.a4.width, height: NotebookPage.a4.height)
+            try UIGraphicsPDFRenderer(bounds: first).writePDF(to: url) { r in
+                for (p, d) in zip(pages, strokes) {
                     autoreleasepool {
                         r.beginPage(withBounds: CGRect(x: 0, y: 0, width: p.width, height: p.height), pageInfo: [:])
-                        draw(p, note: note.id, ink: ink, in: r.cgContext, vectorPDF: true, inkScale: 3)
+                        draw(p, drawing: d, print: p.pdfPage.flatMap { document?.page(at: $0) }, in: r.cgContext, forPaper: true, inkScale: 3)
                     }
                 }
             }
             return url
-        } catch { return nil }
+        }.value
     }
 
-    private static func draw(_ page: NotebookPage, note: UUID, ink: InkStore, in c: CGContext, vectorPDF: Bool, inkScale: CGFloat) {
+    /// Turned pages and cropped ones go through a picture; everything else is drawn as text and lines.
+    static func drawsDirectly(_ p: PDFPage) -> Bool { p.rotation == 0 && p.bounds(for: .cropBox).origin == .zero }
+
+    static func drawPDF(_ p: PDFPage, area: CGRect, in c: CGContext) {
+        let box = p.bounds(for: .cropBox)
+        c.saveGState()
+        c.translateBy(x: 0, y: area.height)
+        c.scaleBy(x: area.width / box.width, y: -area.height / box.height)
+        p.draw(with: .cropBox, to: c)
+        c.restoreGState()
+    }
+
+    private static func draw(_ page: NotebookPage, drawing: PKDrawing?, print: PDFPage?, in c: CGContext, forPaper: Bool, inkScale: CGFloat) {
         let area = CGRect(x: 0, y: 0, width: page.width, height: page.height)
-        c.setFillColor((vectorPDF ? UIColor.white : PaperView.color).cgColor)
+        c.setFillColor((forPaper ? UIColor.white : PaperView.color).cgColor)
         c.fill(area)
-        if let index = page.pdfPage, let p = ink.pdf(note: note)?.page(at: index) {
-            let box = p.bounds(for: .cropBox)
-            if vectorPDF, p.rotation == 0 {
-                // The original text and lines, not a picture of them.
-                c.saveGState()
-                c.translateBy(x: 0, y: area.height)
-                c.scaleBy(x: area.width / box.width, y: -area.height / box.height)
-                p.draw(with: .cropBox, to: c)
-                c.restoreGState()
+        if let print {
+            if forPaper, drawsDirectly(print) {
+                drawPDF(print, area: area, in: c)
             } else {
-                let px = vectorPDF ? 3 : inkScale
-                p.thumbnail(of: CGSize(width: area.width * px, height: area.height * px), for: .cropBox).draw(in: area)
+                print.thumbnail(of: CGSize(width: area.width * inkScale, height: area.height * inkScale), for: .cropBox).draw(in: area)
             }
-        } else {
+        } else if page.pdfPage == nil {
             PaperView.draw(page.paper, size: area.size, in: c)
         }
-        if case let .drawing(d) = ink.load(page: page.id, note: note), !d.strokes.isEmpty {
+        if let drawing, !drawing.strokes.isEmpty {
             UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
-                d.image(from: area, scale: inkScale).draw(in: area)
+                drawing.image(from: area, scale: inkScale).draw(in: area)
             }
         }
         for t in page.texts {
@@ -76,7 +98,14 @@ struct NotebookView: View {
     @Environment(\.horizontalSizeClass) private var width
     let noteID: UUID
     /// Screenshot scene only.
-    var startZoom: CGFloat? = nil
+    let startZoom: CGFloat?
+
+    init(noteID: UUID, startZoom: CGFloat? = nil) {
+        self.noteID = noteID
+        self.startZoom = startZoom
+        // Where the student was last.
+        _pageID = State(initialValue: UserDefaults.standard.string(forKey: Self.lastPageKey(noteID)).flatMap(UUID.init(uuidString:)))
+    }
 
     @State private var session = NotebookSession()
     @State private var pageID: UUID?
@@ -87,7 +116,17 @@ struct NotebookView: View {
     @State private var showReading = false
     @State private var deletingPage: NotebookPage?
     @State private var export: ExportFile?
+    @State private var isExporting = false
+    @State private var showGrid = false
     @State private var problem: String?
+
+    /// iPad: 0 until an Apple Pencil touches a page (a finger writes), then 2, only the Pencil writes. 1: chosen in
+    /// the menu, both write.
+    @AppStorage("heft.finger") private var finger = 0
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    private var fingerWrites: Bool { !isPad || finger != 2 }
+
+    static func lastPageKey(_ note: UUID) -> String { "heft.seite.\(note.uuidString)" }
 
     private var note: Note? { store.note(noteID) }
     private var pages: [NotebookPage] { note?.notebook?.pages ?? [] }
@@ -104,7 +143,15 @@ struct NotebookView: View {
                 .toolbarBackground(.visible, for: .navigationBar)
         }
         .modifier(dialogs)
-        .onChange(of: pageID) { store.readPendingPages() }
+        .sheet(isPresented: $showGrid) {
+            PageGrid(noteID: noteID, pages: pages, current: page?.id) { pageID = $0; showGrid = false }
+        }
+        .onChange(of: pageID) {
+            store.readPendingPages()
+            let near = [index - 1, index, index + 1].filter(pages.indices.contains).map { pages[$0].id }
+            store.ink.trim(keeping: Set(near))
+            if store.canPersist, let pageID { UserDefaults.standard.set(pageID.uuidString, forKey: Self.lastPageKey(noteID)) }
+        }
         .onDisappear {
             store.savePending()
             store.readPendingPages()
@@ -124,6 +171,11 @@ struct NotebookView: View {
                     if !isWide { pageLine }
                     canvas(page)
                 }
+                .overlay {
+                    if isExporting {
+                        ProgressView("PDF wird erstellt …").padding(20).background(Palette.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                }
             }
         } else {
             ContentUnavailableView("Dieses Heft gibt es nicht mehr", systemImage: "book.closed")
@@ -136,8 +188,11 @@ struct NotebookView: View {
             Button { turn(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 36) }
                 .disabled(index == 0).accessibilityLabel("Vorige Seite")
             Spacer(minLength: 0)
-            Text("\(note?.title ?? "") · Seite \(index + 1) von \(pages.count)")
-                .font(.footnote).foregroundStyle(Palette.muted).lineLimit(1).monospacedDigit()
+            Button { showGrid = true } label: {
+                Text("\(note?.title ?? "") · Seite \(index + 1) von \(pages.count)")
+                    .font(.footnote).foregroundStyle(Palette.muted).lineLimit(1).monospacedDigit()
+            }
+            .accessibilityHint("Alle Seiten zeigen")
             Spacer(minLength: 0)
             Button { turn(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 36) }
                 .disabled(index + 1 >= pages.count).accessibilityLabel("Nächste Seite")
@@ -146,16 +201,19 @@ struct NotebookView: View {
     }
 
     private func canvas(_ page: NotebookPage) -> some View {
-        PageCanvas(page: page, pdfImage: store.ink.pdfImage(page: page, note: noteID), session: session,
+        PageCanvas(page: page, pdfImage: store.ink.pdfImage(page: page, note: noteID),
+                   pdfPage: page.pdfPage.flatMap { store.ink.pdf(note: noteID)?.page(at: $0) }, session: session,
                    load: { store.ink.load(page: page.id, note: noteID) },
-                   isTyping: isTyping, canWrite: !store.isReadOnly, startZoom: startZoom,
+                   isTyping: isTyping, canWrite: !store.isReadOnly, fingerWrites: fingerWrites, startZoom: startZoom,
                    onInk: { store.inkChanged($0, page: page.id, note: noteID) },
                    onTexts: { texts in store.editNotebook(noteID) { b in
                        if let i = b.index(of: page.id) { b.pages[i].texts = texts }
                    } },
-                   onTurn: { turn($0) })
+                   onTurn: { swipe($0) },
+                   onPencil: { if isPad, finger == 0 { finger = 2 } })
             .id(page.id)
             .ignoresSafeArea(.container, edges: .bottom)
+            .ignoresSafeArea(.keyboard)
             .overlay(alignment: .top) { unreadableNotice(page) }
     }
 
@@ -180,11 +238,22 @@ struct NotebookView: View {
                     .accessibilityLabel(showPages ? "Seitenleiste ausblenden" : "Seitenleiste zeigen")
             }
         }
-        ToolbarItem(placement: .principal) { if isWide { titleButton } }
+        ToolbarItem(placement: .principal) {
+            if isWide {
+                HStack(spacing: 10) {
+                    Button { turn(-1) } label: { Image(systemName: "chevron.left") }.disabled(index == 0).accessibilityLabel("Vorige Seite")
+                    titleButton
+                    Button { turn(1) } label: { Image(systemName: "chevron.right") }.disabled(index + 1 >= pages.count).accessibilityLabel("Nächste Seite")
+                }
+            }
+        }
         ToolbarItemGroup(placement: .topBarTrailing) {
             // On the iPad the pen palette has its own undo and redo.
             if !isWide || isTyping {
                 Button { session.undo() } label: { Image(systemName: "arrow.uturn.backward") }.accessibilityLabel("Rückgängig")
+            }
+            if isWide, isTyping {
+                Button { session.redo() } label: { Image(systemName: "arrow.uturn.forward") }.accessibilityLabel("Wiederholen")
             }
             Button { isTyping.toggle() } label: {
                 Image(systemName: isTyping ? "pencil.tip.crop.circle" : "character.textbox")
@@ -224,7 +293,7 @@ struct NotebookView: View {
             if !store.isReadOnly { editItems }
             Section {
                 Button { showReading = true } label: { Label("Das liest der Assistent", systemImage: "text.viewfinder") }
-                Button { share() } label: { Label("Als PDF teilen", systemImage: "square.and.arrow.up") }
+                Button { share() } label: { Label("Als PDF teilen", systemImage: "square.and.arrow.up") }.disabled(isExporting)
             }
         } label: { Image(systemName: "ellipsis.circle") }
         .accessibilityLabel("Mehr")
@@ -234,6 +303,7 @@ struct NotebookView: View {
     private var editItems: some View {
         Section {
             if !isWide {
+                Button { session.redo() } label: { Label("Wiederholen", systemImage: "arrow.uturn.forward") }
                 Button { newTitle = note?.title ?? ""; renaming = true } label: { Label("Umbenennen", systemImage: "pencil") }
             }
             if let page, page.pdfPage == nil {
@@ -241,6 +311,9 @@ struct NotebookView: View {
                     ForEach(PaperStyle.allCases, id: \.self) { Text($0.label).tag($0) }
                 } label: { Label("Papier", systemImage: "squareshape.split.3x3") }
                     .pickerStyle(.menu)
+            }
+            if isPad {
+                Toggle(isOn: Binding(get: { fingerWrites }, set: { finger = $0 ? 1 : 2 })) { Label("Mit dem Finger schreiben", systemImage: "hand.draw") }
             }
             Button { duplicate() } label: { Label("Seite duplizieren", systemImage: "plus.square.on.square") }
             Button(role: .destructive) { deletingPage = page } label: { Label("Seite löschen", systemImage: "trash") }
@@ -259,6 +332,15 @@ struct NotebookView: View {
     private func turn(_ step: Int) {
         let to = index + step
         if pages.indices.contains(to) { pageID = pages[to].id }
+    }
+
+    /// Swiping on past the last page adds one, but never a second empty one.
+    private func swipe(_ step: Int) {
+        if step > 0, index + 1 == pages.count, let page, !store.isReadOnly {
+            if !store.isEmpty(page, note: noteID) { addPage(nil) }
+        } else {
+            turn(step)
+        }
     }
 
     private func addPage(_ paper: PaperStyle?) {
@@ -280,8 +362,18 @@ struct NotebookView: View {
     }
 
     private func share() {
-        guard let note else { return }
-        if let url = PageRenderer.pdf(note, ink: store.ink) { export = ExportFile(url: url) } else { problem = "Das PDF ließ sich nicht erstellen." }
+        guard let note, !isExporting else { return }
+        isExporting = true
+        Task {
+            defer { isExporting = false }
+            do {
+                export = ExportFile(url: try await PageRenderer.pdf(note, ink: store.ink))
+            } catch PageRenderer.ExportProblem.unreadablePage(let n) {
+                problem = "Seite \(n) lässt sich gerade nicht lesen. Damit im PDF nichts fehlt, versuch es später noch einmal."
+            } catch {
+                problem = "Das PDF ließ sich nicht erstellen. Ist genug Speicher frei?"
+            }
+        }
     }
 
     private var dialogs: NotebookDialogs {
@@ -352,7 +444,9 @@ private struct ReadingSheet: View {
     let number: Int
 
     var body: some View {
-        let page = store.note(noteID)?.notebook?.pages.first { $0.id == pageID }
+        let note = store.note(noteID)
+        let page = note?.notebook?.pages.first { $0.id == pageID }
+        let text = note?.text(ofPage: number - 1) ?? ""
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -360,7 +454,7 @@ private struct ReadingSheet: View {
                         .font(.footnote).foregroundStyle(Palette.muted)
                     if page?.needsReading == true {
                         HStack(spacing: 10) { ProgressView(); Text("Seite wird gelesen …").foregroundStyle(Palette.muted) }
-                    } else if let text = page?.readableText, !text.isEmpty {
+                    } else if !text.isEmpty {
                         Text(text).textSelection(.enabled).foregroundStyle(Palette.ink)
                     } else {
                         Text("Auf dieser Seite steht noch nichts Lesbares.").foregroundStyle(Palette.muted)
@@ -374,7 +468,7 @@ private struct ReadingSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
         }
-        .task { store.readPendingPages() }
+        .task { await store.finishReading(atMost: .seconds(20)) }
     }
 }
 
@@ -408,6 +502,33 @@ private struct PageStrip: View {
             .frame(width: 132)
             .background(Palette.paper)
             .onChange(of: current) { withAnimation { proxy.scrollTo(current) } }
+        }
+    }
+}
+
+/// All pages at a glance (iPhone, where there is no strip).
+private struct PageGrid: View {
+    @Environment(\.dismiss) private var dismiss
+    let noteID: UUID
+    let pages: [NotebookPage]
+    let current: UUID?
+    let pick: (UUID) -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 12)], spacing: 20) {
+                    ForEach(Array(pages.enumerated()), id: \.element.id) { i, p in
+                        Button { pick(p.id) } label: { PageThumb(noteID: noteID, page: p, number: i + 1, isCurrent: p.id == current) }
+                            .buttonStyle(.plain)
+                    }
+                }
+                .padding(16)
+            }
+            .background(Palette.paper)
+            .navigationTitle("Seiten")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
         }
     }
 }

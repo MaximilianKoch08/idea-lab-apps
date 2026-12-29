@@ -9,7 +9,7 @@ public enum FollowUp {
     static let openers: Set<String> = ["und", "aber", "oder", "also", "warum", "wieso", "weshalb", "nochmal", "genauer", "wozu"]
     static let references: Set<String> = [
         "dabei", "damit", "davon", "dafür", "dazu", "daran", "daraus", "dadurch", "darin", "darauf", "dagegen",
-        "es", "ihn", "ihm", "ihr", "ihre", "ihren", "dessen", "deren", "dies", "hier", "dort",
+        "ihn", "ihm", "ihr", "ihre", "ihren", "dessen", "deren", "dies", "hier", "dort",
     ]
     /// Pronouns, unless a noun follows ("das Optimum").
     static let articles: Set<String> = ["das", "der", "die", "den", "dem", "dieser", "diese", "dieses", "diesen", "diesem"]
@@ -30,6 +30,8 @@ public enum FollowUp {
         guard content <= 3 else { return false }
         let words = question.components(separatedBy: CharacterSet.letters.union(.decimalDigits).inverted).filter { !$0.isEmpty }
         if let first = words.first, openers.contains(first.lowercased()) { return true }
+        // "Wie berechnet man es?", but not "Welche Vitamine gibt es?".
+        if words.count > 1, words.last?.lowercased() == "es", !["gibt", "gab", "geht", "ging"].contains(words[words.count - 2].lowercased()) { return true }
         for (i, w) in words.enumerated() {
             let low = w.lowercased()
             if references.contains(low) { return true }

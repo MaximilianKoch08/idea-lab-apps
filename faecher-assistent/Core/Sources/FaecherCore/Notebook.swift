@@ -83,13 +83,20 @@ public struct NotebookPage: Codable, Hashable, Identifiable, Sendable {
         self.needsReading = needsReading
     }
 
-    /// Everything readable on the page: the PDF first, then typed text from top to bottom, then the handwriting.
-    public var readableText: String {
+    /// Typed text from top to bottom, then the handwriting. Taken as written: no line is dropped here, a lone
+    /// "1789" or "Aufgabe 2" on every page is what the student wrote.
+    var writtenLines: [String] {
         let typed = texts.sorted { ($0.y, $0.x) < ($1.y, $1.x) }.map(\.text)
-        return ([pdfText] + typed + [handwriting])
-            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            .joined(separator: "\n")
+        return (typed + [handwriting]).flatMap(NotebookPage.lines)
     }
+
+    static func lines(_ s: String) -> [String] {
+        s.components(separatedBy: .newlines).map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }.filter { !$0.isEmpty }
+    }
+
+    /// Nothing written, typed or printed on it as far as this file knows (strokes that say nothing readable count
+    /// as `needsReading` until they were read).
+    public var looksEmpty: Bool { texts.isEmpty && handwriting.isEmpty && pdfPage == nil && !needsReading }
 }
 
 public struct Notebook: Codable, Hashable, Sendable {
@@ -135,7 +142,7 @@ public struct Notebook: Codable, Hashable, Sendable {
     @discardableResult
     public mutating func setReading(_ id: UUID, handwriting: String, pdfText: String?, stillCurrent: Bool = true) -> Bool {
         guard let i = index(of: id), stillCurrent else { return false }
-        pages[i].handwriting = TextCleanup.cleanLines(handwriting).joined(separator: "\n")
+        pages[i].handwriting = NotebookPage.lines(handwriting).joined(separator: "\n")
         if let pdfText { pages[i].pdfText = pdfText }
         pages[i].needsReading = false
         return true
@@ -149,9 +156,17 @@ extension Note {
     /// it like any other note and can cite "Heft Analysis, S. 4". Call after every change to `notebook`.
     public mutating func syncNotebookText() {
         guard let notebook else { return }
-        let cleaned = TextCleanup.clean(pages: notebook.pages.map(\.readableText))
-        body = cleaned.text
-        pageStarts = cleaned.pageStarts
+        // Page numbers and repeated headers are only taken out of the PDF's own text.
+        let printed = TextCleanup.clean(pages: notebook.pages.map(\.pdfText))
+        let printedLines = printed.text.isEmpty ? [] : printed.text.components(separatedBy: "\n")
+        var all: [String] = [], starts: [Int] = []
+        for (i, page) in notebook.pages.enumerated() {
+            starts.append(all.count)
+            let from = printed.pageStarts[i], to = i + 1 < printed.pageStarts.count ? printed.pageStarts[i + 1] : printedLines.count
+            all += printedLines[from..<max(from, to)] + page.writtenLines
+        }
+        body = all.joined(separator: "\n")
+        pageStarts = starts
         pageCount = notebook.pages.count
     }
 
@@ -160,6 +175,13 @@ extension Note {
         n.notebook = Notebook(pages: [NotebookPage(paper: paper)])
         n.syncNotebookText()
         return n
+    }
+
+    /// The lines of `body` that come from one page: exactly what the search and the assistant see of it.
+    public func text(ofPage index: Int) -> String {
+        guard let starts = pageStarts, starts.indices.contains(index), !body.isEmpty else { return "" }
+        let lines = body.components(separatedBy: "\n"), end = index + 1 < starts.count ? starts[index + 1] : lines.count
+        return starts[index] < end ? lines[starts[index]..<min(end, lines.count)].joined(separator: "\n") : ""
     }
 
     public var isNotebook: Bool { notebook != nil }

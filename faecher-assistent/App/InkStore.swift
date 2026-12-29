@@ -65,7 +65,7 @@ final class InkStore {
         return ok
     }
 
-    /// Lets go of pages that are safely on disk, so a thick notebook does not stay in memory.
+    /// Lets go of pages that are safely on disk: one PDF page is about 18 MB, a script has a hundred of them.
     func trim(keeping pages: Set<UUID>) {
         guard root != nil else { return }
         for id in drawings.keys where !pages.contains(id) && unsaved[id] == nil { drawings[id] = nil }
@@ -109,6 +109,12 @@ final class InkStore {
               let d = PDFDocument(data: raw) else { return nil }
         documents[note] = d
         return d
+    }
+
+    /// The file itself, for reading and exporting away from the main thread.
+    func pdfData(note: UUID) -> Data? {
+        if let url = folder(note)?.appendingPathComponent("vorlage.pdf"), let raw = try? Data(contentsOf: url, options: .mappedIfSafe) { return raw }
+        return documents[note]?.dataRepresentation()
     }
 
     /// The PDF page as a picture, three pixels per point: sharp when zoomed in, and only pages in view are kept.
