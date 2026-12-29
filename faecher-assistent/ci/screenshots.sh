@@ -109,7 +109,7 @@ PY
     done
     ls -l shots/$SHOT-stress-* | awk '{print $5, $NF}'
   elif [[ "$scene" =~ ^(heft|notiz|daneben|dateien) ]]; then
-    shoot "$scene" 9 -screenshotScene "$scene" -heft.finger $([ "$SHOT" = ipad ] && echo 2 || echo 1)
+    shoot "$scene" 14 -screenshotScene "$scene" -heft.finger $([ "$SHOT" = ipad ] && echo 2 || echo 1)
   else
     shoot "$scene" 5 -screenshotScene "$scene"
   fi
