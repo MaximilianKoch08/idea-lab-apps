@@ -139,7 +139,7 @@ final class OfficeTextTests: XCTestCase {
         let slides = (1...3).map { "Folie \($0) zur Weimarer Republik" }
         XCTAssertEqual(TextCleanup.clean(pages: slides, headers: false).pageStarts, [0, 1, 2])
         XCTAssertEqual(TextCleanup.clean(pages: slides).text, slides.joined(separator: "\n"))
-        XCTAssertEqual(TextCleanup.clean(pages: ["Kopf 1\na", "Kopf 2\nb", "Kopf 3\nc"]).text, "a\nb\nc")
+        XCTAssertEqual(TextCleanup.clean(pages: ["Kopf, Seite 1\na", "Kopf, Seite 2\nb", "Kopf, Seite 3\nc"]).text, "a\nb\nc")
     }
 
     func testBrokenFilesAreRefusedNotCrashing() {
@@ -166,9 +166,10 @@ final class SecondLookTests: XCTestCase {
         func searchWords(instructions: String, prompt: String) async throws -> [String] { asked.append(prompt); return words }
     }
     private let s = Subject(name: "Mathe", colorIndex: 0, aliases: [])
+    private let ids = [UUID(), UUID()]
     private var notes: [Note] {
-        [Note(subjectID: s.id, title: "Heft", body: "Die Steigung der Tangente ist die Ableitung an dieser Stelle."),
-         Note(subjectID: s.id, title: "Stochastik", body: "Ein Baumdiagramm zeigt alle Pfade.")]
+        [Note(id: ids[0], subjectID: s.id, title: "Heft", body: "Die Steigung der Tangente ist die Ableitung an dieser Stelle."),
+         Note(id: ids[1], subjectID: s.id, title: "Stochastik", body: "Ein Baumdiagramm zeigt alle Pfade.")]
     }
     private func ask(_ q: String, _ m: Model) async -> TutorReply { await GroundedTutor(generator: m).reply(to: q, subject: s, notes: notes, deadlines: [], now: Date()) }
 
@@ -177,7 +178,9 @@ final class SecondLookTests: XCTestCase {
         let r = await ask("Wie steil verläuft der Graph?", m)
         XCTAssertEqual(r.origin, .model)
         XCTAssertEqual(r.read, ReadReport(files: 1, allFiles: 2, words: 10, allWords: 15, lookedTwice: true))
-        XCTAssertEqual(r.read?.line, "Gelesen: 1 von 2 Dateien, 10 von 15 Wörtern, zwei Suchläufe")
+        XCTAssertEqual(r.read?.line(byModel: true), "Gelesen: 1 von 2 Dateien, 10 von 15 Wörtern")
+        XCTAssertEqual(r.read?.line(byModel: false), "Durchsucht: alle 2 Dateien")
+        XCTAssertEqual(r.refs, [SourceRef(note: notes[0].id)])
         // Only names of files are shown for this, never what is in them.
         XCTAssertTrue(m.asked[0].contains("- Stochastik"))
         XCTAssertFalse(m.asked[0].contains("Baumdiagramm"))
@@ -193,7 +196,7 @@ final class SecondLookTests: XCTestCase {
         let b = Model([.text(GroundedPrompt.notCoveredMarker), .text(GroundedPrompt.notCoveredMarker)], words: ["Baumdiagramm"])
         let r2 = await ask("Was ist die Tangente eines Kreises?", b)
         XCTAssertEqual(b.prompts.count, 2)
-        XCTAssertTrue(r2.text.hasPrefix("Die Antwort steht so nicht in deinen Dateien."), r2.text)
+        XCTAssertTrue(r2.text.hasPrefix("In den passenden Stellen steht die Antwort so nicht."), r2.text)
         // Nothing found, no other words: says so.
         let c = Model([], words: [])
         let r3 = await ask("Wer war Napoleon?", c)
@@ -253,5 +256,72 @@ final class PageStackTests: XCTestCase {
         XCTAssertNil(SourceLink.find("Heft, S. 3", in: [a, b])?.page)
         XCTAssertEqual(SourceLink.find("[1] Heft, S. 3, S. 12", in: [a, b])?.page, 12)
         XCTAssertNil(SourceLink.find("Gelöscht, S. 1", in: [a, b]))
+    }
+}
+
+
+final class CriticTests: XCTestCase {
+    private let s = Subject(name: "Mathe", colorIndex: 0, aliases: [])
+
+    func testTwoFilesWithTheSameNameStayApart() async {
+        let a = Note(subjectID: s.id, title: "Scan vom 10.12.", body: "Die Kettenregel gilt für verkettete Funktionen.")
+        let b = Note(subjectID: s.id, title: "Scan vom 10.12.", body: "Seite eins\nZur Kettenregel gibt es drei Aufgaben.", pageCount: 2, pageStarts: [0, 1])
+        let r = NotesSearchTutor().notesReply(to: "Was ist die Kettenregel?", subject: s, notes: [a, b])
+        XCTAssertEqual(Set(r.refs), [SourceRef(note: a.id), SourceRef(note: b.id, page: 2)])
+        XCTAssertEqual(r.sources.count, r.refs.count)
+        let old = try? JSONDecoder().decode(ChatMessage.self, from: JSONEncoder().encode(ChatMessage(subjectID: s.id, role: .tutor, text: "x", refs: r.refs)))
+        XCTAssertEqual(old?.refs, r.refs)
+    }
+
+    func testStellenIsNotTheStelle() async {
+        let n = Note(subjectID: s.id, title: "Heft", body: "Tangentengleichung\nTangente an den Graphen im Punkt P\nt(x) = f'(a) · (x − a) + f(a)\n2. Steigung an der Stelle 1: f'(1) = 1")
+        let r = NotesSearchTutor().notesReply(to: "Wie stelle ich die Gleichung der Tangente auf?", subject: s, notes: [n])
+        XCTAssertFalse(r.text.contains("Stelle 1"), r.text)
+        XCTAssertTrue(r.text.contains("t(x) = f'(a)"), r.text)
+        XCTAssertTrue(NotesSearchTutor.queryTerms("Was ist die Steigung an der Stelle 1?").contains(NotesSearchTutor.stem("stelle")))
+    }
+
+    func testNumberedHeadingsStayPageNumbersGo() {
+        let sheets = (1...4).map { "Übungsblatt \($0): Tangenten\nAufgabe 1\nLeite f\($0) ab.\nHerr Albrecht, Blatt \($0)" }
+        XCTAssertEqual(TextCleanup.clean(pages: sheets).text.components(separatedBy: "\n").first, "Übungsblatt 1: Tangenten")
+        XCTAssertFalse(TextCleanup.clean(pages: sheets).text.contains("Albrecht"))
+        let slides = (1...4).map { "Analysis Q1 Folie \($0)\nInhalt \($0) a\nmehr\nund mehr" }
+        XCTAssertFalse(TextCleanup.clean(pages: slides).text.contains("Folie"))
+        let same = (1...4).map { "Gymnasium Neuss\nThema \($0) genau" }
+        XCTAssertFalse(TextCleanup.clean(pages: same).text.contains("Gymnasium"))
+    }
+
+    func testAllPagesAreCounted() {
+        let n = Note(subjectID: s.id, title: "Skript", body: Array(repeating: "Vektor hier", count: 40).joined(separator: "\n"), pageCount: 40, pageStarts: Array(0..<40))
+        let few = FileSearch.hits("vektor", in: [n])
+        XCTAssertEqual(few.map(\.page), [1, 2, 3])
+        XCTAssertEqual(few.map(\.more), [0, 0, 37])
+        XCTAssertEqual(FileSearch.hits("vektor", in: [n], whole: [n.id]).count, 40)
+    }
+
+    func testTrash() throws {
+        let now = Date()
+        var d = AppData(subjects: [s], notes: [Note(subjectID: s.id, title: "Heft", body: "a")])
+        let id = d.notes[0].id
+        d.trashNote(id, at: now)
+        XCTAssertTrue(d.notes.isEmpty)
+        d = try AppData.decode(d.encoded())
+        XCTAssertEqual(d.trash.map(\.note.title), ["Heft"])
+        XCTAssertEqual(d.emptyOldTrash(now: now.addingTimeInterval(29 * 86_400)), [])
+        d.restoreNote(id)
+        XCTAssertEqual(d.notes.map(\.id), [id])
+        d.trashNote(id, at: now)
+        XCTAssertEqual(d.emptyOldTrash(now: now.addingTimeInterval(31 * 86_400)), [id])
+        XCTAssertTrue(d.trash.isEmpty && d.notes.isEmpty)
+        // Files from before have no trash.
+        XCTAssertEqual(try AppData.decode(Data(#"{"subjects":[]}"#.utf8)).trash, [])
+    }
+
+    func testMovePage() {
+        var b = Notebook(pages: (0..<4).map { NotebookPage(handwriting: "\($0)") })
+        b.movePage(b.pages[2].id, by: -1)
+        XCTAssertEqual(b.pages.map(\.handwriting), ["0", "2", "1", "3"])
+        b.movePage(b.pages[0].id, by: 99)
+        XCTAssertEqual(b.pages.map(\.handwriting), ["2", "1", "3", "0"])
     }
 }

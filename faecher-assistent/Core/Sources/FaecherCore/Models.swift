@@ -182,9 +182,11 @@ public struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
     public var quotes: [String]?
     /// Tutor answers: how much of the subject's files was read for it. nil in older files.
     public var read: ReadReport?
+    /// Where each of `sources` leads: titles alone are not enough, two scans of one day have the same. nil in older files.
+    public var refs: [SourceRef]?
 
     public init(id: UUID = UUID(), subjectID: UUID, role: Role, text: String, sources: [String] = [], at: Date = Date(),
-                origin: ReplyOrigin? = nil, quotes: [String]? = nil, read: ReadReport? = nil) {
+                origin: ReplyOrigin? = nil, quotes: [String]? = nil, read: ReadReport? = nil, refs: [SourceRef]? = nil) {
         self.id = id
         self.subjectID = subjectID
         self.role = role
@@ -194,6 +196,18 @@ public struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
         self.origin = origin
         self.quotes = quotes
         self.read = read
+        self.refs = refs
+    }
+}
+
+/// A place in a file: which one, and which page (from 1).
+public struct SourceRef: Codable, Hashable, Sendable {
+    public var note: UUID
+    public var page: Int?
+
+    public init(note: UUID, page: Int? = nil) {
+        self.note = note
+        self.page = page
     }
 }
 
@@ -218,14 +232,15 @@ public struct ReadReport: Codable, Hashable, Sendable {
 
     static func words(_ s: String) -> Int { s.split(whereSeparator: \.isWhitespace).count }
 
-    /// "Gelesen: 3 Stellen …" in one line. nil when nothing was read.
-    public var line: String? {
+    /// Under an answer. The model really gets only a few places of the files; without it, the search went through all.
+    public func line(byModel: Bool) -> String? {
         guard files > 0, words > 0 else { return nil }
+        guard byModel else { return allFiles == 1 ? "Durchsucht: 1 Datei" : "Durchsucht: alle \(allFiles) Dateien" }
         func n(_ i: Int) -> String {
             let digits = String(i)
             return i < 10_000 ? digits : digits.dropLast(3) + "." + digits.suffix(3)
         }
         let what = allFiles == 1 ? "1 Datei" : "\(files) von \(allFiles) Dateien"
-        return "Gelesen: \(what), \(n(min(words, allWords))) von \(n(allWords)) Wörtern" + (lookedTwice ? ", zwei Suchläufe" : "")
+        return "Gelesen: \(what), \(n(min(words, allWords))) von \(n(allWords)) Wörtern"
     }
 }

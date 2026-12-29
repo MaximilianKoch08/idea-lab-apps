@@ -7,13 +7,13 @@ public struct GroundedPassage: Equatable, Sendable {
     /// "Folien Analysis, S. 4", or the note's title.
     public var citation: String
     /// The file it comes from.
-    public var noteID: UUID?
+    public var ref: SourceRef?
 
-    public init(number: Int, text: String, citation: String, noteID: UUID? = nil) {
+    public init(number: Int, text: String, citation: String, ref: SourceRef? = nil) {
         self.number = number
         self.text = text
         self.citation = citation
-        self.noteID = noteID
+        self.ref = ref
     }
 }
 
@@ -127,13 +127,14 @@ public struct GroundedPrompt: Equatable, Sendable {
             guard used + cost <= budget.promptTokens else { continue }
             used += cost
             for j in lo...hi { covered.insert(SegmentKey(note: s.note, index: j)) }
-            passages.append(GroundedPassage(number: passages.count + 1, text: sanitize(text), citation: citation, noteID: notes[s.note].id))
+            passages.append(GroundedPassage(number: passages.count + 1, text: sanitize(text), citation: citation,
+                                            ref: SourceRef(note: notes[s.note].id, page: NotesSearchTutor.page(note: notes[s.note], line: s.line))))
         }
         guard !passages.isEmpty else { return nil }
 
         let blocks = passages.map { "[\($0.number)] \(oneLine(sanitize($0.citation), max: 80))\n\($0.text)" }
         let prompt = ([header] + blocks + [asked]).joined(separator: "\n\n")
-        let read = ReadReport(files: Set(passages.compactMap(\.noteID)).count, allFiles: notes.count,
+        let read = ReadReport(files: Set(passages.compactMap(\.ref?.note)).count, allFiles: notes.count,
                               words: passages.reduce(0) { $0 + ReadReport.words($1.text) }, allWords: notes.reduce(0) { $0 + ReadReport.words($1.body) })
         return GroundedPrompt(instructions: instructions, prompt: prompt, passages: passages, question: q, read: read)
     }
@@ -219,7 +220,10 @@ extension NotesSearchTutor {
     /// "Folien Analysis, S. 4" when the note has several pages and a page map, else the title.
     static func citation(note: Note, line: Int) -> String {
         let title = note.title.isEmpty ? "Ohne Titel" : note.title
-        guard (note.pageCount ?? 0) > 1, let page = note.page(forLine: line) else { return title }
-        return "\(title), S. \(page)"
+        return page(note: note, line: line).map { "\(title), S. \($0)" } ?? title
+    }
+
+    static func page(note: Note, line: Int) -> Int? {
+        (note.pageCount ?? 0) > 1 ? note.page(forLine: line) : nil
     }
 }

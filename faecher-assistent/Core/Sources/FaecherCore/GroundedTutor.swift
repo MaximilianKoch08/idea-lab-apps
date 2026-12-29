@@ -87,7 +87,7 @@ public struct GroundedTutor: SubjectTutor {
         case .notCovered:
             if DateQuestion.classify(question) == .maybeDates { return await fallback(.notes) }
             return search.notesReply(to: question, subject: subject, notes: notes,
-                                     intro: "Die Antwort steht so nicht in deinen Dateien. Am nächsten kommt das hier:")
+                                     intro: "In den passenden Stellen steht die Antwort so nicht. Am nächsten kommt das hier:")
         }
     }
 
@@ -119,11 +119,11 @@ public struct GroundedTutor: SubjectTutor {
         }
         diagnose?(ModelDiagnosis(question: question, outcome: .checked(raw, verdict)))
         switch verdict {
-        case let .grounded(text, sources, quotes, dropped):
+        case let .grounded(text, sources, quotes, dropped, refs):
             let note = dropped.isEmpty ? "" : dropped.count == 1
                 ? "\n\n(Ein Satz ohne Beleg in deinen Dateien wurde weggelassen.)"
                 : "\n\n(\(dropped.count) Sätze ohne Beleg in deinen Dateien wurden weggelassen.)"
-            return .answered(TutorReply(text: text + note, sources: sources, quotes: quotes, origin: .model, read: prompt.read))
+            return .answered(TutorReply(text: text + note, sources: sources, quotes: quotes, origin: .model, read: prompt.read, refs: refs))
         case .notCovered: return .notCovered
         case .rejected: return .rejected
         }

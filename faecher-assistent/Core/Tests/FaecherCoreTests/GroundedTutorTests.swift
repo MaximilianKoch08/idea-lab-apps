@@ -132,7 +132,7 @@ final class GroundedAnswerTests: XCTestCase {
 
     func grounded(_ raw: String, file: StaticString = #filePath, line: UInt = #line) -> Parts? {
         let v = GroundedAnswer.check(raw, prompt: prompt())
-        guard case let .grounded(t, s, q, d) = v else { XCTFail("\(v)", file: file, line: line); return nil }
+        guard case let .grounded(t, s, q, d, _) = v else { XCTFail("\(v)", file: file, line: line); return nil }
         return (t, s, q, d)
     }
 
@@ -231,7 +231,7 @@ final class GroundedAnswerTests: XCTestCase {
     func testStructuredSentences() {
         let good = GroundedSentence(text: "Du rechnest äußere Ableitung mal innere Ableitung.", passages: [1])
         let bad = GroundedSentence(text: "Integrale misst man in Quadratmetern.", passages: [1])
-        guard case let .grounded(text, _, _, dropped) = GroundedAnswer.check([good, bad], prompt: prompt()) else { return XCTFail() }
+        guard case let .grounded(text, _, _, dropped, _) = GroundedAnswer.check([good, bad], prompt: prompt()) else { return XCTFail() }
         XCTAssertEqual(text, "Du rechnest äußere Ableitung mal innere Ableitung [1].")
         XCTAssertEqual(dropped.count, 1)
         XCTAssertEqual(GroundedAnswer.check([GroundedSentence](), prompt: prompt()), .notCovered)
@@ -241,7 +241,7 @@ final class GroundedAnswerTests: XCTestCase {
 
     func testIntervalFromTheNotesIsNotACitation() {
         let raw = "Im Intervall [1, 3] steigt f streng monoton [4]."
-        guard case let .grounded(text, sources, _, _) = GroundedAnswer.check(raw, prompt: prompt()) else { return XCTFail() }
+        guard case let .grounded(text, sources, _, _, _) = GroundedAnswer.check(raw, prompt: prompt()) else { return XCTFail() }
         XCTAssertEqual(sources, ["[1] Kurvendiskussion"])
         XCTAssertTrue(text.contains("[1, 3]"), text)
     }
@@ -328,7 +328,7 @@ final class GroundedTutorTests: XCTestCase {
         let fake = FakeGenerator { _ in "NICHT_IN_NOTIZEN" }
         let r = await GroundedTutor(generator: fake).reply(to: "Wie beweist man die Kettenregel?", subject: ma, notes: notes,
                                                            deadlines: deadlines, now: now)
-        XCTAssertTrue(r.text.hasPrefix("Die Antwort steht so nicht in deinen Dateien."), r.text)
+        XCTAssertTrue(r.text.hasPrefix("In den passenden Stellen steht die Antwort so nicht."), r.text)
         XCTAssertEqual(r.origin, .notes)
     }
 

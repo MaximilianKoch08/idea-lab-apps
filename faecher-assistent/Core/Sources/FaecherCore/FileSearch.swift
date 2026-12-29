@@ -7,6 +7,8 @@ public struct SearchHit: Hashable, Identifiable, Sendable {
     public var page: Int?
     /// The line around the first match, cut to size. Empty when only the name matches.
     public var snippet: String
+    /// On the last hit shown of a file: how many further pages of it match.
+    public var more = 0
 
     public var id: String { "\(noteID)-\(page ?? 0)" }
 
@@ -35,8 +37,9 @@ public enum FileSearch {
         fold(query).split(whereSeparator: \.isWhitespace).map(String.init).filter { !$0.isEmpty }
     }
 
-    /// Best first: files whose name matches, then the most recently used. At most `perFile` pages of one file.
-    public static func hits(_ query: String, in notes: [Note], perFile: Int = 3, limit: Int = 60) -> [SearchHit] {
+    /// Best first: files whose name matches, then the most recently used. At most `perFile` pages of one file, except
+    /// of those in `whole`.
+    public static func hits(_ query: String, in notes: [Note], perFile: Int = 3, whole: Set<UUID> = [], limit: Int = 60) -> [SearchHit] {
         let words = words(query)
         guard !words.isEmpty else { return [] }
         var named: [SearchHit] = [], rest: [SearchHit] = []
@@ -44,12 +47,13 @@ public enum FileSearch {
             let title = fold(n.title)
             let inBody = words.filter { !title.contains($0) }
             var found: [SearchHit] = []
-            for (page, lines) in pages(of: n) where found.count < perFile {
+            for (page, lines) in pages(of: n) {
                 let folded = lines.map(fold)
                 // With all words in the name, the page still has to have one of them to be shown itself.
                 let wanted = inBody.isEmpty ? words : inBody
                 let there = wanted.filter { w in folded.contains { $0.contains(w) } }
                 guard inBody.isEmpty ? !there.isEmpty : there.count == wanted.count else { continue }
+                guard found.count < perFile || whole.contains(n.id) else { found[found.count - 1].more += 1; continue }
                 // The line with the most of the words.
                 let best = folded.indices.max { a, b in count(there, folded[a]) < count(there, folded[b]) }!
                 found.append(SearchHit(noteID: n.id, page: (n.pageCount ?? 0) > 1 ? page : nil, snippet: snippet(lines[best], there)))

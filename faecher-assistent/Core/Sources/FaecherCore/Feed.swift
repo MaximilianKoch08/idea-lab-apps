@@ -14,6 +14,19 @@ public struct FeedItem: Equatable, Identifiable, Sendable {
     public var noteID: UUID? = nil
 }
 
+/// A deleted file, still there for a while.
+public struct TrashedNote: Codable, Equatable, Identifiable, Sendable {
+    public static let days = 30.0
+    public var note: Note
+    public var at: Date
+    public var id: UUID { note.id }
+
+    public init(note: Note, at: Date) {
+        self.note = note
+        self.at = at
+    }
+}
+
 public struct AppData: Codable, Equatable, Sendable {
     public var subjects: [Subject]
     public var deadlines: [Deadline]
@@ -30,6 +43,8 @@ public struct AppData: Codable, Equatable, Sendable {
     public var answersWithAppleModel: Bool
     /// The student's Land, for the names of the Halbjahre. nil = not chosen: generic names (E1 … Q2.2).
     public var bundesland: Bundesland?
+    /// "Zuletzt gelöscht": files stay here for 30 days and can be brought back.
+    public var trash: [TrashedNote] = []
 
     /// Version of the file format, written into every save. Files from before it existed count as 1. Raise it
     /// whenever an older build would lose the student's data on save (a new enum case, a field holding data it
@@ -37,7 +52,7 @@ public struct AppData: Codable, Equatable, Sendable {
     /// `bundesland` (run 8): an older build only drops the choice, so the Halbjahre show generic names again and
     /// every grade keeps its slot; a read-only app would be worse.
     /// 3: `ReplyOrigin.notesAfterModelError` (26 Dec); an older build would drop those answers.
-    /// 5: pictures on pages, other files (`NoteSource.file`), what the assistant may read (30 Dec).
+    /// 5: pictures on pages, "Zuletzt gelöscht", other files (`NoteSource.file`), what the assistant may read (30 Dec).
     /// 4: notebooks and text formatting (`Note.notebook`, `Note.format`, `NoteSource.notebook`, 29 Dec); an older
     /// build would drop the pages and the formatting.
     public static let schemaVersion = 5
@@ -64,7 +79,7 @@ public struct AppData: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion, subjects, deadlines, notes, messages, calendarURL, lastImport, lastSeenFeed, allowance, grades
-        case answersWithAppleModel, bundesland
+        case answersWithAppleModel, bundesland, trash
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -74,6 +89,7 @@ public struct AppData: Codable, Equatable, Sendable {
         try c.encode(deadlines, forKey: .deadlines)
         try c.encode(notes, forKey: .notes)
         try c.encode(messages, forKey: .messages)
+        if !trash.isEmpty { try c.encode(trash, forKey: .trash) }
         try c.encodeIfPresent(calendarURL, forKey: .calendarURL)
         try c.encodeIfPresent(lastImport, forKey: .lastImport)
         try c.encodeIfPresent(lastSeenFeed, forKey: .lastSeenFeed)
@@ -95,6 +111,7 @@ public struct AppData: Codable, Equatable, Sendable {
         deadlines = try lossy(.deadlines)
         notes = try lossy(.notes)
         messages = try lossy(.messages)
+        trash = try lossy(.trash)
         grades = try lossy(.grades)
         calendarURL = try? c.decodeIfPresent(String.self, forKey: .calendarURL)
         lastImport = try? c.decodeIfPresent(Date.self, forKey: .lastImport)
@@ -114,9 +131,28 @@ public struct AppData: Codable, Equatable, Sendable {
     public mutating func removeSubject(_ id: UUID) {
         subjects.removeAll { $0.id == id }
         notes.removeAll { $0.subjectID == id }
+        trash.removeAll { $0.note.subjectID == id }
         messages.removeAll { $0.subjectID == id }
         grades.removeAll { $0.subjectID == id }
         for i in deadlines.indices where deadlines[i].subjectID == id { deadlines[i].subjectID = nil }
+    }
+
+    /// Puts a file into "Zuletzt gelöscht".
+    public mutating func trashNote(_ id: UUID, at now: Date) {
+        guard let i = notes.firstIndex(where: { $0.id == id }) else { return }
+        trash.append(TrashedNote(note: notes.remove(at: i), at: now))
+    }
+
+    public mutating func restoreNote(_ id: UUID) {
+        guard let i = trash.firstIndex(where: { $0.note.id == id }) else { return }
+        notes.append(trash.remove(at: i).note)
+    }
+
+    /// Takes out what has been deleted for longer than 30 days. The caller removes the files of these.
+    public mutating func emptyOldTrash(now: Date) -> [UUID] {
+        let old = trash.filter { now.timeIntervalSince($0.at) > TrashedNote.days * 86_400 }.map(\.note.id)
+        trash.removeAll { old.contains($0.note.id) }
+        return old
     }
 
     /// Throws when the file cannot be read as app data. Never turn that into empty data silently: the caller

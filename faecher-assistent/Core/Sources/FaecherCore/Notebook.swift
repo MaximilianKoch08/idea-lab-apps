@@ -193,6 +193,13 @@ public struct Notebook: Codable, Hashable, Sendable {
         return page
     }
 
+    /// Moves a page up or down, never past the ends.
+    public mutating func movePage(_ id: UUID, by steps: Int) {
+        guard let i = index(of: id) else { return }
+        let to = min(max(i + steps, 0), pages.count - 1)
+        pages.insert(pages.remove(at: i), at: to)
+    }
+
     /// Copies a page with its typed text and pictures. The caller copies the strokes and picture files to the new
     /// ids (pictures keep their order).
     public mutating func duplicatePage(_ id: UUID) -> NotebookPage? {
