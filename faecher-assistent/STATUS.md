@@ -380,6 +380,20 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
 - Timetable view and sharing with classmates (critic's other "would feel it" gaps).
 - Verify the Moodle / WebUntis menu wording in the import help (written from memory).
 
+## Parked: Nextsheet as a later extension (Max, 29 Dec 2026)
+**Do not build any of this until Max says so.** Max built Nextsheet, a Chrome extension (plain JavaScript) for his own
+Moodle courses at TUM: it downloads course PDFs, ranks exercise sheets by difficulty with reasons, orders them by
+deadline and difficulty, and answers questions per course. Handoff: project doc `claude/nextsheet-handoff.md`; code in
+Max's `Nextsheet.zip` (not in this public repo). Its 8 unit tests pass; not yet tried on TUM's Moodle.
+- What it would add here: this app only gets **dates** from Moodle (iCal), Nextsheet gets the **files**.
+- Easiest first: `plan` in its `engine.js` (slack = days left - (1 + difficulty / 25)), then `rate` and `reasons`.
+  Both are plain functions without AI and would fit `FaecherCore` as Swift with tests.
+- Hardest: `moodle.js` relies on the browser's Moodle login. On iOS that needs a login inside the app; not checked.
+- Known gap (checked 29 Dec with 3 invented sheets): the rating knows proof words, not school Operatoren. "Analysiere,
+  erörtere, beurteile, interpretiere" count as nothing, so a Deutsch sheet on Effi Briest scored 5 of 100, below
+  routine derivatives (8). Needs the Operatoren lists per subject before pupils see a rating.
+- Precondition: the rating agrees with Max on 7 of 10 real sheets (Nextsheet's own target).
+
 ## Open decisions for Max
 - **Decided 21 Dec** (Idea HQ): Apple's on-device model first (done in run 9: default on); launch free with no price,
   later about €9.99 per school year for AI answers only (structure in run 9, no price in the app); not "Fächer –
