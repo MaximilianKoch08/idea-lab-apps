@@ -68,3 +68,14 @@ with tempfile.TemporaryDirectory() as d:
     status, _ = ask("users?limit=1", team)
     if not say(f"the key has the Admin role ({status})", status == 200):
         sys.exit(1)
+    # What signing needs, read only. Counts, no names.
+    for what in ("bundleIds", "certificates", "profiles", "devices"):
+        status, answer = ask(what + "?limit=200", team)
+        say(f"may read {what} ({status}" + (f", {len(answer['data'])} there)" if status == 200 else f", {answer})"), status == 200)
+    status, answer = ask("bundleIds?limit=200", team)
+    if status == 200:
+        ids = [b["attributes"]["identifier"] for b in answer["data"]]
+        say("app ID de.maxkoch.faecher is registered", "de.maxkoch.faecher" in ids)
+        say("app ID de.maxkoch.faecher.widget is registered", "de.maxkoch.faecher.widget" in ids)
+        # The team ID is the prefix of every app ID.
+        say("APPLE_TEAM_ID is the team of this key", os.environ.get("APPLE_TEAM_ID", "").strip() in {b["attributes"].get("seedId") for b in answer["data"]})
