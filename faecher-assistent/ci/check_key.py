@@ -92,3 +92,21 @@ with tempfile.TemporaryDirectory() as d:
             kinds = [c["attributes"]["capabilityType"] for c in caps["data"]] if status == 200 else []
             # An API key can neither make an App Group nor put one on an app ID: Xcode then says "Authentication failed".
             say(f"App Groups switched on for {name} (has: {', '.join(sorted(kinds)) or 'nothing'})", "APP_GROUPS" in kinds)
+
+    # What is on TestFlight. Counts and states only, no names or addresses.
+    status, apps = ask("apps?filter%5BbundleId%5D=de.maxkoch.faecher&limit=1", team)
+    if status == 200 and apps["data"]:
+        app = apps["data"][0]["id"]
+        status, builds = ask(f"builds?filter%5Bapp%5D={app}&sort=-uploadedDate&limit=3", team)
+        for b in builds["data"] if status == 200 else []:
+            a = b["attributes"]
+            print(f"      build {a['version']}: {a['processingState']}, encryption question answered: {a['usesNonExemptEncryption'] is not None}, expires {(a.get('expirationDate') or '')[:10]}")
+            status, d = ask(f"builds/{b['id']}/buildBetaDetail", team)
+            if status == 200:
+                print("        for internal testers:", d["data"]["attributes"]["internalBuildState"])
+        status, groups = ask(f"apps/{app}/betaGroups?limit=50", team)
+        for g in groups["data"] if status == 200 else []:
+            status, t = ask(f"betaGroups/{g['id']}/betaTesters?limit=200", team)
+            print(f"      tester group, internal: {g['attributes']['isInternalGroup']}, gets every build: {g['attributes'].get('hasAccessToAllBuilds')}, testers: {len(t['data']) if status == 200 else '?'}")
+        if status == 200 and not groups["data"]:
+            print("      no tester group yet")
