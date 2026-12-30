@@ -480,10 +480,10 @@ Max's `Nextsheet.zip` (not in this public repo). Its 8 unit tests pass; not yet 
 - **App Store name** (Max decides): 5 options in the release pack (22 Dec): Kursheft, Klausurklar, Abilotse,
   Fächerheft, Oberstufenheft. None has a same-named app in the German App Store (iTunes Search API, 22 Dec); no
   trademark register was searched. The home screen stays "Fächer" unless he picks otherwise.
-- **App Group** (blocks TestFlight, 30 Dec): Max replaced the API key, it has the Admin role and signing works (run 52803450659).
-  What is missing: the App Group `group.de.maxkoch.faecher` has to exist at developer.apple.com and be ticked for both app IDs
-  (`de.maxkoch.faecher`, `de.maxkoch.faecher.widget`). An API key can't do that; Xcode only says "Authentication failed".
-  `gh workflow run faecher-key-check.yml` checks the key in seconds; `ci/testflight.sh` tells a wrong key from a missing group.
+- **TestFlight works since 30 Dec** (build 59, run 52807125594): Max's new Admin API key plus the App Group
+  `group.de.maxkoch.faecher`, which he made and ticked for both app IDs by hand (an API key can't; Xcode then only says
+  "Authentication failed"). Internal testing only. `gh workflow run faecher-key-check.yml` checks key, app IDs and builds in seconds.
+  From April 2027 Apple wants the iOS 27 SDK (Xcode 27).
 - **Cloud model for older iPhones** (AI key and budget): not needed for launch. Only if the pass should also give
   AI answers on phones without Apple Intelligence (needs a key, a small backend and a spend cap).
 - **Signing the widget**: the widget reads its data through the App Group `group.de.maxkoch.faecher`. When you sign
