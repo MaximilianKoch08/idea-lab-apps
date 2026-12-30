@@ -75,6 +75,19 @@ if ! grep -q "EXPORT SUCCEEDED" export.log; then
       | sort -u | head -20 | sed 's/^/apple: /' || true
   fi
   explain export.log
+  if grep -q "Authentication failed" export.log; then
+    # An API key can neither create an App Group nor assign it to an app ID, and Xcode calls that "Authentication
+    # failed" too. Signing once without the group, uploading nothing, tells the two apart.
+    codesign --force --sign - "$APP_IN_ARCHIVE/PlugIns/FaecherWidget.appex"
+    codesign --force --sign - "$APP_IN_ARCHIVE"
+    sed -i '' 's#<string>upload</string>#<string>export</string>#' "$RUNNER_TEMP/ExportOptions.plist"
+    if xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/app.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+         -exportPath "$RUNNER_TEMP/probe" "${AUTH[@]}" > probe.log 2>&1; then
+      echo "::error title=App Group missing::Signing works without the App Group, so the key is right. Fix (Max): create the App Group group.de.maxkoch.faecher at developer.apple.com and tick it for both app IDs."
+    else
+      echo "Signing without the App Group fails too:"; grep -E "error:" probe.log | sort -u || true
+    fi
+  fi
   echo "::error::Upload to App Store Connect failed, see Apple's error lines above"; exit 1
 fi
 echo "Uploaded build $BUILD_NUMBER to TestFlight (internal testing only)."
