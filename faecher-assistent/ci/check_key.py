@@ -84,3 +84,11 @@ with tempfile.TemporaryDirectory() as d:
         say("app ID de.maxkoch.faecher.widget is registered", "de.maxkoch.faecher.widget" in ids)
         # The team ID is the prefix of every app ID.
         say("APPLE_TEAM_ID is the team of this key", os.environ.get("APPLE_TEAM_ID", "").strip() in {b["attributes"].get("seedId") for b in answer["data"]})
+        for b in answer["data"]:
+            name = b["attributes"]["identifier"]
+            if not name.startswith("de.maxkoch.faecher"):
+                continue
+            status, caps = ask(f"bundleIds/{b['id']}/bundleIdCapabilities", team)
+            kinds = [c["attributes"]["capabilityType"] for c in caps["data"]] if status == 200 else []
+            # An API key can neither make an App Group nor put one on an app ID: Xcode then says "Authentication failed".
+            say(f"App Groups switched on for {name} (has: {', '.join(sorted(kinds)) or 'nothing'})", "APP_GROUPS" in kinds)
