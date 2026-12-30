@@ -351,8 +351,8 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
     import check sheet still hangs on the detail column (could close when an iPad window shrinks).
 
 - 29 Dec 2026 (run 14, Idea HQ; Max: close the Goodnotes gaps, smooth scrolling "very important", a tab with all files per
-  subject). Built on branch `dateien`, merged to main. Before the merge: 193 core tests, 77 self-test checks
-  in the iPad simulator and 6 touch tests green (runs 52628361037 and 52625858849). **Still nothing tried on a real iPad.**
+  subject). Built on branch `dateien`, merged to main. Run 52640100931 on main: 193 core tests, 78 self-test checks
+  in the iPad simulator and 6 touch tests green; only the TestFlight job is red (Admin key). **Still nothing tried on a real iPad.**
   - **One long canvas** (`NotebookCanvas.swift`, replaces `PageCanvas.swift`): one `PKCanvasView` is the scroll view for the
     whole notebook. `InkStack` puts the pages' strokes together and takes them apart again; files stay one per page. One new
     stroke takes a fast path; erasing, lasso, paste and undo are compared 0.3 s later off the main thread. Pages below the ink
