@@ -1,0 +1,16 @@
+# By hand: is the App Store Connect key in the secrets right? Takes seconds and prints no secret.
+name: Fächer-Assistent Schlüssel prüfen
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: python3 faecher-assistent/ci/check_key.py
