@@ -21,9 +21,13 @@ explain () {
 KEY_DIR="$RUNNER_TEMP/private_keys"
 mkdir -p "$KEY_DIR"
 KEY_PATH="$KEY_DIR/AuthKey_${ASC_KEY_ID}.p8"
-printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
-chmod 600 "$KEY_PATH"
-trap 'rm -f "$KEY_PATH"' EXIT
+trap 'rm -f "$KEY_PATH" "$KEY_PATH.raw"' EXIT
+# Pasted text can carry Windows line breaks or odd wrapping. openssl reads that, Xcode only says "Authentication
+# failed". So the key is written anew, in the form Apple hands it out.
+(umask 077; printf '%s\n' "$ASC_KEY_P8" | tr -d '\r' > "$KEY_PATH.raw"
+ openssl pkcs8 -topk8 -nocrypt -in "$KEY_PATH.raw" -out "$KEY_PATH")
+rm -f "$KEY_PATH.raw"
+ASC_KEY_ID=$(printf '%s' "$ASC_KEY_ID" | tr -d '[:space:]'); ASC_ISSUER_ID=$(printf '%s' "$ASC_ISSUER_ID" | tr -d '[:space:]')
 AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH"
       -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
 

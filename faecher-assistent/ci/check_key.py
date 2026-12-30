@@ -19,6 +19,11 @@ say("ASC_ISSUER_ID has no spaces or line breaks around it", raw["ASC_ISSUER_ID"]
 say("ASC_KEY_P8 starts with the BEGIN line", p8.startswith("-----BEGIN PRIVATE KEY-----"))
 say("ASC_KEY_P8 ends with the END line", p8.endswith("-----END PRIVATE KEY-----"))
 say("ASC_KEY_P8 has several lines", p8.count("\n") >= 3)
+lines = p8.split("\n")
+say("ASC_KEY_P8 has plain line breaks", "\r" not in p8)
+say("ASC_KEY_P8 is wrapped like Apple's file", len(lines) in (5, 6) and all(len(l) == 64 for l in lines[1:-2]))
+say("ASC_KEY_P8 has only expected characters", all(re.fullmatch(r"[A-Za-z0-9+/=]+", l.strip("\r")) for l in lines[1:-1]))
+say("nothing before or after the key", raw["ASC_KEY_P8"].strip("\n") == p8)
 
 with tempfile.TemporaryDirectory() as d:
     path = os.path.join(d, "key.p8")
