@@ -135,7 +135,9 @@ final class TouchTests: XCTestCase {
         wait("the question field is there") { field.exists || area.exists }
         (field.exists ? field : area).tap()
         app.typeText(question)
-        app.buttons["Senden"].tap()
+        // The keyboard has one too, in front of ours.
+        let send = app.buttons.matching(NSPredicate(format: "label == 'Senden'"))
+        send.element(boundBy: send.count - 1).tap()
     }
 
     func testWordFileToWriteOn() {

@@ -549,15 +549,16 @@ final class Store {
         askingChat = chat
         let tutor = self.tutor(previousQuestion: previous), at = now
         let task = Task { @MainActor in
-            // What was just written in a notebook counts too: read it first.
-            await finishReading(atMost: .seconds(6))
+            // What was just written in a notebook counts too: read it first. Dates don't need it.
+            let isDate = DateQuestion(q, after: previous, subjects: data.subjects).isAsked
+            if !isDate { await finishReading(atMost: .seconds(6)) }
             let all = notes(for: subject.id), dates = deadlines(for: subject.id)
             let files = all.filter { only == nil || subject.isEverything ? $0.isReadByAssistant : $0.id == only }
             var reply = subject.isEverything
                 ? await EverythingChat.reply(to: q, previousQuestion: previous, only: only.map { s in data.subjects.filter { $0.id == s } },
                                              tutor: tutor, subjects: data.subjects, notes: files, deadlines: dates, now: at)
                 : await tutor.reply(to: q, subject: subject, notes: files, deadlines: dates, now: at)
-            guard !DateQuestion(q, after: previous, subjects: data.subjects).isAsked else { return reply }
+            guard !isDate else { return reply }
             reply.explainGaps(unread: files.reduce(0) { $0 + ($1.notebook?.pagesToRead.count ?? 0) }, allSwitchedOff: files.isEmpty && !all.isEmpty,
                               subject: subject)
             return reply

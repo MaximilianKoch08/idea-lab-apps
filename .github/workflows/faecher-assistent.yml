@@ -89,7 +89,7 @@ jobs:
       matrix:
         include:
           - { shot: iphone, device: "iPhone 17", fallback: "iPhone 1", scenes: "overview ticked deadlines subjects suche chat alles verlauf ask grades dateien dateientyp heft heftbild notiz heftfrage" }
-          - { shot: ipad, device: "iPad Pro 13", fallback: "iPad", scenes: "selftest overview deadlines subjects suche chat alles verlauf grades dateien heft heftzoom heftbild heftpdf daneben danebenfragen notiz heftfrage" }
+          - { shot: ipad, device: "iPad Pro 13", fallback: "iPad", scenes: "selftest overview deadlines subjects suche chat alles verlauf grades dateien wordseiten heft heftzoom heftbild heftpdf daneben danebenfragen notiz heftfrage" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

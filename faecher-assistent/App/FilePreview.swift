@@ -13,11 +13,17 @@ struct FilePreview: View {
     @State private var isAsking = false
     @State private var isMaking = false
     @State private var failed = false
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.desk) private var desk
+    /// iPhone: the pages made from it take its place.
+    @State private var pages: Note?
 
     var body: some View {
+        if let pages { NotebookView(noteID: pages.id, startZoom: nil) } else { preview }
+    }
+
+    private var preview: some View {
         let note = store.note(noteID)
-        NavigationStack {
+        return NavigationStack {
             Group {
                 if let url {
                     QuickLookView(url: url).ignoresSafeArea(.container, edges: .bottom)
@@ -36,7 +42,7 @@ struct FilePreview: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if let url, OfficePDF.types.contains(url.pathExtension.lowercased()), !store.isReadOnly {
                         Button { isAsking = true } label: {
-                            if isMaking { ProgressView() } else { Label("Beschreiben", systemImage: "applepencil.and.scribble").labelStyle(.titleAndIcon) }
+                            if isMaking { ProgressView() } else { Text("Beschreiben") }
                         }
                         .disabled(isMaking)
                     }
@@ -73,10 +79,7 @@ struct FilePreview: View {
         let made = await store.addPages(from: noteID, at: url)
         isMaking = false
         guard let made else { failed = true; return }
-        dismiss()
-        // This one has to be gone before the next can open.
-        try? await Task.sleep(for: .milliseconds(600))
-        store.open(made)
+        if let replace = desk.replace { replace(made) } else { pages = made }
     }
 }
 

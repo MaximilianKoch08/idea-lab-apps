@@ -23,6 +23,8 @@ struct DeskControls {
     var openBeside: (() -> Void)?
     /// Shows a file next to this one, from a source line under an answer.
     var show: ((UUID, Int?) -> Void)?
+    /// Puts another file in the place of this one.
+    var replace: ((Note) -> Void)?
 }
 
 private struct DeskKey: EnvironmentKey { static let defaultValue = DeskControls() }
@@ -119,7 +121,8 @@ struct DeskView: View {
     private func controls(_ item: DeskItem) -> DeskControls {
         DeskControls(close: { close(item) }, isSplit: items.count > 1,
                      openBeside: items.count == 1 ? { store.savePending(); isPicking = true } : nil,
-                     show: { show($0, page: $1, from: item) })
+                     show: { show($0, page: $1, from: item) },
+                     replace: { new in items = items.map { $0.id == item.id ? .note(new) : $0 } })
     }
 
     private func close(_ item: DeskItem) {

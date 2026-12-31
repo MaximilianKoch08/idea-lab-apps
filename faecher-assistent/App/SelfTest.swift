@@ -79,8 +79,9 @@ enum SelfTest {
         b.editNotebook(n.id) { $0.pages[0].texts = [PageText(x: 20, y: 20, text: "Von selbst gesichert")] }
         try? await Task.sleep(for: .milliseconds(1100))
         b.inkChanged(strokes(31), page: first, note: n.id)
-        try? await Task.sleep(for: .milliseconds(2600))
-        let d = Store()
+        // A slow runner needs longer; on the iPad it is done after two seconds.
+        var d = Store()
+        for _ in 0..<20 where !(count(d, first) == 31 && b.isSaved) { try? await Task.sleep(for: .seconds(1)); d = Store() }
         check("saves by itself", count(d, first) == 31 && d.note(n.id)?.notebook?.pages[0].texts.first?.text == "Von selbst gesichert", "\(count(d, first))")
         check("with the text for the search", d.note(n.id)?.body.contains("Von selbst gesichert") == true && b.isSaved, d.note(n.id)?.body ?? "nil")
 
@@ -418,7 +419,7 @@ enum SelfTest {
         check("Word: the file itself is kept", word.flatMap { a.ink.source($0.fileName!, note: $0.id)?.data } == docx)
         var pages: Note?
         if let word, let url = a.ink.temporaryCopy(of: word.fileName!, note: word.id, title: word.title) { pages = await a.addPages(from: word.id, at: url) }
-        check("Word becomes pages to write on", pages?.isNotebook == true && pages?.pageCount == 1)
+        check("Word becomes pages to write on", pages?.isNotebook == true && pages?.pageCount == 1, "\(pages?.pageCount ?? -1) pages")
         await a.finishReading(atMost: .seconds(60))
         check("with the same text", pages.flatMap { a.note($0.id) }?.body.contains("Produktregel") == true, pages.flatMap { a.note($0.id)?.body } ?? "nil")
         check("the assistant reads only those", a.note(word!.id)?.isReadByAssistant == false && pages.flatMap { a.note($0.id)?.isReadByAssistant } == true)

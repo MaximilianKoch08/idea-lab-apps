@@ -16,6 +16,9 @@ enum ScreenshotScenes {
         case "dateien", "dateientyp":
             _ = store.addNotebook(subject: first.id, pdf: SelfTest.worksheet(pages: 4), title: "Übungsblatt Tangenten")
             await word(store, first.id)
+        case "wordseiten":
+            await word(store, first.id)
+            if let n = store.data.notes.last(where: { $0.source == .file }), let url = store.ink.temporaryCopy(of: n.fileName!, note: n.id, title: n.title), let made = await store.addPages(from: n.id, at: url) { store.open(made) }
         case "suche": _ = store.addNotebook(subject: first.id, pdf: SelfTest.worksheet(pages: 4), title: "Übungsblatt Tangenten")
         case "heft", "heftzoom":
             if let heft { morePages(heft.id, store); store.open(store.note(heft.id)!) }
