@@ -67,8 +67,8 @@ for scene in $SCENES; do
     # Sample data only: what the on-device model did with the question (debug builds write this file).
     echo "== model diagnosis ($DEVICE)"
     cat "$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents/model-diagnosis.txt" | tee "shots/$SHOT-model.txt" || true
-  elif [ "$scene" = alles ]; then
-    shoot alles 30 -screenshotScene alles
+  elif [ "$scene" = alles ] || [ "$scene" = wordseiten ]; then
+    shoot "$scene" 35 -screenshotScene "$scene"
   elif [ "$scene" = heftfrage ]; then
     shoot heftfrage 30 -screenshotScene heftfrage
     # Example notebook only: what Vision read in the drawn letters.
@@ -115,7 +115,7 @@ PY
       done
       quit
     done
-  elif [[ "$scene" =~ ^(heft|notiz|daneben|dateien|wordseiten) ]]; then
+  elif [[ "$scene" =~ ^(heft|notiz|daneben|dateien) ]]; then
     shoot "$scene" 14 -screenshotScene "$scene" -dateien.sortierung $([ "$scene" = dateientyp ] && echo kind || echo date) -heft.finger $([ "$SHOT" = ipad ] && echo 2 || echo 1)
   else
     shoot "$scene" 5 -screenshotScene "$scene"
