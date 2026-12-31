@@ -73,7 +73,7 @@ struct FilesView: View {
         Menu {
             Picker("Sortieren nach", selection: $sort) { ForEach(FileSort.allCases, id: \.self) { Text($0.label).tag($0) } }
         } label: {
-            Label("Nach \(sort.label)", systemImage: "arrow.up.arrow.down").font(.footnote.weight(.medium))
+            Label("Nach \(sort.label)", systemImage: "arrow.up.arrow.down").font(.footnote.weight(.medium)).touchHeight(36)
         }
         .accessibilityLabel("Sortiert nach \(sort.label)")
     }

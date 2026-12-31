@@ -11,6 +11,7 @@ struct ChatView: View {
     @State private var isGone = false
     @FocusState private var focused: Bool
     @Environment(\.desk) private var desk
+    @Environment(\.horizontalSizeClass) private var width
     /// Asked about one file only, in the chat over everything about one subject. nil: all files.
     @State private var scope: UUID?
     /// The launch argument is only set for screenshots.
@@ -36,7 +37,8 @@ struct ChatView: View {
     var body: some View {
         let messages = store.messages(for: subject.id), chat = store.currentChat(for: subject.id)
         VStack(spacing: 0) {
-            if !store.conversations(for: subject.id).isEmpty { chatBar(isNew: messages.isEmpty) }
+            let hasHistory = !store.conversations(for: subject.id).isEmpty
+            if hasHistory || showsTitle { chatBar(hasHistory, isNew: messages.isEmpty) }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
@@ -91,15 +93,22 @@ struct ChatView: View {
         }
     }
 
-    private func chatBar(isNew: Bool) -> some View {
+    /// On the iPad the tabs lie where the title of the screen would be.
+    private var showsTitle: Bool { subject.isEverything && width == .regular }
+
+    private func chatBar(_ hasHistory: Bool, isNew: Bool) -> some View {
         HStack {
-            Button { showHistory = true } label: { Label("Verlauf", systemImage: "clock.arrow.circlepath") }
+            Button { showHistory = true } label: { Label("Verlauf", systemImage: "clock.arrow.circlepath").touchHeight() }
             Spacer()
-            Button { store.newChat(for: subject.id); focused = true } label: { Label("Neuer Chat", systemImage: "square.and.pencil") }
+            Button { store.newChat(for: subject.id); focused = true } label: { Label("Neuer Chat", systemImage: "square.and.pencil").touchHeight() }
                 .disabled(isNew)
         }
         .font(.subheadline)
-        .padding(.horizontal, 18).padding(.vertical, 8)
+        .opacity(hasHistory ? 1 : 0)
+        .disabled(!hasHistory)
+        .accessibilityHidden(!hasHistory)
+        .overlay { if showsTitle { Text("Fragen zu \(subject.name)").font(.headline).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader) } }
+        .padding(.horizontal, 18)
         .frame(maxWidth: 680)
     }
 
@@ -111,6 +120,12 @@ struct ChatView: View {
     private var inputBar: some View {
         VStack(spacing: 4) {
             Divider().overlay(Palette.rule)
+            if store.isAsking, store.askingChat != store.currentChat(for: subject.id) {
+                Text("In einem anderen Chat wird noch geantwortet. Danach kannst du hier fragen.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .padding(.horizontal, 24).padding(.top, 6)
+                    .frame(maxWidth: 680, alignment: .leading)
+            }
             if scopes.count > 1 { scopeMenu }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("Frage zu \(picked?.name ?? subject.name)", text: $draft, axis: .vertical)
@@ -151,7 +166,7 @@ struct ChatView: View {
             }
             .font(.footnote.weight(.medium))
             .foregroundStyle(picked == nil ? Palette.muted : Palette.accent)
-            .padding(.vertical, 4)
+            .touchHeight(36)
         }
         .accessibilityLabel("Antworten aus: \(picked?.name ?? allScopes)")
         .padding(.horizontal, 24)
@@ -251,6 +266,7 @@ private struct MessageView: View {
             HStack {
                 Spacer(minLength: 48)
                 Text(message.text)
+                    .accessibilityLabel("Du: \(message.text)")
                     .foregroundStyle(.white)
                     .padding(.horizontal, 13).padding(.vertical, 9)
                     .background(tint, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -258,6 +274,7 @@ private struct MessageView: View {
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 Text(message.text)
+                    .accessibilityLabel("Antwort: \(message.text)")
                     .foregroundStyle(Palette.ink)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -339,8 +356,8 @@ private struct HistoryView: View {
                     .contentShape(Rectangle())
                 }
                 .listRowBackground(Palette.card)
-                .swipeActions { Button { deleting = c } label: { Label("Löschen", systemImage: "trash") }.tint(Palette.alert) }
-                .contextMenu { Button(role: .destructive) { deleting = c } label: { Label("Löschen", systemImage: "trash") } }
+                .swipeActions { if !store.isReadOnly { Button { deleting = c } label: { Label("Löschen", systemImage: "trash") }.tint(Palette.alert) } }
+                .contextMenu { if !store.isReadOnly { Button(role: .destructive) { deleting = c } label: { Label("Löschen", systemImage: "trash") } } }
             }
             .scrollContentBackground(.hidden)
             .background(Palette.paper)

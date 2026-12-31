@@ -86,3 +86,8 @@ extension DeadlineKind {
         }
     }
 }
+
+extension View {
+    /// Small text that is still easy to hit.
+    func touchHeight(_ height: CGFloat = 44) -> some View { frame(minHeight: height).contentShape(Rectangle()) }
+}

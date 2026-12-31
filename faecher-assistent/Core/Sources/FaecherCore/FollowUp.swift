@@ -1,11 +1,9 @@
 import Foundation
 
+/// A conversation is one train of thought, also when it goes on the next day: a new one is a new chat.
 /// "Und wie geht das bei e-Funktionen?" only makes sense with the question before it. The previous *question* is
 /// carried along, never the previous answer: an answer may already hold a mistake, and the notes are the only source.
 public enum FollowUp {
-    /// Older questions are a different sitting.
-    static let window: TimeInterval = 15 * 60
-
     static let openers: Set<String> = ["und", "aber", "oder", "also", "warum", "wieso", "weshalb", "nochmal", "genauer", "wozu"]
     static let references: Set<String> = [
         "dabei", "damit", "davon", "dafür", "dazu", "daran", "daraus", "dadurch", "darin", "darauf", "dagegen",
@@ -16,11 +14,10 @@ public enum FollowUp {
 
     /// The question before this one when this one leans on it, else nil. `messages`: the subject's chat before `question`.
     public static func context(for question: String, in messages: [ChatMessage], now: Date) -> String? {
-        guard let last = messages.filter({ $0.role == .student }).max(by: { $0.at < $1.at }),
-              now.timeIntervalSince(last.at) < window, now >= last.at,
-              leansOnContext(question)
-        else { return nil }
-        let text = last.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let asked = messages.filter { $0.role == .student && $0.at <= now }.sorted { $0.at < $1.at }.map(\.text)
+        guard var text = asked.last?.trimmingCharacters(in: .whitespacesAndNewlines), leansOnContext(question) else { return nil }
+        // "Wann ist die Matheklausur?" – "Und in Englisch?" – "Und in Bio?": the first one says what is asked.
+        if leansOnContext(text), let first = asked.last(where: { !leansOnContext($0) }), DateQuestion.classify(first) == .dates { text = first }
         return text.isEmpty || text.count > 300 ? nil : text
     }
 
@@ -29,7 +26,7 @@ public enum FollowUp {
         if content == 0 { return true }
         guard content <= 3 else { return false }
         let words = question.components(separatedBy: CharacterSet.letters.union(.decimalDigits).inverted).filter { !$0.isEmpty }
-        if let first = words.first, openers.contains(first.lowercased()) { return true }
+        if let first = words.first?.lowercased(), openers.contains(first) || words.count <= 3 && ["in", "für", "bei", "am"].contains(first) { return true }
         // "Wie berechnet man es?", but not "Welche Vitamine gibt es?".
         if words.count > 1, words.last?.lowercased() == "es", !["gibt", "gab", "geht", "ging"].contains(words[words.count - 2].lowercased()) { return true }
         for (i, w) in words.enumerated() {

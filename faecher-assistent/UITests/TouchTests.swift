@@ -115,10 +115,7 @@ final class TouchTests: XCTestCase {
     }
 
     func testChatsAndHistory() {
-        launch("overview")
-        let tab = app.buttons["Fragen"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20))
-        tab.tap()
+        launch("fragen")
         ask("Wie lautet die Kettenregel?")
         wait("the answer names the subject", seconds: 30) { app.buttons.containing(NSPredicate(format: "label CONTAINS 'Mathe LK'")).firstMatch.exists }
         app.buttons["Neuer Chat"].tap()
@@ -139,6 +136,18 @@ final class TouchTests: XCTestCase {
         (field.exists ? field : area).tap()
         app.typeText(question)
         app.buttons["Senden"].tap()
+    }
+
+    func testWordFileToWriteOn() {
+        launch("dateien")
+        let file = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Zusammenfassung Ableitungen'")).firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 20))
+        file.tap()
+        let write = app.buttons["Beschreiben"]
+        wait("a Word file can be written on") { write.exists }
+        write.tap()
+        app.buttons["Übernehmen"].tap()
+        wait("its pages open", seconds: 40) { canvas.exists }
     }
 
     func testSortingFiles() {

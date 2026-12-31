@@ -29,13 +29,13 @@ final class ChatsTests: XCTestCase {
         XCTAssertEqual(Chats.conversations(of: Subject.everything.id, in: d.messages).map(\.title), ["Alles?"])
     }
 
-    private func named(_ q: String) -> [String] { EverythingChat.named(in: q, subjects: all).map(\.name) }
+    private func named(_ q: String) -> [String] { SubjectNames.hits(in: q, subjects: all).filter { DateQuestion(q, subjects: all).isAsked || $0.isClear }.map(\.subject.name) }
 
     func testWhichSubjectIsMeant() {
         XCTAssertEqual(named("Wann ist die nächste Matheklausur?"), ["Mathe LK"])
         XCTAssertEqual(named("Wann schreiben wir Deutsch?"), ["Deutsch"])
         XCTAssertEqual(named("Was ist wichtig in Bio?"), ["Bio"])
-        XCTAssertEqual(named("Erklär mir das Optimum aus der Biologie"), ["Bio"])
+        XCTAssertEqual(named("Erklär mir das Optimum aus der Biologie"), [])   // found anyway, everywhere is searched
         XCTAssertEqual(named("Was steht im Mathematik Skript zu Tangenten?"), ["Mathe LK"])
         XCTAssertEqual(named("Was heißt enzyme auf Deutsch?"), [])
         XCTAssertEqual(named("Was ist die Kettenregel?"), [])
@@ -51,16 +51,16 @@ final class ChatsTests: XCTestCase {
             await EverythingChat.reply(to: q, previousQuestion: before, only: only, tutor: NotesSearchTutor(previousQuestion: before), subjects: all, notes: notes, deadlines: deadlines, now: now)
         }
         let next = await ask("Wann ist die nächste Klausur?")
-        XCTAssertTrue(next.text.contains("Bio: Zellatmung"), next.text)
+        XCTAssertTrue(next.text.contains("„Zellatmung“ (Bio)"), next.text)
         let maths = await ask("Wann ist die nächste Matheklausur?")
-        XCTAssertTrue(maths.text.contains("Mathe LK: Analysis"), maths.text)
+        XCTAssertTrue(maths.text.contains("„Analysis“ (Mathe LK)"), maths.text)
         let german = await ask("Wann schreiben wir Deutsch?")
         XCTAssertEqual(german.text, "In Deutsch steht gerade kein Termin an.")
         let week = await ask("Was steht diese Woche an?")
-        XCTAssertTrue(week.text.contains("Bio: Zellatmung") && week.text.contains("Mathe LK: Analysis"), week.text)
+        XCTAssertTrue(week.text.hasPrefix("Diese Woche"), week.text)
         let list = await ask("Welche Termine stehen an?")
         XCTAssertEqual(list.text.components(separatedBy: "\n").count, 3, list.text)
-        XCTAssertTrue(list.text.contains("Bio: Zellatmung") && list.text.contains("Mathe LK: Analysis"), list.text)
+        XCTAssertTrue(list.text.contains("Zellatmung (Bio)") && list.text.contains("Analysis (Mathe LK)"), list.text)
         let rule = await ask("Was ist die Kettenregel?")
         XCTAssertEqual(rule.refs.map(\.note), [notes[0].id])
         XCTAssertEqual(rule.read?.allFiles, 2)

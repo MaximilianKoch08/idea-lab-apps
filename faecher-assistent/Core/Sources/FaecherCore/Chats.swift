@@ -30,63 +30,64 @@ public enum Chats {
     }
 }
 
-/// The chat over all subjects: which subject a question names, and what the assistant then looks at.
+/// The chat over all subjects: finds out which subjects a question is about, and looks there first.
 public enum EverythingChat {
-    /// "Matheklausur": a subject's name with one of these behind it.
-    private static let tails = ["klausur", "klausuren", "test", "tests", "arbeit", "abgabe", "referat", "hausaufgabe", "hausaufgaben",
-                                "heft", "unterricht", "skript", "folien", "blatt", "übungsblatt", "prüfung", "note", "noten", "dateien", "termin", "termine"]
-    private static let before: Set<String> = ["in", "im", "für", "aus", "zu", "von", "fach", "bei"]
-    private static let articles: Set<String> = ["der", "dem", "den", "die", "das", "meinem", "meinen", "meiner", "meine"]
-
-    /// Subjects the question is about. A bare word is not enough for a question about content: "Was heißt das auf
-    /// Deutsch?" asks nothing about the subject Deutsch. For dates it is ("Wann schreiben wir Deutsch?").
-    public static func named(in question: String, subjects: [Subject]) -> [Subject] {
-        let words = CalendarImporter.tokens(question)
-        let isDate = DateQuestion.classify(question) != .content
-        return subjects.filter { s in
-            CalendarImporter.keywords(for: s).contains { k in
-                let parts = CalendarImporter.tokens(k)
-                guard parts.joined().count >= 3 else { return false }
-                if parts.count == 1, k.count >= 3, words.contains(where: { w in w.hasPrefix(parts[0]) && tails.contains(String(w.dropFirst(parts[0].count))) }) { return true }
-                guard let at = words.indices.first(where: { Array(words[$0...].prefix(parts.count)) == parts }) else { return false }
-                if isDate || parts.count > 1 { return true }
-                var i = at - 1
-                if i >= 0, articles.contains(words[i]) { i -= 1 }
-                return i >= 0 && before.contains(words[i])
-            }
-        }
-    }
-
-    /// Answers from the subjects a question is about. When their files say nothing, all the others are looked at too.
-    /// `notes`: only what the assistant may read.
+    /// `notes`: only what the assistant may read. `only`: the subjects the student picked.
     public static func reply(to question: String, previousQuestion: String? = nil, only: [Subject]? = nil, tutor: any SubjectTutor,
                              subjects: [Subject], notes: [Note], deadlines: [Deadline], now: Date) async -> TutorReply {
-        let s = scope(question, previousQuestion: previousQuestion, only: only, subjects: subjects, notes: notes, deadlines: deadlines)
-        let first = await tutor.reply(to: question, subject: s.subject, notes: s.notes, deadlines: s.deadlines, now: now)
-        guard only == nil, first.sources.isEmpty, s.notes.count < notes.count, DateQuestion.classify(question) == .content, !Task.isCancelled else { return first }
-        return await tutor.reply(to: question, subject: .everything, notes: notes, deadlines: deadlines, now: now)
+        let hits = SubjectNames.hits(in: question, subjects: subjects)
+        let dates = DateQuestion(question, after: previousQuestion, subjects: subjects)
+        func about(_ hits: [SubjectNames.Hit]) -> [Subject] { subjects.filter { s in hits.contains { $0.subject.id == s.id } } }
+        if dates.isAsked { return dates.answer(about: only ?? about(hits), names: subjects, deadlines: deadlines, now: now) }
+
+        var clear = hits.filter(\.isClear), named = only ?? about(clear)
+        // "Und wie geht das?" is still about the subject of the question before.
+        if named.isEmpty, let previousQuestion { named = about(SubjectNames.hits(in: previousQuestion, subjects: subjects).filter(\.isClear)) }
+        if named.isEmpty, !hits.isEmpty { (clear, named) = await mentioned() }
+        let asked = SubjectNames.without(clear, question)
+
+        func ask(_ q: String, _ s: Subject, _ files: [Note]) async -> TutorReply { await tutor.reply(to: q, subject: s, notes: files, deadlines: [], now: now) }
+        /// "Was ist wichtig in der Biologie?" names it in a way that could be anything: only when nothing else is found.
+        func mentioned() async -> ([SubjectNames.Hit], [Subject]) {
+            let r = await NotesSearchTutor(previousQuestion: previousQuestion).reply(to: question, subject: .everything, notes: notes, deadlines: [], now: now)
+            return r.sources.isEmpty ? (hits, about(hits)) : ([], [])
+        }
+
+        var reply: TutorReply
+        if named.isEmpty {
+            reply = await ask(question, .everything, notes)
+        } else {
+            let files = notes.filter { n in named.contains { $0.id == n.subjectID } }, place = named.map(\.name).joined(separator: " und ")
+            reply = await ask(asked, named.count == 1 ? named[0] : .everything, files)
+            if reply.sources.isEmpty, !Task.isCancelled {
+                if !files.isEmpty, isAboutEverything(asked) { return overview(place, files) }
+                if only == nil, files.count < notes.count {
+                    let others = await ask(asked, .everything, notes.filter { n in !named.contains { $0.id == n.subjectID } })
+                    if others.sources.isEmpty {
+                        reply.text = "Dazu steht nichts in \(notes.count == 1 ? "deiner Datei" : "deinen \(notes.count) Dateien")."
+                    } else {
+                        reply = others
+                        reply.text = (files.isEmpty ? "Zu \(place) gibt es keine Datei, die der Assistent lesen darf. In anderen Fächern steht:"
+                            : "In \(place) steht dazu nichts, aber in anderen Fächern:") + "\n\n" + others.text
+                    }
+                }
+            }
+        }
+        if reply.sources.isEmpty, dates.couldMean(deadlines) { return dates.answer(about: named, names: subjects, deadlines: deadlines, now: now) }
+        return reply
     }
 
-    /// Files and deadlines for one question: those of the subjects it names (or the question before it, or `only`),
-    /// otherwise all. Deadlines say whose they are.
-    static func scope(_ question: String, previousQuestion: String? = nil, only: [Subject]? = nil, subjects: [Subject],
-                             notes: [Note], deadlines: [Deadline]) -> (subject: Subject, notes: [Note], deadlines: [Deadline]) {
-        var about = only ?? named(in: question, subjects: subjects)
-        if about.isEmpty, let previousQuestion { about = named(in: previousQuestion, subjects: subjects) }
-        let named = Set(about.map(\.id))
-        func pick<T>(_ all: [T], _ subject: (T) -> UUID?) -> [T] {
-            named.isEmpty ? all : all.filter { subject($0).map(named.contains) == true }
-        }
-        let files = pick(notes) { $0.subjectID }
-        let dates = pick(deadlines) { $0.subjectID }.map { d -> Deadline in
-            guard let s = subjects.first(where: { $0.id == d.subjectID }), !d.title.lowercased().contains(s.name.lowercased()) else { return d }
-            var d = d
-            d.title = "\(s.name): \(d.title)"
-            return d
-        }
-        let isNothing = files.isEmpty && only == nil
-        // Without files there the search says what it looked at instead ("in deinen 7 Dateien"); a date is still that subject's.
-        let one = about.count == 1 && (!isNothing || DateQuestion.classify(question) != .content)
-        return (one ? about[0] : .everything, isNothing ? notes : files, dates)
+    private static let general: Set<String> = ["wichtig", "wichtige", "wichtigste", "wichtigsten", "lernen", "lerne", "thema", "themen", "stoff", "klausur", "klausuren", "test", "prüfung", "dran", "drankommen",
+                                               "kommt", "kommen", "inhalt", "inhalte", "zusammenfassung", "überblick", "steht", "alles", "muss", "soll", "dateien", "notizen", "unterlagen",
+                                               "haben", "gemacht", "zuletzt", "letzte", "letzten", "unterricht", "stunde", "weißt", "über", "können", "brauche", "mein", "meine", "meinen", "wiederholen", "vorbereiten"]
+
+    /// "Was ist wichtig?": no word to look for.
+    private static func isAboutEverything(_ question: String) -> Bool { NotesSearchTutor.terms(question).allSatisfy(general.contains) }
+
+    private static func overview(_ place: String, _ files: [Note]) -> TutorReply {
+        let latest = files.sorted { $0.lastTouched > $1.lastTouched }.prefix(3)
+        return TutorReply(text: (files.count == 1 ? "In \(place) liegt 1 Datei." : "In \(place) liegen \(files.count) Dateien\(files.count > 3 ? ", das sind die neuesten" : "").")
+                            + " Frag nach einem Begriff daraus, dann suche ich die Stelle.",
+                          sources: latest.map { $0.title.isEmpty ? "Ohne Titel" : $0.title }, refs: latest.map { SourceRef(note: $0.id, page: nil) })
     }
 }

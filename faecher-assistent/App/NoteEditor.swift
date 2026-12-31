@@ -61,6 +61,13 @@ struct NoteRow: View {
     let note: Note
     @State private var cover: UIImage?
 
+    /// "10. Dez.", with the year when it is another one.
+    private var date: String {
+        let sameYear = Calendar.current.isDate(note.lastTouched, equalTo: store.now, toGranularity: .year)
+        let day = Date.FormatStyle(locale: Locale(identifier: "de_DE")).day().month(.abbreviated)
+        return note.lastTouched.formatted(sameYear ? day : day.year())
+    }
+
     private var preview: String {
         note.body.components(separatedBy: "\n").prefix(3).joined(separator: " ")
     }
@@ -87,7 +94,7 @@ struct NoteRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(note.title.isEmpty ? "Ohne Titel" : note.title).font(.headline).foregroundStyle(Palette.ink)
                 HStack(spacing: 6) {
-                    Text("\(originLabel(note)) · \(note.lastTouched.formatted(.dateTime.day().month(.abbreviated).locale(Locale(identifier: "de_DE"))))")
+                    Text("\(originLabel(note)) · \(date)")
                     if !note.isReadByAssistant { Label("für den Assistenten gesperrt", systemImage: "eye.slash").labelStyle(.titleAndIcon) }
                 }
                 .font(.caption).foregroundStyle(Palette.muted)

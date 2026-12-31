@@ -60,7 +60,7 @@ public struct GroundedTutor: SubjectTutor {
             r.origin = r.sources.isEmpty ? .notes : origin
             return r
         }
-        guard DateQuestion.classify(question) != .dates else { return await fallback(.notes) }
+        guard !DateQuestion(question, after: previousQuestion, subjects: [subject]).isAsked else { return await fallback(.notes) }
         func prompt(_ otherWords: [String]) -> GroundedPrompt? {
             GroundedPrompt.make(question: question, previousQuestion: previousQuestion, otherWords: otherWords, subjectName: subject.isEverything ? "" : subject.name,
                                 notes: notes, budget: budget)

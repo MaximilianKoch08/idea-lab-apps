@@ -62,7 +62,7 @@ struct RootView: View {
         switch scene {
         case nil, "overview", "ticked", "selftest": return .overview
         case "deadlines": return .deadlines
-        case "alles", "verlauf": return .questions
+        case "alles", "verlauf", "fragen": return .questions
         default: return .subjects
         }
     }

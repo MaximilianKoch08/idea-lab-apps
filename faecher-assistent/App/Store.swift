@@ -521,8 +521,9 @@ final class Store {
     func newChat(for subject: UUID) { pickedChat[subject] = UUID() }
 
     func deleteConversation(_ id: UUID, for subject: UUID) {
-        if askingChat == id { cancelAsking() }
+        guard !isReadOnly else { return }
         data.removeConversation(id, of: subject)
+        if askingChat == id { cancelAsking() }
         if pickedChat[subject] == id { pickedChat[subject] = nil }
         save()
     }
@@ -556,6 +557,7 @@ final class Store {
                 ? await EverythingChat.reply(to: q, previousQuestion: previous, only: only.map { s in data.subjects.filter { $0.id == s } },
                                              tutor: tutor, subjects: data.subjects, notes: files, deadlines: dates, now: at)
                 : await tutor.reply(to: q, subject: subject, notes: files, deadlines: dates, now: at)
+            guard !DateQuestion(q, after: previous, subjects: data.subjects).isAsked else { return reply }
             reply.explainGaps(unread: files.reduce(0) { $0 + ($1.notebook?.pagesToRead.count ?? 0) }, allSwitchedOff: files.isEmpty && !all.isEmpty,
                               subject: subject)
             return reply
@@ -564,12 +566,12 @@ final class Store {
         let reply = await task.value
         replyTask = nil
         askingChat = nil
+        // The model takes seconds: meanwhile the chat may have been deleted, the subject too, or the example opened.
+        guard data.messages.contains(where: { $0.id == asked.id }) else { return true }
         if task.isCancelled {
             data.messages.removeAll { $0.id == asked.id }
             return false
         }
-        // The model takes seconds: meanwhile the chat may have been cleared, the subject deleted or the example opened.
-        guard data.messages.contains(where: { $0.id == asked.id }) else { return true }
         data.messages.append(ChatMessage(subjectID: subject.id, chat: chat, role: .tutor, text: reply.text, sources: reply.sources,
                                          at: fixedNow ?? Date(), origin: reply.origin,
                                          quotes: reply.quotes.isEmpty ? nil : reply.quotes, read: reply.read,
