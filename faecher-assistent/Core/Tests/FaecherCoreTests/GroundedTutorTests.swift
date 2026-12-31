@@ -268,7 +268,7 @@ final class GroundedTutorTests: XCTestCase {
         let r = await GroundedTutor(generator: fake).reply(to: "Wann ist die nächste Klausur?", subject: ma, notes: notes,
                                                            deadlines: deadlines, now: now)
         XCTAssertTrue(fake.calls.isEmpty)
-        XCTAssertTrue(r.text.hasPrefix("Klausur „Klausur Analysis: Ableitungen“"), r.text)
+        XCTAssertTrue(r.text.hasPrefix("„Klausur Analysis: Ableitungen“"), r.text)
     }
 
     func testGroundedModelAnswer() async {

@@ -54,7 +54,7 @@ public struct NotesSearchTutor: SubjectTutor {
         "ich", "du", "mir", "mich", "man", "zu", "im", "in", "am", "an", "auf", "mit", "von", "für", "den", "dem", "des",
         "nicht", "auch", "noch", "bei", "es", "sich", "wird", "werden", "kann", "erklär", "erkläre", "erklären", "bitte",
         "mal", "nochmal", "genau", "welche", "welcher", "welches", "welchen", "welchem", "macht", "machen", "oft", "geht",
-        "funktioniert", "beim", "wenn", "dass", "eigentlich", "heißt", "bedeutet", "gibt", "habe", "hab", "wir", "uns", "zum", "zur",
+        "funktioniert", "beim", "wenn", "dass", "war", "waren", "hat", "hatte", "wurde", "wurden", "worden", "eigentlich", "heißt", "bedeutet", "gibt", "habe", "hab", "wir", "uns", "zum", "zur",
     ]
 
     static func terms(_ s: String) -> [String] {
@@ -109,16 +109,11 @@ public struct NotesSearchTutor: SubjectTutor {
     }
 
     public func reply(to question: String, subject: Subject, notes: [Note], deadlines: [Deadline], now: Date) async -> TutorReply {
-        let kind = DateQuestion.classify(question)
-        if kind == .dates, let r = DateQuestion.answer(question, subject: subject, deadlines: deadlines, now: now) {
-            return r
-        }
+        let dates = DateQuestion(question, after: previousQuestion, subjects: [subject])
+        if dates.isAsked { return dates.answer(about: [subject], deadlines: deadlines, now: now) }
         let found = notesReply(to: question, subject: subject, notes: notes)
         // "Wann begann …?" may be about the subject matter: the notes come first, the dates only when they have nothing.
-        if kind == .maybeDates, found.sources.isEmpty,
-           let r = DateQuestion.answer(question, subject: subject, deadlines: deadlines, now: now) {
-            return r
-        }
+        if found.sources.isEmpty, dates.couldMean(deadlines) { return dates.answer(about: [subject], deadlines: deadlines, now: now) }
         return found
     }
 
@@ -191,10 +186,13 @@ public struct NotesSearchTutor: SubjectTutor {
 
         guard !scored.isEmpty else {
             if notes.isEmpty {
+                if subject.isEverything {
+                    return TutorReply(text: "Du hast noch keine Dateien. Leg in einem Fach unter „Dateien“ ein Heft an oder füg ein Skript hinzu, dann suche ich darin.", sources: [])
+                }
                 return TutorReply(text: "Zu \(subject.name) hast du noch keine Dateien. Leg unter „Dateien“ ein Heft an oder füg ein Skript hinzu, dann suche ich darin.", sources: [])
             }
             let where_ = notes.count == 1 ? "deiner Datei" : "deinen \(notes.count) Dateien"
-            return TutorReply(text: "Dazu steht nichts in \(where_) zu \(subject.name).", sources: [])
+            return TutorReply(text: "Dazu steht nichts in \(where_)\(subject.isEverything ? "" : " zu \(subject.name)").", sources: [])
         }
         let top = Array(scored.prefix(3))
         // A line already shown under its heading is not listed again.
@@ -217,92 +215,10 @@ extension TutorReply {
     /// "Nothing there" is only true when everything was looked at: says what was not.
     public mutating func explainGaps(unread: Int, allSwitchedOff: Bool, subject: Subject) {
         if allSwitchedOff, sources.isEmpty, text.contains("noch keine Dateien") {
-            text = "Alle Dateien in \(subject.name) sind für den Assistenten gesperrt. Halte unter „Dateien“ eine gedrückt, um sie freizugeben."
+            text = "Alle Dateien\(subject.isEverything ? "" : " in \(subject.name)") sind für den Assistenten gesperrt. Halte unter „Dateien“ eine gedrückt, um sie freizugeben."
         } else if unread > 0, !text.isEmpty {
             text += "\n\n(" + (unread == 1 ? "1 Seite wird" : "\(unread) Seiten werden") + " noch gelesen. Frag gleich noch einmal, dann zählt das mit.)"
         }
-    }
-}
-
-/// Questions about dates ("Wann ist die nächste Klausur?") are answered from the subject's deadlines, never from
-/// the notes or a model. Matched by whole words, so "Determinante" or "Wer gewann …" are not date questions.
-public enum DateQuestion {
-    public enum Kind: Equatable, Sendable {
-        /// Clearly about a deadline: answered from the deadlines.
-        case dates
-        /// "Wann …" without a deadline word: could be subject matter ("Wann begann die Weimarer Republik?").
-        case maybeDates
-        case content
-    }
-
-    /// Which kinds a word asks for. "fällig" or "Termin" ask for whatever is next.
-    static func kinds(_ words: [String]) -> [DeadlineKind] {
-        var out: [DeadlineKind] = []
-        func add(_ k: DeadlineKind) { if !out.contains(k) { out.append(k) } }
-        for w in words {
-            if w.hasSuffix("klausur") || w.hasSuffix("klausuren") || w.hasPrefix("prüfung") || w == "klassenarbeit" || w == "kursarbeit" { add(.klausur) }
-            if w == "test" || w == "tests" || w == "lzk" || w == "vokabeltest" { add(.test) }
-            if w == "referat" || w == "präsentation" || w == "vortrag" { add(.referat) }
-            if w == "hausaufgabe" || w == "hausaufgaben" { add(.hausaufgabe) }
-            if w == "abgabe" || w == "abgaben" || w == "facharbeit" { add(.abgabe) }
-        }
-        // "Wann muss ich das abgeben?" can be both; "Wann schreiben wir?" is a Klausur or a test.
-        if out.isEmpty, words.contains("abgeben") { out = [.abgabe, .hausaufgabe] }
-        if out.isEmpty, words.contains("schreiben") { out = [.klausur, .test] }
-        return out
-    }
-
-    static func words(_ question: String) -> [String] {
-        question.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
-    }
-
-    static let deadlineWords: Set<String> = [
-        "klausur", "klausuren", "test", "tests", "vokabeltest", "lzk", "abgabe", "abgaben", "abgeben", "referat",
-        "präsentation", "vortrag", "hausaufgabe", "hausaufgaben", "prüfung", "prüfungen", "klassenarbeit",
-        "kursarbeit", "facharbeit", "fällig", "deadline", "deadlines", "termin", "termine",
-    ]
-
-    public static func classify(_ question: String) -> Kind {
-        let words = words(question)
-        let namesDeadline = words.contains { w in
-            deadlineWords.contains(w) || w.hasSuffix("klausur") || w.hasSuffix("termin") || w.hasSuffix("termine")
-        }
-        if namesDeadline, words.contains(where: { $0.hasPrefix("nächst") }) { return .dates }
-        if zip(words, words.dropFirst()).contains(where: { $0 == ("schreiben", "wir") }) { return .dates }
-        if words.contains(where: { ["termin", "termine", "deadline", "deadlines"].contains($0) || $0.hasSuffix("termin") }) {
-            return .dates
-        }
-        guard words.contains("wann") else { return .content }
-        return namesDeadline ? .dates : .maybeDates
-    }
-
-    /// The next open deadline of the kind the question names. Without one of that kind it says so and names the next
-    /// deadline of any kind. "kein Termin" for a "wann" question without any, nil when the question should go on to
-    /// the notes.
-    public static func answer(_ question: String, subject: Subject, deadlines: [Deadline], now: Date) -> TutorReply? {
-        let words = words(question)
-        let schedule = Schedule()
-        let open = deadlines.filter { !$0.done && !schedule.isOverdue($0, now: now) }.sorted { $0.due < $1.due }
-        func line(_ d: Deadline) -> String {
-            "\(d.kind.label) „\(d.title)“: \(schedule.shortDate(d)), \(schedule.relativeLabel(for: d.due, now: now))."
-        }
-        let wanted = kinds(words)
-        if let next = open.first(where: { wanted.isEmpty || wanted.contains($0.kind) }) {
-            return TutorReply(text: line(next), sources: [])
-        }
-        if let next = open.first {
-            let missing = wanted.map { k -> String in
-                switch k {
-                case .test, .referat: return "kein \(k.label)"
-                default: return "keine \(k.label)"
-                }
-            }.joined(separator: " und ")
-            return TutorReply(text: "In \(subject.name) ist gerade \(missing) eingetragen. Als Nächstes: \(line(next))", sources: [])
-        }
-        if words.contains("wann") || words.contains(where: { $0.hasPrefix("nächst") }) {
-            return TutorReply(text: "In \(subject.name) steht gerade kein Termin an.", sources: [])
-        }
-        return nil
     }
 }
 

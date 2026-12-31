@@ -79,8 +79,9 @@ enum SelfTest {
         b.editNotebook(n.id) { $0.pages[0].texts = [PageText(x: 20, y: 20, text: "Von selbst gesichert")] }
         try? await Task.sleep(for: .milliseconds(1100))
         b.inkChanged(strokes(31), page: first, note: n.id)
-        try? await Task.sleep(for: .milliseconds(2600))
-        let d = Store()
+        // A slow runner needs longer; on the iPad it is done after two seconds.
+        var d = Store()
+        for _ in 0..<20 where !(count(d, first) == 31 && b.isSaved) { try? await Task.sleep(for: .seconds(1)); d = Store() }
         check("saves by itself", count(d, first) == 31 && d.note(n.id)?.notebook?.pages[0].texts.first?.text == "Von selbst gesichert", "\(count(d, first))")
         check("with the text for the search", d.note(n.id)?.body.contains("Von selbst gesichert") == true && b.isSaved, d.note(n.id)?.body ?? "nil")
 
@@ -416,6 +417,14 @@ enum SelfTest {
         let word = await add("Regeln.docx", docx)
         check("Word: its text is read", word?.source == .file && word?.body.contains("Potenzregel") == true && word?.body.contains("Produktregel") == true, word?.body ?? "nil")
         check("Word: the file itself is kept", word.flatMap { a.ink.source($0.fileName!, note: $0.id)?.data } == docx)
+        var pages: Note?
+        if let word, let url = a.ink.temporaryCopy(of: word.fileName!, note: word.id, title: word.title) { pages = await a.addPages(from: word.id, at: url) }
+        check("Word becomes pages to write on", pages?.isNotebook == true && pages?.pageCount == 1, "\(pages?.pageCount ?? -1) pages")
+        await a.finishReading(atMost: .seconds(60))
+        check("with the same text", pages.flatMap { a.note($0.id) }?.body.contains("Produktregel") == true, pages.flatMap { a.note($0.id)?.body } ?? "nil")
+        check("the assistant reads only those", a.note(word!.id)?.isReadByAssistant == false && pages.flatMap { a.note($0.id)?.isReadByAssistant } == true)
+        if let pages { a.deleteNote(pages.id); a.deleteForGood(pages.id) }
+        a.setReadByAssistant(word!.id, true)
         let slides = await add("Folien.pptx", office((1...3).map { ("ppt/slides/slide\($0).xml", "<p:sld><a:p><a:r><a:t>Folie \($0) zur Weimarer Republik</a:t></a:r></a:p></p:sld>") }))
         check("PowerPoint: slide by slide", slides?.pageCount == 3 && slides.map { FileSearch.hits("folie 2", in: [$0]).map(\.page) } == [2], slides?.body ?? "nil")
         let text = await add("Vokabeln.txt", Data("the bank\r\ndas Ufer".utf8))
@@ -436,6 +445,20 @@ enum SelfTest {
         await a.ask("Wie lautet die Potenzregel?", subject: a.data.subject(subject)!)
         check("a file that is switched off is not read", a.messages(for: subject).last?.sources.contains { $0.contains("Regeln") } == false, a.messages(for: subject).last?.text ?? "nil")
 
+        // Several conversations, and one over all subjects.
+        let firstChat = a.currentChat(for: subject)
+        a.newChat(for: subject)
+        check("a new chat starts empty", a.messages(for: subject).isEmpty && a.conversations(for: subject).count == 1)
+        await a.ask("Was steht zur Weimarer Republik in den Folien?", subject: a.data.subject(subject)!)
+        check("the history has both", a.conversations(for: subject).count == 2 && a.messages(for: subject).count == 2, "\(a.conversations(for: subject).map(\.title))")
+        a.openChat(firstChat, for: subject)
+        check("an older chat opens again", a.messages(for: subject).count == 4)
+        await a.ask("Was steht zur Weimarer Republik in den Folien?", subject: .everything)
+        let overall = a.messages(for: Subject.everything.id).last
+        check("the chat over all subjects finds the file", overall?.refs?.contains { $0.note == slides!.id } == true && a.messages(for: subject).count == 4, overall?.text ?? "nil")
+        a.deleteConversation(firstChat, for: subject)
+        check("a chat can be deleted", a.conversations(for: subject).count == 1 && a.conversations(for: Subject.everything.id).count == 1)
+
         // Deleted, brought back, deleted for good.
         a.deleteNote(slides!.id)
         check("a deleted file is out of sight, but still there", a.note(slides!.id) == nil && !files(slides!.id).isEmpty)
@@ -447,6 +470,7 @@ enum SelfTest {
 
         a.saveNow()
         let b = Store()
+        check("the chats are there after a restart", b.messages(for: subject).count == 2 && b.messages(for: Subject.everything.id).count == 2)
         check("files are there after a restart", b.notes(for: subject).count == 4 && b.note(word!.id)?.isReadByAssistant == false)
         b.removeSubject(subject)
         check("and gone with their subject", files(word!.id).isEmpty && files(photo!.id).isEmpty)

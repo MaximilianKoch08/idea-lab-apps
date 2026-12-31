@@ -1,7 +1,7 @@
 import SwiftUI
 import FaecherCore
 
-/// One half of the screen (iPad): a file, or the subject's assistant.
+/// One half of the screen (iPad): a file, or the assistant of a subject (or of all, `Subject.everything`).
 enum DeskItem: Identifiable, Equatable {
     /// The note itself, because a new typed one is stored only once something is in it.
     case note(Note)
@@ -23,6 +23,8 @@ struct DeskControls {
     var openBeside: (() -> Void)?
     /// Shows a file next to this one, from a source line under an answer.
     var show: ((UUID, Int?) -> Void)?
+    /// Puts another file in the place of this one.
+    var replace: ((Note) -> Void)?
 }
 
 private struct DeskKey: EnvironmentKey { static let defaultValue = DeskControls() }
@@ -119,7 +121,8 @@ struct DeskView: View {
     private func controls(_ item: DeskItem) -> DeskControls {
         DeskControls(close: { close(item) }, isSplit: items.count > 1,
                      openBeside: items.count == 1 ? { store.savePending(); isPicking = true } : nil,
-                     show: { show($0, page: $1, from: item) })
+                     show: { show($0, page: $1, from: item) },
+                     replace: { new in items = items.map { $0.id == item.id ? .note(new) : $0 } })
     }
 
     private func close(_ item: DeskItem) {
@@ -145,7 +148,7 @@ struct DeskView: View {
             else if n.source == .file { FilePreview(noteID: n.id) }
             else { NoteEditor(note: n) }
         case .questions(let id):
-            if let s = store.data.subject(id) {
+            if let s = store.chatSubject(id) {
                 NavigationStack {
                     ChatView(subject: s)
                         // The pen palette of the notebook beside it would cover the question field.
@@ -196,8 +199,8 @@ private struct BesidePicker: View {
         NavigationStack {
             List {
                 if query.isEmpty {
-                    if let s = store.data.subject(subject), !open.contains(DeskItem.questions(s.id).id) {
-                        Section {
+                    Section {
+                        ForEach([store.data.subject(subject), .everything].compactMap { $0 }.filter { !open.contains(DeskItem.questions($0.id).id) }) { s in
                             Button { pick(.questions(s.id)) } label: {
                                 Label { Text("Fragen zu \(s.name)").foregroundStyle(Palette.ink) } icon: { Image(systemName: "text.bubble") }
                             }

@@ -387,6 +387,28 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
     trash (deleting one asks first), the white strip behind the iPad's status bar.
   - Not testable here: ⌘Z (the simulator doesn't pass it on), the model's second look, everything about a real Pencil.
 
+- 31 Dec 2026 (run 15, Idea HQ; Max: sort files by date, type and name; a chat over everything; history of chats). Branch
+  `fragen`, merged to main. 205 core tests, 87 self-test checks, 9 touch tests green. **Moodle/WebUntis files: not built, Max
+  tests the app on his iPad first.**
+  - **Files**: sorted by date, name or type (`FileSort`, kept in `dateien.sortierung`, the same for all subjects). By type there are
+    headings: Hefte / PDFs, Fotos und Scans / Notizen / Word, PowerPoint und andere. Rows show the date.
+  - **Word files to write on** (`OfficePDF.swift`): "Beschreiben" in the preview prints the file through the system's web view into
+    A4 pages. The original stays, the assistant then reads only the pages. .docx, .doc, .rtf; PowerPoint is still view-only. Only
+    tried with a four-line file: a long one with tables and formulas is open.
+  - **History**: several conversations per subject (`ChatMessage.chat`, `Chats`), "Verlauf" and "Neuer Chat" above every chat.
+    Messages from before are one conversation with the subject's id. `schemaVersion` 6.
+  - **Chat over all subjects**: new tab "Fragen", `Subject.everything` stands in for the subject. `EverythingChat` looks first in the
+    subjects a question names, then in the others and says so. Still at most six places per answer. Sources name the subject.
+  - **Which subject is meant** (`SubjectNames`): "Matheklausur", "TM", "Technischer Mechanik", "Analysis 2" (not Analysis 1), but not
+    "in der Geschichte von Effi Briest" or "auf Deutsch".
+  - **Questions about dates** (`DateQuestion`, `TimeSpan`): heute, morgen, bis Freitag, diese/nächste Woche, im Januar, überfällig, "Was habe
+    ich auf?", lists of at most five, two subjects at once, "Und in Englisch?" after a date question. A subject or teacher it doesn't
+    know is said ("Zu „Chemie“ finde ich keinen Termin"), never replaced by another deadline.
+  - `FollowUp` has no time limit any more: a chat opened again goes on, a new train of thought is a new chat.
+  - Fresh critic, 12 findings, all taken up except PowerPoint as pages. `EverythingChatTests` holds its questions.
+
+## Critic verdict (run 15, before fixes)
+"No data loss. The weak part is the chat over everything: it often gives a wrong date or a wrong 'Dazu steht nichts'."
 ## Critic verdict (run 14, before fixes)
 "Not yet next to Goodnotes. The gaps are trust and the assistant, not the pen": undo that took typed text along, a finger that
 drew on scripts while scrolling, saving that could stutter, no sync, no backup, no answer from the model ever seen.
@@ -419,7 +441,7 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
   1. Sync between iPad and iPhone (iCloud, free; needs an iCloud container in Max's Apple account).
   2. "Alles sichern": one export of all files. Trash for single pages.
   3. Cropping pictures, tape for flashcard-style hiding, audio recording, tables in typed notes, folders inside a subject.
-  4. Write on Word and PowerPoint files (render them to PDF with WebKit and check how faithful that is).
+  4. PowerPoint files as pages to write on (Word is done; check a long real Word file with tables and formulas).
 - Undo across a swap in notebooks over 12,000 strokes: measure on a real iPad, then raise the budget (`NotebookCanvasView.init`).
 - **On a real iPad with a Pencil (Max)**: writing feel and delay, palm rejection, finger scrolls after the first Pencil touch,
   palette over the page's end, zoom while writing, text box above the keyboard, undo in text boxes, Scribble into a typed
@@ -467,6 +489,10 @@ Max's `Nextsheet.zip` (not in this public repo). Its 8 unit tests pass; not yet 
 - What it would add here: this app only gets **dates** from Moodle (iCal), Nextsheet gets the **files**.
 - Easiest first: `plan` in its `engine.js` (slack = days left - (1 + difficulty / 25)), then `rate` and `reasons`.
   Both are plain functions without AI and would fit `FaecherCore` as Swift with tests.
+- **What Max wants (31 Dec), after his iPad test**: files come from Moodle or WebUntis by themselves; the app matches each course to a
+  subject the user made and puts the files into its "Dateien" tab; the user can change the match. Matching can build on
+  `SubjectNames` and the remembered aliases of the calendar import. TUM's Moodle has its app interface off
+  (`enablemobilewebservice: 0`, checked 22 Dec), so it needs a login page inside the app (web view) and its session.
 - Hardest: `moodle.js` relies on the browser's Moodle login. On iOS that needs a login inside the app; not checked.
 - Known gap (checked 29 Dec with 3 invented sheets): the rating knows proof words, not school Operatoren. "Analysiere,
   erörtere, beurteile, interpretiere" count as nothing, so a Deutsch sheet on Effi Briest scored 5 of 100, below

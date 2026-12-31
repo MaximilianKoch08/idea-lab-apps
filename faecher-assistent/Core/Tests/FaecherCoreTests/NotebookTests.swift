@@ -229,7 +229,8 @@ final class FollowUpTests: XCTestCase {
         for q in ["Was ist das Optimum?", "Wer ist Crampas?", "Welche Vitamine gibt es?", "Wann ist die nächste Klausur?", "Erklär mir die Produktregel"] {
             XCTAssertNil(FollowUp.context(for: q, in: c, now: now), q)
         }
-        XCTAssertNil(FollowUp.context(for: "Warum?", in: chat("Was ist die Kettenregel?", minutesAgo: 40), now: now))
+        // A chat opened again from the history goes on where it was.
+        XCTAssertEqual(FollowUp.context(for: "Warum?", in: chat("Was ist die Kettenregel?", minutesAgo: 4000), now: now), "Was ist die Kettenregel?")
         XCTAssertNil(FollowUp.context(for: "Warum?", in: [], now: now))
     }
 

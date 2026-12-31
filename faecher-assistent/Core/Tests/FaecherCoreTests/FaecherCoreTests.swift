@@ -219,7 +219,7 @@ final class TutorTests: XCTestCase {
         let ma = data.subjects[0]
         let r = await NotesSearchTutor().reply(to: "Wann ist die nächste Klausur?", subject: ma, notes: [],
                                                deadlines: data.deadlines.filter { $0.subjectID == ma.id }, now: now)
-        XCTAssertTrue(r.text.hasPrefix("Klausur „Klausur Analysis: Ableitungen“"), r.text)
+        XCTAssertTrue(r.text.hasPrefix("„Klausur Analysis: Ableitungen“"), r.text)
         XCTAssertTrue(r.text.contains("Tagen"), r.text)
     }
 
@@ -295,7 +295,7 @@ final class TutorTests: XCTestCase {
         let r = await NotesSearchTutor().reply(to: "Wann begann die Weimarer Republik?", subject: s, notes: [n], deadlines: [exam], now: now)
         XCTAssertTrue(r.text.contains("1918"), r.text)
         let none = await NotesSearchTutor().reply(to: "Wann ist Geschichte?", subject: s, notes: [n], deadlines: [exam], now: now)
-        XCTAssertTrue(none.text.hasPrefix("Klausur „Klausur Weimar“"), none.text)
+        XCTAssertTrue(none.text.hasPrefix("„Klausur Weimar“"), none.text)
     }
 
     func testDeterminanteIsSearchedNotDated() async {

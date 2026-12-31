@@ -52,10 +52,11 @@ public struct AppData: Codable, Equatable, Sendable {
     /// `bundesland` (run 8): an older build only drops the choice, so the Halbjahre show generic names again and
     /// every grade keeps its slot; a read-only app would be worse.
     /// 3: `ReplyOrigin.notesAfterModelError` (26 Dec); an older build would drop those answers.
+    /// 6: several conversations per subject (`ChatMessage.chat`) and a chat over all subjects (31 Dec).
     /// 5: pictures on pages, "Zuletzt gelöscht", other files (`NoteSource.file`), what the assistant may read (30 Dec).
     /// 4: notebooks and text formatting (`Note.notebook`, `Note.format`, `NoteSource.notebook`, 29 Dec); an older
     /// build would drop the pages and the formatting.
-    public static let schemaVersion = 5
+    public static let schemaVersion = 6
 
     public init(subjects: [Subject] = [], deadlines: [Deadline] = [], notes: [Note] = [], messages: [ChatMessage] = [],
                 calendarURL: String? = nil, lastImport: Date? = nil, lastSeenFeed: Date? = nil,
@@ -135,6 +136,11 @@ public struct AppData: Codable, Equatable, Sendable {
         messages.removeAll { $0.subjectID == id }
         grades.removeAll { $0.subjectID == id }
         for i in deadlines.indices where deadlines[i].subjectID == id { deadlines[i].subjectID = nil }
+    }
+
+    /// Deletes one conversation from the history.
+    public mutating func removeConversation(_ id: UUID, of subject: UUID) {
+        messages.removeAll { $0.subjectID == subject && Chats.id(of: $0) == id }
     }
 
     /// Puts a file into "Zuletzt gelöscht".

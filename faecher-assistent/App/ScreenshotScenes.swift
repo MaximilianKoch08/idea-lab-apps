@@ -13,9 +13,12 @@ enum ScreenshotScenes {
         switch scene {
         case "selftest": await SelfTest.run()
         case "ticked": if let open = store.data.deadlines.first(where: { $0.title.hasPrefix("Protokoll") }) { store.tickOffFromOverview(open) }
-        case "dateien":
+        case "dateien", "dateientyp":
             _ = store.addNotebook(subject: first.id, pdf: SelfTest.worksheet(pages: 4), title: "Übungsblatt Tangenten")
             await word(store, first.id)
+        case "wordseiten":
+            await word(store, first.id)
+            if let n = store.data.notes.last(where: { $0.source == .file }), let url = store.ink.temporaryCopy(of: n.fileName!, note: n.id, title: n.title), let made = await store.addPages(from: n.id, at: url) { store.open(made) }
         case "suche": _ = store.addNotebook(subject: first.id, pdf: SelfTest.worksheet(pages: 4), title: "Übungsblatt Tangenten")
         case "heft", "heftzoom":
             if let heft { morePages(heft.id, store); store.open(store.note(heft.id)!) }
@@ -43,6 +46,15 @@ enum ScreenshotScenes {
             try? read.write(to: URL.documentsDirectory.appending(path: "handwriting.txt"), atomically: true, encoding: .utf8)
             await store.ask("Wie stelle ich die Gleichung der Tangente auf?", subject: first)
             await store.ask("Und was muss ich dabei einsetzen?", subject: first)
+        case "alles":
+            await store.ask("Wie lautet die Kettenregel?", subject: .everything)
+            await store.ask("Was macht ein Enzym in Bio?", subject: .everything)
+        case "verlauf":
+            for (days, question) in [(9, "Was ist wichtig bei Effi Briest?"), (3, "Welche Regeln gelten für Ableitungen?"), (1, "Wann ist die nächste Klausur?")] {
+                store.data.messages.append(ChatMessage(subjectID: Subject.everything.id, chat: UUID(), role: .student, text: question, at: store.now.addingTimeInterval(-86_400 * Double(days))))
+            }
+            store.newChat(for: Subject.everything.id)
+            await store.ask("Was steht diese Woche an?", subject: .everything)
         // A real question, answered by whatever this device can run.
         case "ask":
             await ModelLog.probe()

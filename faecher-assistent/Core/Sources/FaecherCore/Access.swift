@@ -138,9 +138,10 @@ public enum AnswerMode: Equatable, Sendable {
     }
 
     /// The dashed notice on top of the chat.
-    public func notice(notesCount: Int, switchedOff: Int = 0) -> String {
+    public func notice(notesCount: Int, switchedOff: Int = 0, everything: Bool = false) -> String {
+        let here = everything ? "" : " in diesem Fach"
         let notes = notesCount == 0 ? "deinen Dateien" : notesCount == 1 ? "deiner Datei" : "deinen \(notesCount) Dateien"
-        let none = notesCount == 0 ? (switchedOff > 0 ? " Alle Dateien in diesem Fach sind für den Assistenten gesperrt." : " Noch keine Dateien in diesem Fach.") : ""
+        let none = notesCount == 0 ? (switchedOff > 0 ? " Alle Dateien\(here) sind für den Assistenten gesperrt." : " Noch keine Dateien\(here).") : ""
         switch self {
         case let .appleModel(freeLeft):
             var s = "Beta: Apple Intelligence antwortet aus \(notes), auf deinem Gerät."

@@ -16,6 +16,13 @@ extension Store {
         return n
     }
 
+    /// The same Word file as pages to write on. The original stays, but the assistant reads only the new one.
+    func addPages(from id: UUID, at url: URL) async -> Note? {
+        guard let pdf = await OfficePDF.make(from: url), let n = note(id), let made = addNotebook(subject: n.subjectID, pdf: pdf, title: n.title) else { return nil }
+        if n.isReadByAssistant { setReadByAssistant(id, false) } else { setReadByAssistant(made.id, false) }
+        return note(made.id)
+    }
+
     /// A PDF to write on: every page of it becomes a page of a new notebook. nil when it is not a readable PDF or
     /// can't be stored.
     func addNotebook(subject: UUID, pdf raw: Data, title: String, source: NoteSource = .notebook) -> Note? {

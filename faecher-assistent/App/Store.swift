@@ -10,9 +10,11 @@ struct PageRequest: Equatable { let note: UUID; let page: Int }
 @Observable
 final class Store {
     var data: AppData
-    /// The subject whose question is being answered: the chat shows progress and "Abbrechen" only there.
-    private(set) var askingSubject: UUID?
-    var isAsking: Bool { askingSubject != nil }
+    /// The conversation whose question is being answered: progress and "Abbrechen" show only there.
+    private(set) var askingChat: UUID?
+    var isAsking: Bool { askingChat != nil }
+    /// The conversation picked for a subject (or `Subject.everything`). Without a pick it is the latest one.
+    private var pickedChat: [UUID: UUID] = [:]
     @ObservationIgnored private var replyTask: Task<TutorReply, Never>?
     var importMessage: String?
     var isImporting = false
@@ -397,7 +399,7 @@ final class Store {
     }
 
     func deadlines(for subject: UUID) -> [Deadline] {
-        data.deadlines.filter { $0.subjectID == subject }
+        subject == Subject.everything.id ? data.deadlines : data.deadlines.filter { $0.subjectID == subject }
     }
 
     /// Puts an unmatched import into a subject. With `remember`, its course name becomes an alias of the subject
@@ -498,32 +500,65 @@ final class Store {
     }
 
     func notes(for subject: UUID) -> [Note] {
-        data.notes.filter { $0.subjectID == subject }.sorted { $0.lastTouched > $1.lastTouched }
+        data.notes.filter { subject == Subject.everything.id || $0.subjectID == subject }.sorted { $0.lastTouched > $1.lastTouched }
     }
 
     // MARK: Questions
 
+    /// A subject, or "alle Fächer".
+    func chatSubject(_ id: UUID) -> Subject? { id == Subject.everything.id ? .everything : data.subject(id) }
+
+    func conversations(for subject: UUID) -> [Conversation] { Chats.conversations(of: subject, in: data.messages) }
+
+    /// The conversation on the screen.
+    func currentChat(for subject: UUID) -> UUID {
+        pickedChat[subject] ?? conversations(for: subject).first?.id ?? subject
+    }
+
+    func openChat(_ id: UUID, for subject: UUID) { pickedChat[subject] = id }
+
+    /// Nothing is stored before the first question.
+    func newChat(for subject: UUID) { pickedChat[subject] = UUID() }
+
+    func deleteConversation(_ id: UUID, for subject: UUID) {
+        guard !isReadOnly else { return }
+        data.removeConversation(id, of: subject)
+        if askingChat == id { cancelAsking() }
+        if pickedChat[subject] == id { pickedChat[subject] = nil }
+        save()
+    }
+
+    /// The messages of the conversation on the screen.
     func messages(for subject: UUID) -> [ChatMessage] {
-        data.messages.filter { $0.subjectID == subject }.sorted { $0.at < $1.at }
+        let chat = currentChat(for: subject)
+        return data.messages.filter { $0.subjectID == subject && Chats.id(of: $0) == chat }.sorted { $0.at < $1.at }
     }
 
     /// Returns false when the student cancelled: the question is taken out of the chat again and the chat puts
-    /// it back into the input field.
+    /// it back into the input field. `only`: one file, or in the chat over everything one subject.
     @discardableResult
-    func ask(_ question: String, subject: Subject, only file: UUID? = nil) async -> Bool {
+    func ask(_ question: String, subject: Subject, only: UUID? = nil) async -> Bool {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !isAsking else { return true }
         let access = aiAccess
         let previous = FollowUp.context(for: q, in: messages(for: subject.id), now: now)
-        let asked = ChatMessage(subjectID: subject.id, role: .student, text: q, at: now)
+        let chat = currentChat(for: subject.id)
+        pickedChat[subject.id] = chat
+        let asked = ChatMessage(subjectID: subject.id, chat: chat, role: .student, text: q, at: now)
         data.messages.append(asked)
-        askingSubject = subject.id
+        askingChat = chat
         let tutor = self.tutor(previousQuestion: previous), at = now
         let task = Task { @MainActor in
-            // What was just written in a notebook counts too: read it first.
-            await finishReading(atMost: .seconds(6))
-            let all = notes(for: subject.id), files = all.filter { file == nil ? $0.isReadByAssistant : $0.id == file }
-            var reply = await tutor.reply(to: q, subject: subject, notes: files, deadlines: deadlines(for: subject.id), now: at)
+            // What was just written in a notebook counts too: read it first. Dates don't need it.
+            let isDate = DateQuestion(q, after: previous, subjects: data.subjects).isAsked
+            if !isDate { await finishReading(atMost: .seconds(6)) }
+            let all = notes(for: subject.id), dates = deadlines(for: subject.id)
+            let files = all.filter { only == nil || subject.isEverything ? $0.isReadByAssistant : $0.id == only }
+            var reply = subject.isEverything
+                ? await EverythingChat.reply(to: q, previousQuestion: previous, only: only.map { s in data.subjects.filter { $0.id == s } },
+                                             tutor: tutor, subjects: data.subjects, notes: files, deadlines: dates, now: at)
+                : await tutor.reply(to: q, subject: subject, notes: files, deadlines: dates, now: at)
+            guard !isDate else { return reply }
             reply.explainGaps(unread: files.reduce(0) { $0 + ($1.notebook?.pagesToRead.count ?? 0) }, allSwitchedOff: files.isEmpty && !all.isEmpty,
                               subject: subject)
             return reply
@@ -531,14 +566,14 @@ final class Store {
         replyTask = task
         let reply = await task.value
         replyTask = nil
-        askingSubject = nil
+        askingChat = nil
+        // The model takes seconds: meanwhile the chat may have been deleted, the subject too, or the example opened.
+        guard data.messages.contains(where: { $0.id == asked.id }) else { return true }
         if task.isCancelled {
             data.messages.removeAll { $0.id == asked.id }
             return false
         }
-        // The model takes seconds: meanwhile the chat may have been cleared, the subject deleted or the example opened.
-        guard data.messages.contains(where: { $0.id == asked.id }) else { return true }
-        data.messages.append(ChatMessage(subjectID: subject.id, role: .tutor, text: reply.text, sources: reply.sources,
+        data.messages.append(ChatMessage(subjectID: subject.id, chat: chat, role: .tutor, text: reply.text, sources: reply.sources,
                                          at: fixedNow ?? Date(), origin: reply.origin,
                                          quotes: reply.quotes.isEmpty ? nil : reply.quotes, read: reply.read,
                                          refs: reply.refs.isEmpty ? nil : reply.refs))
@@ -555,11 +590,6 @@ final class Store {
 
     func setAnswersWithAppleModel(_ on: Bool) {
         data.answersWithAppleModel = on
-        save()
-    }
-
-    func clearChat(_ subject: UUID) {
-        data.messages.removeAll { $0.subjectID == subject }
         save()
     }
 

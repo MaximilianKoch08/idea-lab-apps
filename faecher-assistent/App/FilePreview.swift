@@ -10,10 +10,20 @@ struct FilePreview: View {
     @State private var missing = false
     @State private var showText = false
     @State private var isSharing = false
+    @State private var isAsking = false
+    @State private var isMaking = false
+    @State private var failed = false
+    @Environment(\.desk) private var desk
+    /// iPhone: the pages made from it take its place.
+    @State private var pages: Note?
 
     var body: some View {
+        if let pages { NotebookView(noteID: pages.id, startZoom: nil) } else { preview }
+    }
+
+    private var preview: some View {
         let note = store.note(noteID)
-        NavigationStack {
+        return NavigationStack {
             Group {
                 if let url {
                     QuickLookView(url: url).ignoresSafeArea(.container, edges: .bottom)
@@ -30,6 +40,12 @@ struct FilePreview: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { DeskCloseButton() }
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    if let url, OfficePDF.types.contains(url.pathExtension.lowercased()), !store.isReadOnly {
+                        Button { isAsking = true } label: {
+                            if isMaking { ProgressView() } else { Text("Beschreiben") }
+                        }
+                        .disabled(isMaking)
+                    }
                     Button { showText = true } label: { Image(systemName: "text.viewfinder") }
                         .accessibilityLabel("Das liest der Assistent")
                     if url != nil {
@@ -39,6 +55,15 @@ struct FilePreview: View {
                 }
             }
         }
+        .alert("Als Seiten zum Beschreiben übernehmen?", isPresented: $isAsking) {
+            Button("Übernehmen") { Task { await makePages() } }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Die App legt daraus ein PDF an, in das du mit dem Stift schreiben kannst. Das Original bleibt hier liegen. Der Assistent liest dann nur noch das PDF, damit nichts doppelt vorkommt.")
+        }
+        .alert("Das hat nicht geklappt", isPresented: $failed) { Button("OK", role: .cancel) {} } message: {
+            Text("Sichere die Datei in ihrer App als PDF und füg das PDF hinzu.")
+        }
         .sheet(isPresented: $showText) { FileTextView(note: note) }
         .sheet(isPresented: $isSharing) { if let url { ShareSheet(url: url).presentationDetents([.medium, .large]) } }
         .task {
@@ -46,6 +71,15 @@ struct FilePreview: View {
             url = store.ink.temporaryCopy(of: name, note: noteID, title: note.title)
             missing = url == nil
         }
+    }
+
+    private func makePages() async {
+        guard let url else { return }
+        isMaking = true
+        let made = await store.addPages(from: noteID, at: url)
+        isMaking = false
+        guard let made else { failed = true; return }
+        if let replace = desk.replace { replace(made) } else { pages = made }
     }
 }
 
