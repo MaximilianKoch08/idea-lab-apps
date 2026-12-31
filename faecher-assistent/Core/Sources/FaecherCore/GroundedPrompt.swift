@@ -88,7 +88,7 @@ public struct GroundedPrompt: Equatable, Sendable {
         let asked = (before.map { "Vorherige Frage: \($0)\n" } ?? "") + "Frage: " + q
         let name = oneLine(subjectName, max: 60)
         let instructions = makeInstructions(subjectName: name)
-        let header = "Stellen aus deinen Notizen zu \(name):"
+        let header = "Stellen aus deinen Notizen\(name.isEmpty ? "" : " zu \(name)"):"
         var used = TokenEstimate.tokens(instructions) + TokenEstimate.tokens(header) + TokenEstimate.tokens(asked)
 
         let noteSegments = notes.enumerated().map { segments(of: $0.element, noteIndex: $0.offset) }
@@ -141,7 +141,7 @@ public struct GroundedPrompt: Equatable, Sendable {
 
     static func makeInstructions(subjectName: String) -> String {
         """
-        Du bist ein Lernhelfer im Fach „\(subjectName)“ für Schülerinnen und Schüler der Oberstufe. Du duzt und \
+        Du bist ein Lernhelfer\(subjectName.isEmpty ? "" : " im Fach „\(subjectName)“") für Schülerinnen und Schüler der Oberstufe. Du duzt und \
         antwortest auf Deutsch.
         Regeln:
         1. Antworte nur mit dem, was in den nummerierten Stellen aus den Notizen steht. Ergänze nichts aus eigenem Wissen.

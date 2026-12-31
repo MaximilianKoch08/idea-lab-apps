@@ -436,6 +436,20 @@ enum SelfTest {
         await a.ask("Wie lautet die Potenzregel?", subject: a.data.subject(subject)!)
         check("a file that is switched off is not read", a.messages(for: subject).last?.sources.contains { $0.contains("Regeln") } == false, a.messages(for: subject).last?.text ?? "nil")
 
+        // Several conversations, and one over all subjects.
+        let firstChat = a.currentChat(for: subject)
+        a.newChat(for: subject)
+        check("a new chat starts empty", a.messages(for: subject).isEmpty && a.conversations(for: subject).count == 1)
+        await a.ask("Was steht zur Weimarer Republik in den Folien?", subject: a.data.subject(subject)!)
+        check("the history has both", a.conversations(for: subject).count == 2 && a.messages(for: subject).count == 2, "\(a.conversations(for: subject).map(\.title))")
+        a.openChat(firstChat, for: subject)
+        check("an older chat opens again", a.messages(for: subject).count == 4)
+        await a.ask("Was steht zur Weimarer Republik in den Folien?", subject: .everything)
+        let overall = a.messages(for: Subject.everything.id).last
+        check("the chat over all subjects finds the file", overall?.refs?.contains { $0.note == slides!.id } == true && a.messages(for: subject).count == 4, overall?.text ?? "nil")
+        a.deleteConversation(firstChat, for: subject)
+        check("a chat can be deleted", a.conversations(for: subject).count == 1 && a.conversations(for: Subject.everything.id).count == 1)
+
         // Deleted, brought back, deleted for good.
         a.deleteNote(slides!.id)
         check("a deleted file is out of sight, but still there", a.note(slides!.id) == nil && !files(slides!.id).isEmpty)
@@ -447,6 +461,7 @@ enum SelfTest {
 
         a.saveNow()
         let b = Store()
+        check("the chats are there after a restart", b.messages(for: subject).count == 2 && b.messages(for: Subject.everything.id).count == 2)
         check("files are there after a restart", b.notes(for: subject).count == 4 && b.note(word!.id)?.isReadByAssistant == false)
         b.removeSubject(subject)
         check("and gone with their subject", files(word!.id).isEmpty && files(photo!.id).isEmpty)

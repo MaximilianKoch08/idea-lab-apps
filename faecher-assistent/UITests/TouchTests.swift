@@ -114,6 +114,42 @@ final class TouchTests: XCTestCase {
         wait("closing one gives the other the screen") { canvas.frame.width > half * 1.4 }
     }
 
+    func testChatsAndHistory() {
+        launch("overview")
+        let tab = app.buttons["Fragen"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 20))
+        tab.tap()
+        ask("Wie lautet die Kettenregel?")
+        wait("the answer names the subject", seconds: 30) { app.buttons.containing(NSPredicate(format: "label CONTAINS 'Mathe LK'")).firstMatch.exists }
+        app.buttons["Neuer Chat"].tap()
+        wait("the new chat is empty") { !label("Wie lautet die Kettenregel?") }
+        ask("Was macht ein Enzym?")
+        wait("a second answer", seconds: 30) { app.buttons.containing(NSPredicate(format: "label CONTAINS 'Enzyme'")).firstMatch.exists }
+        app.buttons["Verlauf"].tap()
+        let old = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Wie lautet die Kettenregel?'")).firstMatch
+        wait("the first chat is in the history") { old.exists }
+        old.tap()
+        wait("and opens again") { label("Wie lautet die Kettenregel?") && !label("Was macht ein Enzym?") }
+    }
+
+    private func ask(_ question: String) {
+        let hint = NSPredicate(format: "placeholderValue BEGINSWITH 'Frage zu'")
+        let field = app.textFields.matching(hint).firstMatch, area = app.textViews.matching(hint).firstMatch
+        wait("the question field is there") { field.exists || area.exists }
+        (field.exists ? field : area).tap()
+        app.typeText(question)
+        app.buttons["Senden"].tap()
+    }
+
+    func testSortingFiles() {
+        launch("dateien")
+        let sort = app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Sortiert nach'")).firstMatch
+        XCTAssertTrue(sort.waitForExistence(timeout: 20))
+        sort.tap()
+        app.buttons["Typ"].tap()
+        wait("sorted by type there are headings") { label("Hefte") && label("PDFs, Fotos und Scans") && label("Notizen") }
+    }
+
     func testSearchOpensThePage() {
         launch("dateien")
         let field = app.textFields["suche"]

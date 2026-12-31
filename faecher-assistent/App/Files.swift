@@ -14,6 +14,8 @@ struct FilesView: View {
     @State private var newTitle = ""
     @State private var isTarget = false
     @State private var showTrash = false
+    /// The same for every subject, and kept.
+    @AppStorage("dateien.sortierung") private var sort = FileSort.date
 
     private var deleted: [TrashedNote] { store.data.trash.filter { $0.note.subjectID == subject.id } }
 
@@ -31,10 +33,20 @@ struct FilesView: View {
             } else if files.isEmpty {
                 empty
             } else {
-                Section {
-                    ForEach(files) { row($0) }
-                } footer: {
-                    Text(summary(files)).font(.footnote).foregroundStyle(Palette.muted)
+                let sections = sort.sections(files)
+                ForEach(Array(sections.enumerated()), id: \.offset) { i, section in
+                    Section {
+                        ForEach(section.notes) { row($0) }
+                    } header: {
+                        HStack {
+                            if let title = section.title { Text(title) }
+                            Spacer()
+                            if i == 0 { sortMenu }
+                        }
+                        .textCase(nil)
+                    } footer: {
+                        if i == sections.count - 1 { Text(summary(files)).font(.footnote).foregroundStyle(Palette.muted) }
+                    }
                 }
             }
             if !deleted.isEmpty, query.isEmpty {
@@ -55,6 +67,15 @@ struct FilesView: View {
         .overlay { if isTarget { RoundedRectangle(cornerRadius: 14).stroke(Palette.accent, lineWidth: 3).padding(6).allowsHitTesting(false) } }
         .onDrop(of: [.item], isTargeted: $isTarget, perform: drop)
         .modifier(FileQuestions(deleting: $deleting, renaming: $renaming, newTitle: $newTitle))
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            Picker("Sortieren nach", selection: $sort) { ForEach(FileSort.allCases, id: \.self) { Text($0.label).tag($0) } }
+        } label: {
+            Label("Nach \(sort.label)", systemImage: "arrow.up.arrow.down").font(.footnote.weight(.medium))
+        }
+        .accessibilityLabel("Sortiert nach \(sort.label)")
     }
 
     private var empty: some View {

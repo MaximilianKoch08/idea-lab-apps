@@ -184,8 +184,10 @@ public struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
     public var read: ReadReport?
     /// Where each of `sources` leads: titles alone are not enough, two scans of one day have the same. nil in older files.
     public var refs: [SourceRef]?
+    /// Which conversation it belongs to (`Chats.id(of:)`). nil in messages from before there was a history.
+    public var chat: UUID?
 
-    public init(id: UUID = UUID(), subjectID: UUID, role: Role, text: String, sources: [String] = [], at: Date = Date(),
+    public init(id: UUID = UUID(), subjectID: UUID, chat: UUID? = nil, role: Role, text: String, sources: [String] = [], at: Date = Date(),
                 origin: ReplyOrigin? = nil, quotes: [String]? = nil, read: ReadReport? = nil, refs: [SourceRef]? = nil) {
         self.id = id
         self.subjectID = subjectID
@@ -197,6 +199,7 @@ public struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
         self.quotes = quotes
         self.read = read
         self.refs = refs
+        self.chat = chat
     }
 }
 

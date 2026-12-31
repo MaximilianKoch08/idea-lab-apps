@@ -191,10 +191,13 @@ public struct NotesSearchTutor: SubjectTutor {
 
         guard !scored.isEmpty else {
             if notes.isEmpty {
+                if subject.isEverything {
+                    return TutorReply(text: "Du hast noch keine Dateien. Leg in einem Fach unter „Dateien“ ein Heft an oder füg ein Skript hinzu, dann suche ich darin.", sources: [])
+                }
                 return TutorReply(text: "Zu \(subject.name) hast du noch keine Dateien. Leg unter „Dateien“ ein Heft an oder füg ein Skript hinzu, dann suche ich darin.", sources: [])
             }
             let where_ = notes.count == 1 ? "deiner Datei" : "deinen \(notes.count) Dateien"
-            return TutorReply(text: "Dazu steht nichts in \(where_) zu \(subject.name).", sources: [])
+            return TutorReply(text: "Dazu steht nichts in \(where_)\(subject.isEverything ? "" : " zu \(subject.name)").", sources: [])
         }
         let top = Array(scored.prefix(3))
         // A line already shown under its heading is not listed again.
@@ -217,7 +220,7 @@ extension TutorReply {
     /// "Nothing there" is only true when everything was looked at: says what was not.
     public mutating func explainGaps(unread: Int, allSwitchedOff: Bool, subject: Subject) {
         if allSwitchedOff, sources.isEmpty, text.contains("noch keine Dateien") {
-            text = "Alle Dateien in \(subject.name) sind für den Assistenten gesperrt. Halte unter „Dateien“ eine gedrückt, um sie freizugeben."
+            text = "Alle Dateien\(subject.isEverything ? "" : " in \(subject.name)") sind für den Assistenten gesperrt. Halte unter „Dateien“ eine gedrückt, um sie freizugeben."
         } else if unread > 0, !text.isEmpty {
             text += "\n\n(" + (unread == 1 ? "1 Seite wird" : "\(unread) Seiten werden") + " noch gelesen. Frag gleich noch einmal, dann zählt das mit.)"
         }
@@ -262,12 +265,16 @@ public enum DateQuestion {
         "kursarbeit", "facharbeit", "fällig", "deadline", "deadlines", "termin", "termine",
     ]
 
+    /// "Was steht diese Woche an?", "Welche Klausuren stehen an?"
+    static func isWhatIsComing(_ words: [String]) -> Bool { words.last == "an" && (words.contains("steht") || words.contains("stehen")) }
+
     public static func classify(_ question: String) -> Kind {
         let words = words(question)
         let namesDeadline = words.contains { w in
             deadlineWords.contains(w) || w.hasSuffix("klausur") || w.hasSuffix("termin") || w.hasSuffix("termine")
         }
         if namesDeadline, words.contains(where: { $0.hasPrefix("nächst") }) { return .dates }
+        if isWhatIsComing(words) { return .dates }
         if zip(words, words.dropFirst()).contains(where: { $0 == ("schreiben", "wir") }) { return .dates }
         if words.contains(where: { ["termin", "termine", "deadline", "deadlines"].contains($0) || $0.hasSuffix("termin") }) {
             return .dates
@@ -287,6 +294,15 @@ public enum DateQuestion {
             "\(d.kind.label) „\(d.title)“: \(schedule.shortDate(d)), \(schedule.relativeLabel(for: d.due, now: now))."
         }
         let wanted = kinds(words)
+        // "Welche Termine stehen an?": more than one.
+        if isWhatIsComing(words) || words.contains(where: { ["termine", "deadlines", "abgaben", "tests", "hausaufgaben", "prüfungen"].contains($0) || $0.hasSuffix("klausuren") }) {
+            let these = open.filter { wanted.isEmpty || wanted.contains($0.kind) }
+            if these.count > 1 {
+                let rest = these.count - 5
+                return TutorReply(text: "Als Nächstes:\n" + these.prefix(5).map { "• " + line($0) }.joined(separator: "\n")
+                    + (rest > 0 ? "\n\nDanach noch \(rest) unter „Termine“." : ""), sources: [])
+            }
+        }
         if let next = open.first(where: { wanted.isEmpty || wanted.contains($0.kind) }) {
             return TutorReply(text: line(next), sources: [])
         }
@@ -297,10 +313,10 @@ public enum DateQuestion {
                 default: return "keine \(k.label)"
                 }
             }.joined(separator: " und ")
-            return TutorReply(text: "In \(subject.name) ist gerade \(missing) eingetragen. Als Nächstes: \(line(next))", sources: [])
+            return TutorReply(text: "\(subject.isEverything ? "Gerade ist" : "In \(subject.name) ist gerade") \(missing) eingetragen. Als Nächstes: \(line(next))", sources: [])
         }
-        if words.contains("wann") || words.contains(where: { $0.hasPrefix("nächst") }) {
-            return TutorReply(text: "In \(subject.name) steht gerade kein Termin an.", sources: [])
+        if words.contains("wann") || words.contains(where: { $0.hasPrefix("nächst") }) || isWhatIsComing(words) {
+            return TutorReply(text: subject.isEverything ? "Gerade steht kein Termin an." : "In \(subject.name) steht gerade kein Termin an.", sources: [])
         }
         return nil
     }

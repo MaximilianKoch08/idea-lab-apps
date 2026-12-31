@@ -114,7 +114,7 @@ PY
       quit
     done
   elif [[ "$scene" =~ ^(heft|notiz|daneben|dateien) ]]; then
-    shoot "$scene" 14 -screenshotScene "$scene" -heft.finger $([ "$SHOT" = ipad ] && echo 2 || echo 1)
+    shoot "$scene" 14 -screenshotScene "$scene" -dateien.sortierung $([ "$scene" = dateientyp ] && echo kind || echo date) -heft.finger $([ "$SHOT" = ipad ] && echo 2 || echo 1)
   else
     shoot "$scene" 5 -screenshotScene "$scene"
   fi

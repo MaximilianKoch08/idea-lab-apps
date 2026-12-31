@@ -1,6 +1,8 @@
 import SwiftUI
 import FaecherCore
 
+/// The assistant of one subject, or with `Subject.everything` the one over all of them. Older conversations stay in
+/// "Verlauf".
 struct ChatView: View {
     @Environment(Store.self) private var store
     let subject: Subject
@@ -9,28 +11,41 @@ struct ChatView: View {
     @State private var isGone = false
     @FocusState private var focused: Bool
     @Environment(\.desk) private var desk
-    /// Asked about one file only. nil: all files of the subject.
+    /// Asked about one file only, in the chat over everything about one subject. nil: all files.
     @State private var scope: UUID?
+    /// The launch argument is only set for screenshots.
+    @State private var showHistory = UserDefaults.standard.string(forKey: "screenshotScene") == "verlauf"
 
     private var readable: [Note] { store.notes(for: subject.id).filter(\.isReadByAssistant) }
-    private var scoped: Note? { readable.first { $0.id == scope } }
+    /// What a question can be narrowed down to: name and symbol.
+    private var scopes: [(id: UUID, name: String, symbol: String)] {
+        if subject.isEverything {
+            let used = Set(readable.map(\.subjectID))
+            return store.data.subjects.filter { used.contains($0.id) }.map { ($0.id, $0.name, "books.vertical") }
+        }
+        return readable.map { ($0.id, $0.title.isEmpty ? "Ohne Titel" : $0.title, $0.symbol) }
+    }
+    private var allScopes: String { subject.isEverything ? "Alle Fächer" : "Alle \(readable.count) Dateien" }
+    private var tint: Color { subject.isEverything ? Palette.accent : Palette.color(subject) }
 
     private var suggestions: [String] {
-        let titles = readable.prefix(2).map { "Was ist wichtig bei \($0.title)?" }
-        return ["Wann ist die nächste Klausur?"] + titles
+        let titles = readable.filter { !$0.title.isEmpty }.prefix(2).map { "Was ist wichtig bei \($0.title)?" }
+        return [subject.isEverything ? "Was steht als Nächstes an?" : "Wann ist die nächste Klausur?"] + titles
     }
 
     var body: some View {
-        let messages = store.messages(for: subject.id)
+        let messages = store.messages(for: subject.id), chat = store.currentChat(for: subject.id)
         VStack(spacing: 0) {
+            if !store.conversations(for: subject.id).isEmpty { chatBar(isNew: messages.isEmpty) }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
-                        PreviewNotice(notesCount: readable.count, switchedOff: store.notes(for: subject.id).count - readable.count, showSettings: $showSettings)
+                        PreviewNotice(notesCount: readable.count, switchedOff: store.notes(for: subject.id).count - readable.count,
+                                      everything: subject.isEverything, showSettings: $showSettings)
                         ForEach(messages) { m in
-                            MessageView(message: m, tint: Palette.color(subject)) { open(m, $0) }.id(m.id)
+                            MessageView(message: m, tint: tint, subjects: subject.isEverything ? subjects(of: m) : []) { open(m, $0) }.id(m.id)
                         }
-                        if store.askingSubject == subject.id {
+                        if store.askingChat == chat {
                             AnsweringRow(slow: store.usesAppleModel) { store.cancelAsking() }.id("antwort")
                         }
                         if messages.isEmpty {
@@ -52,14 +67,15 @@ struct ChatView: View {
                 .onChange(of: messages.count) {
                     if let last = messages.last { follow(last.id, proxy) }
                 }
-                .onChange(of: store.askingSubject) {
-                    if store.askingSubject == subject.id { follow("antwort", proxy) }
+                .onChange(of: store.askingChat) {
+                    if store.askingChat == chat { follow("antwort", proxy) }
                 }
                 .onAppear { if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) } }
             }
             inputBar
         }
         .sheet(isPresented: $showSettings) { AnswerSettingsView() }
+        .sheet(isPresented: $showHistory) { HistoryView(subject: subject) }
         .alert("Diese Datei gibt es nicht mehr", isPresented: $isGone) { Button("OK", role: .cancel) {} } message: {
             Text("Vielleicht liegt sie noch unter „Dateien“ in „Zuletzt gelöscht“.")
         }
@@ -75,12 +91,29 @@ struct ChatView: View {
         }
     }
 
+    private func chatBar(isNew: Bool) -> some View {
+        HStack {
+            Button { showHistory = true } label: { Label("Verlauf", systemImage: "clock.arrow.circlepath") }
+            Spacer()
+            Button { store.newChat(for: subject.id); focused = true } label: { Label("Neuer Chat", systemImage: "square.and.pencil") }
+                .disabled(isNew)
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 18).padding(.vertical, 8)
+        .frame(maxWidth: 680)
+    }
+
+    /// Whose file each source is.
+    private func subjects(of m: ChatMessage) -> [String] {
+        (m.refs ?? []).map { ref in store.data.subject(store.note(ref.note)?.subjectID)?.name ?? "" }
+    }
+
     private var inputBar: some View {
         VStack(spacing: 4) {
             Divider().overlay(Palette.rule)
-            if readable.count > 1 { scopeMenu }
+            if scopes.count > 1 { scopeMenu }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("Frage zu \(scoped?.title ?? subject.name)", text: $draft, axis: .vertical)
+                TextField("Frage zu \(picked?.name ?? subject.name)", text: $draft, axis: .vertical)
                     .lineLimit(1...4)
                     .focused($focused)
                     .padding(.horizontal, 12).padding(.vertical, 9)
@@ -101,24 +134,26 @@ struct ChatView: View {
         .background(Palette.paper)
     }
 
-    /// "Alle 6 Dateien", or the one file to answer from.
+    private var picked: (id: UUID, name: String, symbol: String)? { scopes.first { $0.id == scope } }
+
+    /// "Alle 6 Dateien", or the one file (or subject) to answer from.
     private var scopeMenu: some View {
         Menu {
             Picker("Antworten aus", selection: $scope) {
-                Label("Alle \(readable.count) Dateien", systemImage: "folder").tag(UUID?.none)
-                ForEach(readable) { n in Label(n.title.isEmpty ? "Ohne Titel" : n.title, systemImage: n.symbol).tag(Optional(n.id)) }
+                Label(allScopes, systemImage: "folder").tag(UUID?.none)
+                ForEach(scopes, id: \.id) { s in Label(s.name, systemImage: s.symbol).tag(Optional(s.id)) }
             }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: scoped?.symbol ?? "folder")
-                Text(scoped.map { "Nur „\($0.title)“" } ?? "Alle \(readable.count) Dateien").lineLimit(1)
+                Image(systemName: picked?.symbol ?? "folder")
+                Text(picked.map { subject.isEverything ? "Nur \($0.name)" : "Nur „\($0.name)“" } ?? allScopes).lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down").font(.caption2)
             }
             .font(.footnote.weight(.medium))
-            .foregroundStyle(scoped == nil ? Palette.muted : Palette.accent)
+            .foregroundStyle(picked == nil ? Palette.muted : Palette.accent)
             .padding(.vertical, 4)
         }
-        .accessibilityLabel("Antworten aus: \(scoped?.title ?? "alle Dateien")")
+        .accessibilityLabel("Antworten aus: \(picked?.name ?? allScopes)")
         .padding(.horizontal, 24)
         .frame(maxWidth: 680, alignment: .leading)
     }
@@ -144,7 +179,7 @@ struct ChatView: View {
         draft = ""
         Task {
             // Cancelled: the question comes back into the field (unless something new was typed meanwhile).
-            if !(await store.ask(q, subject: subject, only: scoped?.id)), draft.isEmpty { draft = q }
+            if !(await store.ask(q, subject: subject, only: picked?.id)), draft.isEmpty { draft = q }
         }
     }
 }
@@ -171,11 +206,12 @@ private struct PreviewNotice: View {
     @Environment(Store.self) private var store
     let notesCount: Int
     let switchedOff: Int
+    let everything: Bool
     @Binding var showSettings: Bool
 
     /// Texts and rules in the core (`AnswerMode`, tested): Apple Intelligence by default where it runs, otherwise
     /// the search with the reason. Devices that can never run the model get no switch.
-    private var text: String { store.answerMode.notice(notesCount: notesCount, switchedOff: switchedOff) }
+    private var text: String { store.answerMode.notice(notesCount: notesCount, switchedOff: switchedOff, everything: everything) }
     private var offersSettings: Bool { store.answerMode.offersSettings }
 
     var body: some View {
@@ -201,8 +237,14 @@ private struct PreviewNotice: View {
 private struct MessageView: View {
     let message: ChatMessage
     let tint: Color
+    /// In the chat over everything: the subject of each source.
+    let subjects: [String]
     /// The source with this number.
     let open: (Int) -> Void
+
+    private func name(_ i: Int, _ source: String) -> String {
+        subjects.indices.contains(i) && !subjects[i].isEmpty ? "\(source) · \(subjects[i])" : source
+    }
 
     var body: some View {
         if message.role == .student {
@@ -224,7 +266,7 @@ private struct MessageView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(Array(zip(message.sources, quotes).enumerated()), id: \.offset) { i, pair in
                             Button { open(i) } label: { VStack(alignment: .leading, spacing: 2) {
-                                (Text(pair.0) + Text(" ") + Text(Image(systemName: "arrow.up.forward"))).font(.caption.weight(.semibold))
+                                (Text(name(i, pair.0)) + Text(" ") + Text(Image(systemName: "arrow.up.forward"))).font(.caption.weight(.semibold))
                                 Text(pair.1.components(separatedBy: "\n").map { "„\($0)“" }.joined(separator: "\n"))
                                     .font(.caption)
                                     .multilineTextAlignment(.leading)
@@ -241,7 +283,7 @@ private struct MessageView: View {
                 } else if !message.sources.isEmpty {
                     VStack(alignment: .leading, spacing: 5) {
                         ForEach(Array(message.sources.enumerated()), id: \.offset) { i, s in
-                            Button { open(i) } label: { Label(s, systemImage: "arrow.up.forward").labelStyle(SourceLabel()) }
+                            Button { open(i) } label: { Label(name(i, s), systemImage: "arrow.up.forward").labelStyle(SourceLabel()) }
                                 .buttonStyle(.plain)
                                 .accessibilityHint("Öffnet die Stelle")
                         }
@@ -271,6 +313,57 @@ private struct MessageView: View {
             .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .padding(.trailing, 24)
         }
+    }
+}
+
+/// Older conversations: tap to go on with one, swipe to delete it.
+private struct HistoryView: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let subject: Subject
+    @State private var deleting: Conversation?
+
+    var body: some View {
+        let current = store.currentChat(for: subject.id)
+        NavigationStack {
+            List(store.conversations(for: subject.id)) { c in
+                Button { store.openChat(c.id, for: subject.id); dismiss() } label: {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(c.title).foregroundStyle(Palette.ink).lineLimit(2).multilineTextAlignment(.leading)
+                            Text("\(when(c.last)) · \(c.questions == 1 ? "1 Frage" : "\(c.questions) Fragen")").font(.caption).foregroundStyle(Palette.muted)
+                        }
+                        Spacer(minLength: 8)
+                        if c.id == current { Image(systemName: "checkmark").foregroundStyle(Palette.accent).accessibilityLabel("geöffnet") }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .listRowBackground(Palette.card)
+                .swipeActions { Button { deleting = c } label: { Label("Löschen", systemImage: "trash") }.tint(Palette.alert) }
+                .contextMenu { Button(role: .destructive) { deleting = c } label: { Label("Löschen", systemImage: "trash") } }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Palette.paper)
+            .navigationTitle(subject.isEverything ? "Verlauf" : "Verlauf \(subject.name)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+            .alert("Chat löschen?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { c in
+                Button("Löschen", role: .destructive) {
+                    store.deleteConversation(c.id, for: subject.id)
+                    if store.conversations(for: subject.id).isEmpty { dismiss() }
+                }
+                Button("Abbrechen", role: .cancel) {}
+            } message: { c in Text("„\(c.title)“ und die Antworten sind dann weg. Deine Dateien bleiben.") }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    /// "vor 2 Stunden", "gestern", "vor 3 Wochen"
+    private func when(_ date: Date) -> String {
+        let f = RelativeDateTimeFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateTimeStyle = .named
+        return f.localizedString(for: min(date, store.now), relativeTo: store.now)
     }
 }
 

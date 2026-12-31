@@ -87,7 +87,7 @@ struct NoteRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(note.title.isEmpty ? "Ohne Titel" : note.title).font(.headline).foregroundStyle(Palette.ink)
                 HStack(spacing: 6) {
-                    Text(originLabel(note))
+                    Text("\(originLabel(note)) · \(note.lastTouched.formatted(.dateTime.day().month(.abbreviated).locale(Locale(identifier: "de_DE"))))")
                     if !note.isReadByAssistant { Label("für den Assistenten gesperrt", systemImage: "eye.slash").labelStyle(.titleAndIcon) }
                 }
                 .font(.caption).foregroundStyle(Palette.muted)
