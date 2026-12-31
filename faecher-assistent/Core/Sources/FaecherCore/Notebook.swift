@@ -128,6 +128,8 @@ public struct NotebookPage: Codable, Hashable, Identifiable, Sendable {
     public var pdfText: String
     /// Strokes changed (or a PDF page came in) since the page was last read.
     public var needsReading: Bool
+    /// The strong model still has to read the handwriting. Only a reading that worked takes this away.
+    public var wantsBetterReading = false
 
     public init(id: UUID = UUID(), paper: PaperStyle = .grid, width: Double = NotebookPage.a4.width,
                 height: Double = NotebookPage.a4.height, pdfPage: Int? = nil, texts: [PageText] = [], pictures: [PagePicture] = [],
@@ -145,7 +147,7 @@ public struct NotebookPage: Codable, Hashable, Identifiable, Sendable {
         self.needsReading = needsReading
     }
 
-    enum CodingKeys: String, CodingKey { case id, paper, width, height, pdfPage, texts, pictures, handwriting, guesses, pdfText, needsReading }
+    enum CodingKeys: String, CodingKey { case id, paper, width, height, pdfPage, texts, pictures, handwriting, guesses, pdfText, needsReading, wantsBetterReading }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -159,6 +161,7 @@ public struct NotebookPage: Codable, Hashable, Identifiable, Sendable {
                   guesses: try c.decodeIfPresent(String.self, forKey: .guesses) ?? "",
                   pdfText: try c.decodeIfPresent(String.self, forKey: .pdfText) ?? "",
                   needsReading: try c.decodeIfPresent(Bool.self, forKey: .needsReading) ?? true)
+        wantsBetterReading = try c.decodeIfPresent(Bool.self, forKey: .wantsBetterReading) ?? false
     }
 
     /// Typed text from top to bottom, what is in the pictures, then the handwriting. Taken as written: no line is dropped here, a lone
@@ -236,6 +239,14 @@ public struct Notebook: Codable, Hashable, Sendable {
         for k in pages[i].pictures.indices { if let t = pictures[pages[i].pictures[k].id] { pages[i].pictures[k].text = t } }
         pages[i].needsReading = false
         return true
+    }
+
+    /// What the strong model read takes the place of what the device read, which stays for the search.
+    public mutating func setBetterReading(_ id: UUID, _ text: String) {
+        guard let i = index(of: id) else { return }
+        pages[i].guesses = NotebookPage.lines(pages[i].handwriting + "\n" + pages[i].guesses).joined(separator: "\n")
+        pages[i].handwriting = NotebookPage.lines(text).joined(separator: "\n")
+        pages[i].wantsBetterReading = false
     }
 
     public var pagesToRead: [NotebookPage] { pages.filter(\.needsReading) }

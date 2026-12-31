@@ -70,6 +70,7 @@ final class Store {
     /// Observed: a search shows that pages are still being read.
     var readingTask: Task<Void, Never>?
     @ObservationIgnored var idleReading: Task<Void, Never>?
+    @ObservationIgnored var asksStrongReader = false
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     /// Open notebooks: a stroke can be on the canvas for a moment before it is here.
     @ObservationIgnored let openCanvases = NSHashTable<NotebookSession>.weakObjects()
@@ -563,8 +564,9 @@ final class Store {
             let files = all.filter { only == nil || subject.isEverything ? $0.isReadByAssistant : $0.id == only }
             if let strong, !isDate {
                 func mine(_ id: UUID?) -> Bool { !subject.isEverything || only == nil || id == only }
-                return await strongTutor(strong, history: history).reply(to: q, subject: subject, notes: files.filter { mine($0.subjectID) },
-                                                                         deadlines: dates.filter { mine($0.subjectID) }, now: at)
+                let allowed = files.filter { mine($0.subjectID) }
+                return await strongTutor(strong, history: history, isEverythingAllowed: allowed.count == all.count)
+                    .reply(to: q, subject: subject, notes: allowed, deadlines: dates.filter { mine($0.subjectID) }, now: at)
             }
             var reply = subject.isEverything
                 ? await EverythingChat.reply(to: q, previousQuestion: previous, only: only.map { s in data.subjects.filter { $0.id == s } },
@@ -576,7 +578,11 @@ final class Store {
             return reply
         }
         replyTask = task
+        // Leaving the app for a moment must not lose an answer that is on its way.
+        let background = strong == nil ? UIBackgroundTaskIdentifier.invalid : UIApplication.shared.beginBackgroundTask { task.cancel() }
         let reply = await task.value
+        if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
+        if reply.origin == .cloud { cloud.spending.countAnswer(now: Date()); cloud.save() }
         replyTask = nil
         askingChat = nil
         answerStep = nil

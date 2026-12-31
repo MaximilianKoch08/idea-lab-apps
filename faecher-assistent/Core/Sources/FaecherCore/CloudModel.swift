@@ -8,6 +8,10 @@ public enum CloudModel: String, Codable, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
     public var name: String { self == .claude ? "Claude Sonnet 5.6" : "Mistral 5 Flash" }
     public var company: String { self == .claude ? "Anthropic (USA)" : "Mistral (Frankreich)" }
+    /// Where its keys are made.
+    public var keyPage: URL { URL(string: self == .claude ? "https://platform.claude.com/settings/keys" : "https://console.mistral.ai/api-keys")! }
+    /// About what reading one page of handwriting costs, in dollars: 3000 tokens in, 600 out.
+    public var pageCost: Double { (3000 * prices.input + 600 * prices.output) / 1_000_000 }
     var modelID: String { self == .claude ? "claude-sonnet-5-6" : "mistral-5-flash" }
     var url: URL { URL(string: self == .claude ? "https://api.anthropic.com/v1/messages" : "https://api.mistral.ai/v1/chat/completions")! }
     /// US dollars per million tokens, list prices of 31 Dec 2026: in, out, read from the cache, written to it.
@@ -28,7 +32,7 @@ public protocol CloudTransport: Sendable {
 }
 
 public enum CloudProblem: Error, Equatable, Sendable {
-    case wrongKey, noCredit, busy, offline, refused, tooMuch, other(String)
+    case wrongKey, noCredit, busy, offline, refused, tooMuch, tooLong, other(String)
 
     /// Said to the student, without the model's name in front.
     public var text: String {
@@ -38,6 +42,7 @@ public enum CloudProblem: Error, Equatable, Sendable {
         case .busy: return "Der Dienst ist gerade überlastet. Versuch es gleich noch einmal."
         case .offline: return "Keine Verbindung ins Internet."
         case .refused: return "Das Modell wollte diese Frage nicht beantworten."
+        case .tooLong: return "Die Antwort wäre zu lang geworden. Frag nach einem Teil davon."
         case .tooMuch: return "Dafür waren zu viele Seiten nötig. Frag nach einem Teil davon."
         case let .other(s): return "Der Dienst meldet: " + s
         }
@@ -49,19 +54,29 @@ public struct CloudSpending: Codable, Equatable, Sendable {
     public var month: String
     public var dollars: Double
     public var answers: Int
+    /// The part of `dollars` that went into reading handwriting.
+    public var reading: Double
 
-    public init(month: String = "", dollars: Double = 0, answers: Int = 0) { (self.month, self.dollars, self.answers) = (month, dollars, answers) }
+    public init(month: String = "", dollars: Double = 0, answers: Int = 0, reading: Double = 0) {
+        (self.month, self.dollars, self.answers, self.reading) = (month, dollars, answers, reading)
+    }
 
     static func key(_ d: Date) -> String {
         let c = Schedule.germanCalendar().dateComponents([.year, .month], from: d)
         return "\(c.year ?? 0)-\(c.month ?? 0)"
     }
     public func thisMonth(_ now: Date) -> CloudSpending { month == CloudSpending.key(now) ? self : CloudSpending(month: CloudSpending.key(now)) }
-    public mutating func add(_ usd: Double, answer: Bool, now: Date) {
+    public mutating func add(_ usd: Double, reading isReading: Bool = false, now: Date) {
         self = thisMonth(now)
         dollars += usd
-        if answer { answers += 1 }
+        if isReading { reading += usd }
     }
+    public mutating func countAnswer(now: Date) {
+        self = thisMonth(now)
+        answers += 1
+    }
+    /// Handwriting gets at most half of the month's limit: the rest stays for questions.
+    public func isReadingUsedUp(limit: Double, now: Date) -> Bool { thisMonth(now).reading >= limit / 2 || isUsedUp(limit: limit, now: now) }
     public func isUsedUp(limit: Double, now: Date) -> Bool { thisMonth(now).dollars >= limit }
 }
 
@@ -83,7 +98,11 @@ struct CloudConversation {
     private var messages: [JSONValue]
     private(set) var dollars = 0.0
     private var cachePoints = 1
-    var maxTokens = 8000
+    /// Thinking counts too.
+    var maxTokens = 16_000
+    var effort = "medium"
+    /// The question makes no sense without its picture.
+    var needsPictures = false
 
     init(model: CloudModel, key: String, transport: any CloudTransport, system: String, tools: [(name: String, description: String, schema: JSONValue)] = [],
          history: [(isStudent: Bool, text: String)] = [], question: String, images: [PageImage] = []) {
@@ -159,6 +178,7 @@ struct CloudConversation {
             headers["anthropic-version"] = "2023-06-01"
             body["system"] = [["type": "text", "text": .string(system), "cache_control": ["type": "ephemeral"]]]
             body["messages"] = .array(messages)
+            body["output_config"] = ["effort": .string(effort)]
             if !tools.isEmpty { body["tools"] = .array(tools.map { ["name": .string($0.name), "description": .string($0.description), "input_schema": $0.schema] }) }
         case .mistral:
             headers["authorization"] = "Bearer " + key
@@ -186,7 +206,7 @@ struct CloudConversation {
                 try await Task.sleep(for: .seconds(tries * 2))
             case 400, 422:
                 // The service takes no pictures at this place: then the text alone.
-                guard model == .mistral, !withoutPictures, hasPictures else { throw CloudProblem.other(String(said.prefix(200))) }
+                guard model == .mistral, !withoutPictures, !needsPictures, hasPictures else { throw CloudProblem.other(String(said.prefix(200))) }
                 withoutPictures = true
                 dropPictures()
             default: throw CloudProblem.other(String(said.prefix(200)))
@@ -198,7 +218,8 @@ struct CloudConversation {
     private mutating func dropPictures() {
         messages = messages.map { m in
             guard case var .object(o) = m, m["content"].array.contains(where: { $0["type"].string == "image_url" }) else { return m }
-            o["content"] = .string(m["content"].array.compactMap { $0["text"].string }.joined(separator: "\n"))
+            let text = m["content"].array.compactMap { $0["text"].string }.joined(separator: "\n")
+            o["content"] = .string(text.replacing(#/ \(Bild \d+\)/#, with: " (kein Bild)"))
             return .object(o)
         }
     }

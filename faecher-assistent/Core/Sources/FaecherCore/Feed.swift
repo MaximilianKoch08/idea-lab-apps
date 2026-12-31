@@ -114,6 +114,14 @@ public struct AppData: Codable, Equatable, Sendable {
         notes = try lossy(.notes)
         messages = try lossy(.messages)
         trash = try lossy(.trash)
+        // Until version 6 only one reading of the handwriting was kept: read it once more, now with what it could also say.
+        if ((try? c.decodeIfPresent(Int.self, forKey: .schemaVersion)) ?? 1) < 7 {
+            for i in notes.indices {
+                for k in notes[i].notebook?.pages.indices ?? 0..<0 where notes[i].notebook!.pages[k].pdfPage == nil || !notes[i].notebook!.pages[k].pdfText.isEmpty {
+                    notes[i].notebook!.pages[k].needsReading = true
+                }
+            }
+        }
         grades = try lossy(.grades)
         calendarURL = try? c.decodeIfPresent(String.self, forKey: .calendarURL)
         lastImport = try? c.decodeIfPresent(Date.self, forKey: .lastImport)

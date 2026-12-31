@@ -624,7 +624,7 @@ private struct ReadingSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text((note?.isReadByAssistant == false ? "Dieses Heft ist für den Assistenten gesperrt. Nur die Suche nutzt den Text." : "Daraus antwortet der Assistent, wenn du in „Fragen“ etwas fragst.")
-                         + " Die Schrift wird auf deinem Gerät gelesen. Undeutliches kann falsch ankommen, Formeln besonders.")
+                         + (store.cloud.readsHandwriting && note?.isReadByAssistant == true ? " Die Schrift liest \(store.cloud.model?.name ?? "dein Gerät")." : " Die Schrift wird auf deinem Gerät gelesen.") + " Undeutliches kann falsch ankommen, Formeln besonders.")
                         .font(.footnote).foregroundStyle(Palette.muted)
                     if page?.needsReading == true {
                         HStack(spacing: 10) { ProgressView(); Text("Seite wird gelesen …").foregroundStyle(Palette.muted) }

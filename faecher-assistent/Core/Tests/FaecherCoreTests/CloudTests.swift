@@ -79,6 +79,7 @@ final class CloudTests: XCTestCase {
         XCTAssertTrue(last["messages"][0]["content"].string?.contains("Fach Mathe") == true)
         XCTAssertTrue(withPictures["messages"][4]["content"][1]["image_url"].string?.hasPrefix("data:image/jpeg;base64,") == true)
         XCTAssertTrue(last["messages"][4]["content"].string?.contains("masselosen") == true)
+        XCTAssertTrue(last["messages"][4]["content"].string?.contains("(kein Bild)") == true)
         XCTAssertEqual(last["messages"][3]["tool_call_id"].string, "a1")
     }
 
@@ -96,6 +97,52 @@ final class CloudTests: XCTestCase {
         XCTAssertEqual(check, .wrongKey)
     }
 
+    func testALongFileWithoutPagesCanBeReadToTheEnd() async throws {
+        let body = (1...400).map { "Zeile \($0) mit ein paar Worten über den Impulssatz und mehr." }.joined(separator: "\n") + "\n" + String(repeating: "x", count: 12_000) + "\nGanz am Ende: Drehimpuls"
+        let long = Note(subjectID: ma.id, title: "Skript", body: body, addedAt: now, source: .file)
+        let shelf = CloudTutor.Shelf(notes: [long], subjects: [])
+        let n = shelf.notes[0]
+        XCTAssertGreaterThan(n.pageCount!, 5)
+        XCTAssertTrue(shelf.list.contains("Abschnitte"), shelf.list)
+        XCTAssertEqual(FileSearch.pages(of: n).map { $0.lines.joined(separator: "\n") }.joined(separator: "\n").filter { $0 != "\n" }, body.filter { $0 != "\n" })
+        XCTAssertTrue(FileSearch.pages(of: n).allSatisfy { $0.lines.joined(separator: "\n").count <= 5001 })
+        XCTAssertEqual(FileSearch.hits("Drehimpuls", in: [n]).first?.page, n.pageCount)
+        // Parts are no pages: the source is the file.
+        let seen = CloudTutor.Seen(pages: [.init(note: n.id, page: 3)], words: 0)
+        let (text, refs) = CloudTutor.numbered("Das gilt [D1 S. 3]. Erfunden [1]. Im Intervall [0, 1] und in liste[1] nicht.", shelf: shelf, seen: seen)
+        XCTAssertEqual(text, "Das gilt [1]. Erfunden. Im Intervall [0, 1] und in liste[1] nicht.")
+        XCTAssertEqual(refs, [SourceRef(note: n.id, page: nil)])
+    }
+
+    func testTooMuchThinkingIsSaid() async {
+        let r = await tutor(.claude, Script([(#"{"content":[{"type":"thinking","thinking":""}],"stop_reason":"max_tokens","usage":{}}"#, 200)]))
+            .reply(to: "Was ist die Kettenregel?", subject: ma, notes: [other], deadlines: [], now: now)
+        XCTAssertTrue(r.text.contains("zu lang geworden"), r.text)
+    }
+
+    func testOlderNotebooksAreReadOnceMore() throws {
+        var n = Note(subjectID: ma.id, title: "Heft", body: "", addedAt: now, source: .notebook)
+        n.notebook = Notebook(pages: [NotebookPage(handwriting: "Tongcntcn"), NotebookPage(pdfPage: 0, pdfText: "gedruckt"), NotebookPage(pdfPage: 1)])
+        let new = String(decoding: AppData(subjects: [ma], notes: [n]).encoded(), as: UTF8.self)
+        XCTAssertEqual(try AppData.decode(Data(new.utf8)).notes[0].notebook?.pagesToRead.count, 0)
+        let old = new.replacingOccurrences(of: "\"schemaVersion\":\(AppData.schemaVersion)", with: "\"schemaVersion\":6")
+        XCTAssertNotEqual(old, new)
+        XCTAssertEqual(try AppData.decode(Data(old.utf8)).notes[0].notebook?.pages.map(\.needsReading), [true, true, false])
+        var book = n.notebook!
+        book.setBetterReading(book.pages[0].id, "Tangenten")
+        XCTAssertEqual(book.pages[0].handwriting, "Tangenten")
+        XCTAssertEqual(book.pages[0].guesses, "Tongcntcn")
+    }
+
+    func testTheChatFindsMisreadHandwritingToo() async {
+        var n = Note(subjectID: ma.id, title: "Heft", body: "", addedAt: now, source: .notebook)
+        n.notebook = Notebook(pages: [NotebookPage(handwriting: "Tan gente im Punkt P")])
+        n.syncNotebookText()
+        let r = await NotesSearchTutor().reply(to: "Was ist eine Tangente?", subject: ma, notes: [n], deadlines: [], now: now)
+        XCTAssertTrue(r.text.contains("sieht das hier ähnlich aus:\n• Tan gente im Punkt P"), r.text)
+        XCTAssertEqual(r.refs.count, 1)
+    }
+
     func testItStopsAfterAFewRounds() async {
         let again = #"{"content":[{"type":"tool_use","id":"t","name":"suchen","input":{"woerter":["x"]}}],"stop_reason":"tool_use","usage":{}}"#
         let s = Script(Array(repeating: (again, 200), count: 20))
@@ -109,18 +156,35 @@ final class CloudTests: XCTestCase {
 
     func testTheConversationGoesAlong() {
         func m(_ r: ChatMessage.Role, _ t: String) -> ChatMessage { ChatMessage(subjectID: ma.id, role: r, text: t, at: now) }
-        XCTAssertEqual(CloudTutor.turns([m(.tutor, "alt"), m(.student, "a"), m(.tutor, "b"), m(.student, "c")]).map(\.text), ["a", "b"])
-        XCTAssertTrue(CloudTutor.turns([]).isEmpty)
+        let id = UUID(), locked = UUID()
+        XCTAssertEqual(CloudTutor.turns([m(.tutor, "alt"), m(.student, "a"), m(.tutor, "b [1][2], liste[1]"), m(.student, "c")], allowed: []).map(\.text), ["a", "b, liste[1]"])
+        XCTAssertTrue(CloudTutor.turns([], allowed: []).isEmpty)
+        // What came from a file that is locked now stays here, and so does the question it answered.
+        var open = m(.tutor, "offen"), secret = m(.tutor, "geheim"), unnamed = m(.tutor, "ohne Quelle")
+        open.refs = [SourceRef(note: id, page: 1)]
+        secret.refs = [SourceRef(note: id, page: 1), SourceRef(note: locked, page: nil)]
+        unnamed.read = ReadReport(files: 1, allFiles: 2, words: 5, allWords: 9)
+        let chat = [m(.student, "1"), open, m(.student, "2"), secret, m(.student, "3"), unnamed]
+        XCTAssertEqual(CloudTutor.turns(chat, allowed: [id], isEverythingAllowed: false).map(\.text), ["1", "offen"])
+        XCTAssertEqual(CloudTutor.turns(chat, allowed: [id, locked]).count, 6)
     }
 
     func testReadingHandwriting() async throws {
         let s = Script([(#"{"content":[{"type":"text","text":"F₁ = m · g\n[?] Knoten"}],"stop_reason":"end_turn","usage":{"input_tokens":1500,"output_tokens":50}}"#, 200),
                         (#"{"content":[{"type":"text","text":"LEER"}],"stop_reason":"end_turn","usage":{}}"#, 200)])
-        let r = try await CloudReader.read(PageImage(jpeg: Data([1])), model: .claude, key: "k", transport: s)
-        XCTAssertEqual(r.text, "F₁ = m · g\n[?] Knoten")
-        XCTAssertEqual(r.dollars, 0.0035, accuracy: 1e-9)
-        let empty = try await CloudReader.read(PageImage(jpeg: Data([1])), model: .claude, key: "k", transport: s)
-        XCTAssertEqual(empty.text, "")
+        let cost = CostBox(), page = PageImage(jpeg: Data([1]))
+        let r = try await CloudReader.read(page, model: .claude, key: "k", transport: s) { cost.add($0) }
+        XCTAssertEqual(r, "F₁ = m · g\n[?] Knoten")
+        XCTAssertEqual(cost.value, 0.0035, accuracy: 1e-9)
+        let empty = try await CloudReader.read(page, model: .claude, key: "k", transport: s) { _ in }
+        XCTAssertEqual(empty, "")
+        // Cut off while thinking, refused, or a service that takes no picture: never something that is not on the page.
+        for (model, body, status) in [(CloudModel.claude, #"{"content":[{"type":"thinking","thinking":""}],"stop_reason":"max_tokens","usage":{"output_tokens":1000}}"#, 200),
+                                      (.claude, #"{"content":[],"stop_reason":"refusal","usage":{"output_tokens":1000}}"#, 200), (.mistral, #"{"message":"no image"}"#, 422)] {
+            let box = CostBox(), t = Script([(body, status), (#"{"choices":[{"message":{"role":"assistant","content":"Ich sehe keine Seite."}}]}"#, 200)])
+            do { _ = try await CloudReader.read(page, model: model, key: "k", transport: t) { box.add($0) }; XCTFail(body) } catch {}
+            if model == .claude { XCTAssertEqual(box.value, 0.01, accuracy: 1e-9) }
+        }
         let first = await s.body(0)
         XCTAssertEqual(first["messages"][0]["content"][0]["type"].string, "image")
         XCTAssertEqual(first["tools"], .null)
@@ -128,8 +192,13 @@ final class CloudTests: XCTestCase {
 
     func testSpending() {
         var s = CloudSpending()
-        s.add(3, answer: true, now: now)
-        s.add(2.5, answer: false, now: now)
+        s.add(1, now: now)
+        s.countAnswer(now: now)
+        s.add(2.5, reading: true, now: now)
+        // Handwriting has used its half, questions go on.
+        XCTAssertTrue(s.isReadingUsedUp(limit: 5, now: now))
+        XCTAssertFalse(s.isUsedUp(limit: 5, now: now))
+        s.add(1.5, now: now)
         XCTAssertTrue(s.isUsedUp(limit: 5, now: now))
         XCTAssertEqual(s.answers, 1)
         XCTAssertFalse(s.isUsedUp(limit: 5, now: now.addingTimeInterval(86_400)))
@@ -158,6 +227,10 @@ final class CloudTests: XCTestCase {
         XCTAssertNotNil(found("Wendepunkt", n))
         XCTAssertEqual(found("Haus", n)?.isSimilar, false)
         XCTAssertNil(found("Maus", n))
+        XCTAssertEqual(found("Wendepunkt", n)?.snippet, "Wendepunkl")
+        // Not everything that shares a few letters.
+        let physics = book("Klasse 10b\nWasserdruck messen\nzu niedrig, wirkt im Rohr")
+        for q in ["Masse", "Uni", "Tim", "Messung"] { XCTAssertNil(found(q, physics), q) }
         XCTAssertNil(found("Integral", n))
         XCTAssertNil(found("Pythagoras Integral", n))
         // Only handwriting is read wrongly: printed text has to match.

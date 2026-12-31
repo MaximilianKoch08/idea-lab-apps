@@ -74,12 +74,17 @@ extension Store {
         // A page that was just deleted reports its strokes once more: it must not get its file back.
         guard !isReadOnly, let i = self.note(note)?.notebook?.index(of: page) else { return }
         ink.set(drawing, page: page, note: note)
-        editNotebook(note) { $0.pages[i].needsReading = true }
+        editNotebook(note) {
+            $0.pages[i].needsReading = true
+            if cloud.readsHandwriting { $0.pages[i].wantsBetterReading = true }
+        }
         saveSoon()
         // Read in the first pause, not only when the page is left: the search should find what was just written.
         idleReading?.cancel()
         idleReading = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(8))
+            // Something else is being read: this page waits for its turn.
+            while self?.readingTask != nil, !Task.isCancelled { try? await Task.sleep(for: .seconds(2)) }
             if !Task.isCancelled { self?.readPendingPages(inPause: true) }
         }
     }
@@ -153,42 +158,74 @@ extension Store {
     /// is closed and on app start; a page written on meanwhile stays marked for the next round.
     /// `inPause`: while somebody writes. Then nothing is sent to a strong model, or every pause would cost something.
     func readPendingPages(inPause: Bool = false) {
-        guard readingTask == nil, isLoaded, !isReadOnly else { return }
-        let strong = cloud.readsHandwriting ? strongModel : nil
-        if inPause, strong != nil { return }
+        guard isLoaded, !isReadOnly else { return }
+        if !inPause { asksStrongReader = true }
+        guard readingTask == nil else { return }
         readingTask = Task { @MainActor in
-            var tried = Set<UUID>()
-            var reader: (note: UUID, pdf: PDFReader)?
-            while let (note, page) = nextToRead(except: tried) {
-                tried.insert(page.id)
-                guard case let .drawing(d) = ink.load(page: page.id, note: note) else { continue }
-                let revision = ink.revision(page.id)
-                let size = CGSize(width: page.width, height: page.height)
-                var (handwriting, guesses) = await InkReader.read(d, size: size)
-                if let strong, strongModel != nil, !d.strokes.isEmpty, self.note(note)?.isReadByAssistant == true,
-                   let jpeg = await InkReader.image(d, size: size, scale: 2).flatMap({ UIImage(cgImage: $0).jpegData(compressionQuality: 0.7) }),
-                   let read = try? await CloudReader.read(PageImage(jpeg: jpeg), model: strong.model, key: strong.key, transport: NetworkTransport()) {
-                    spent(read.dollars, answer: false)
-                    guesses = handwriting + "\n" + guesses
-                    handwriting = read.text
-                }
-                var pdfText: String?
-                if let index = page.pdfPage, page.pdfText.isEmpty {
-                    if reader?.note != note { reader = ink.pdfData(note: note).map { (note, PDFReader(data: $0)) } }
-                    if let pdf = reader?.pdf { pdfText = await pdf.text(ofPage: index) }
-                }
-                var pictures: [UUID: String] = [:]
-                for p in page.pictures where p.text == nil {
-                    if let image = await ink.picture(p.id, note: note, maxPixel: 2400)?.cgImage {
-                        pictures[p.id] = await TextRecognizer.recognize(image, orientation: p.orientation)
-                    }
-                }
-                let current = ink.revision(page.id) == revision
-                editNotebook(note, byStudent: false) { $0.setReading(page.id, handwriting: handwriting, guesses: guesses, pdfText: pdfText, pictures: pictures, stillCurrent: current) }
-                // An open search sees it at once. Not for every page of a long PDF.
-                if !d.strokes.isEmpty { syncNotebookTexts() }
-            }
+            await readOnDevice()
+            if asksStrongReader { asksStrongReader = false; await readStrongly() }
             readingTask = nil
+        }
+    }
+
+    /// The strong model reads handwriting after the device did, so there is always something to search. A page stays marked
+    /// until that worked: without a connection it is tried again the next time.
+    private func readStrongly() async {
+        var tried = Set<UUID>()
+        while cloud.readsHandwriting, let strong = strongModel, !cloud.spending.isReadingUsedUp(limit: cloud.limit, now: Date()) {
+            func waits(_ p: NotebookPage) -> Bool { p.wantsBetterReading && !p.needsReading && !tried.contains(p.id) }
+            guard let n = data.notes.filter({ $0.isReadByAssistant && $0.notebook?.pages.contains(where: waits) == true }).max(by: { $0.lastTouched < $1.lastTouched }),
+                  let page = n.notebook?.pages.first(where: waits) else { return }
+            tried.insert(page.id)
+            let revision = ink.revision(page.id)
+            guard case let .drawing(d) = ink.load(page: page.id, note: n.id) else { continue }
+            guard let jpeg = await InkReader.image(d, size: CGSize(width: page.width, height: page.height), scale: 2).flatMap({ UIImage(cgImage: $0).jpegData(compressionQuality: 0.7) }) else {
+                editNotebook(n.id, byStudent: false) { b in if let i = b.index(of: page.id) { b.pages[i].wantsBetterReading = false } }
+                continue
+            }
+            var cost = 0.0
+            let result: Result<String, any Error>
+            do { result = .success(try await CloudReader.read(PageImage(jpeg: jpeg), model: strong.model, key: strong.key, transport: NetworkTransport()) { cost = $0 }) }
+            catch { result = .failure(error) }
+            spent(cost, reading: true)
+            do {
+                let text = try result.get()
+                guard ink.revision(page.id) == revision else { continue }
+                editNotebook(n.id, byStudent: false) { $0.setBetterReading(page.id, text) }
+                syncNotebookTexts()
+            } catch let p as CloudProblem where [.wrongKey, .noCredit, .busy, .offline].contains(p) {
+                return
+            } catch {
+                // It can't be read, and asking again would only cost again. The device's reading stays.
+                editNotebook(n.id, byStudent: false) { b in if let i = b.index(of: page.id) { b.pages[i].wantsBetterReading = false } }
+            }
+        }
+    }
+
+    private func readOnDevice() async {
+        var tried = Set<UUID>()
+        var reader: (note: UUID, pdf: PDFReader)?
+        while let (note, page) = nextToRead(except: tried) {
+            tried.insert(page.id)
+            guard case let .drawing(d) = ink.load(page: page.id, note: note) else { continue }
+            let revision = ink.revision(page.id)
+            let size = CGSize(width: page.width, height: page.height)
+            let (handwriting, guesses) = await InkReader.read(d, size: size)
+            var pdfText: String?
+            if let index = page.pdfPage, page.pdfText.isEmpty {
+                if reader?.note != note { reader = ink.pdfData(note: note).map { (note, PDFReader(data: $0)) } }
+                if let pdf = reader?.pdf { pdfText = await pdf.text(ofPage: index) }
+            }
+            var pictures: [UUID: String] = [:]
+            for p in page.pictures where p.text == nil {
+                if let image = await ink.picture(p.id, note: note, maxPixel: 2400)?.cgImage {
+                    pictures[p.id] = await TextRecognizer.recognize(image, orientation: p.orientation)
+                }
+            }
+            let current = ink.revision(page.id) == revision
+            editNotebook(note, byStudent: false) { $0.setReading(page.id, handwriting: handwriting, guesses: guesses, pdfText: pdfText, pictures: pictures, stillCurrent: current) }
+            // An open search sees it at once. Not for every page of a long PDF.
+            if !d.strokes.isEmpty { syncNotebookTexts() }
         }
     }
 

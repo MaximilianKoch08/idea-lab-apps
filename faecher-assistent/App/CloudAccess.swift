@@ -31,7 +31,8 @@ struct NetworkTransport: CloudTransport {
     /// Nothing of it is written to the disk.
     private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = 150
+        // Not sent bit by bit: a hard question can take minutes until the first letter.
+        c.timeoutIntervalForRequest = 280
         c.urlCache = nil
         return URLSession(configuration: c)
     }()
@@ -84,19 +85,24 @@ extension Store {
         return (m, key)
     }
 
-    func spent(_ dollars: Double, answer: Bool) {
-        guard dollars > 0 || answer else { return }
-        cloud.spending.add(dollars, answer: answer, now: Date())
+    func spent(_ dollars: Double, reading: Bool = false) {
+        guard dollars > 0 else { return }
+        cloud.spending.add(dollars, reading: reading, now: Date())
         cloud.save()
     }
 
-    /// Turned on: pages that were read by the system are read again.
+    /// Pages with writing on them that the strong model may read.
+    var writtenPages: Int {
+        data.notes.filter(\.isReadByAssistant).reduce(0) { sum, n in sum + (n.notebook?.pages.filter { ink.weight(page: $0.id, note: n.id) > 0 }.count ?? 0) }
+    }
+
+    /// Turned on: every page with writing on it is read again, also where the device recognised nothing.
     func setReadsHandwriting(_ on: Bool) {
         cloud.readsHandwriting = on
         cloud.save()
         guard on, !isReadOnly else { return }
         for n in data.notes where n.isReadByAssistant {
-            editNotebook(n.id, byStudent: false) { b in for i in b.pages.indices where !b.pages[i].handwriting.isEmpty { b.pages[i].needsReading = true } }
+            editNotebook(n.id, byStudent: false) { b in for i in b.pages.indices where ink.weight(page: b.pages[i].id, note: n.id) > 0 { b.pages[i].wantsBetterReading = true } }
         }
         readPendingPages()
     }
@@ -109,11 +115,11 @@ extension Store {
         return image.jpegData(compressionQuality: 0.75).map(PageImage.init)
     }
 
-    func strongTutor(_ m: (model: CloudModel, key: String), history: [ChatMessage]) -> CloudTutor {
-        CloudTutor(model: m.model, key: m.key, transport: NetworkTransport(), history: history, subjects: data.subjects,
+    func strongTutor(_ m: (model: CloudModel, key: String), history: [ChatMessage], isEverythingAllowed: Bool) -> CloudTutor {
+        CloudTutor(model: m.model, key: m.key, transport: NetworkTransport(), history: history, isEverythingAllowed: isEverythingAllowed, subjects: data.subjects,
                    picture: { [weak self] id, page in await self?.pageImage(id, page) },
                    onStep: { [weak self] s in Task { @MainActor in self?.answerStep = s } },
-                   onCost: { [weak self] c in Task { @MainActor in self?.spent(c, answer: true) } })
+                   onCost: { [weak self] c in Task { @MainActor in self?.spent(c) } })
     }
 }
 
@@ -124,8 +130,9 @@ struct StrongModelSection: View {
     @State private var key = ""
     @State private var isChecking = false
     @State private var problem: String?
+    @State private var isAskingToRead = false
 
-    private var hasKey: Bool { picked.map { store.cloud.model == $0 } ?? false }
+    private var isOn: Bool { picked != nil && store.cloud.model == picked }
 
     var body: some View {
         Section {
@@ -133,8 +140,9 @@ struct StrongModelSection: View {
                 Text("Aus").tag(CloudModel?.none)
                 ForEach(CloudModel.allCases) { Text($0.name).tag(Optional($0)) }
             }
-            if let picked, !hasKey {
-                SecureField("API-Schlüssel von \(picked.company)", text: $key)
+            if let picked, !isOn {
+                Link(destination: picked.keyPage) { Label("Schlüssel bei \(picked.company) anlegen", systemImage: "arrow.up.forward.square") }
+                SecureField("API-Schlüssel hier einfügen", text: $key)
                     .textContentType(.password).autocorrectionDisabled().textInputAutocapitalization(.never)
                 Button { Task { await check(picked) } } label: {
                     HStack { Text("Prüfen und einschalten"); if isChecking { Spacer(); ProgressView() } }
@@ -145,34 +153,62 @@ struct StrongModelSection: View {
         } header: {
             Text("Stärkeres Modell")
         } footer: {
-            Text(picked.map { "Mit deinem eigenen Schlüssel. Zu jeder Frage gehen die Namen der freigegebenen Dateien und die Seiten, die das Modell öffnet, an \($0.company). Gesperrte Dateien nie. Der Schlüssel bleibt im Schlüsselbund dieses Geräts." }
-                 ?? "Antwortet viel besser als Apple Intelligence und liest auch Zeichnungen und Handschrift. Du brauchst einen eigenen API-Schlüssel, und jede Antwort kostet etwas.")
+            Text(explanation)
         }
         .onAppear { picked = store.cloud.model }
-        .onChange(of: picked) { _, m in
-            key = ""; problem = nil
-            guard store.cloud.model != m else { return }
-            // Back to one whose key is here already.
-            store.cloud.model = m.flatMap { KeyStore.key($0) == nil ? nil : $0 }
-            store.cloud.save()
+        .onChange(of: picked) { _, m in choose(m) }
+        if isOn, let picked { options(picked) }
+    }
+
+    private var explanation: String {
+        guard let picked else {
+            return "Antwortet viel besser als Apple Intelligence und versteht auch Zeichnungen und Handschrift. Du brauchst einen eigenen API-Schlüssel mit Guthaben, jede Antwort kostet etwas."
         }
-        if hasKey, let picked {
-            Section {
-                Picker("Höchstens im Monat", selection: Binding(get: { store.cloud.limit }, set: { store.cloud.limit = $0; store.cloud.save() })) {
-                    ForEach([2.0, 5, 10, 20], id: \.self) { Text("\(Int($0)) $").tag($0) }
-                }
-                Toggle("Handschrift damit lesen", isOn: Binding(get: { store.cloud.readsHandwriting }, set: { store.setReadsHandwriting($0) }))
-                Button("Schlüssel löschen", role: .destructive) {
-                    KeyStore.save(nil, for: picked)
-                    store.cloud.model = nil
-                    store.cloud.save()
-                    self.picked = nil
-                }
-            } footer: {
-                let s = store.cloud.spending.thisMonth(Date())
-                Text("Diesen Monat: \(s.answers == 1 ? "1 Antwort" : "\(s.answers) Antworten"), etwa \(s.dollars.formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "de_DE")))) $ (hier gezählt, die Rechnung kommt von \(picked.company)). Mit „Handschrift damit lesen“ geht jede handgeschriebene Seite nach dem Schreiben einmal dorthin. Dann findet die Suche sie besser.")
+        var s = "An \(picked.company) gehen: deine Frage, der Chat davor, die Namen der freigegebenen Dateien, die Seiten, die das Modell davon öffnet, und deine offenen Termine. Gesperrte Dateien nicht, auch keine Antworten daraus. Der Schlüssel bleibt im Schlüsselbund dieses Geräts."
+        if !isOn, let now = store.cloud.model { s += " Bis dahin antwortet weiter \(now.name)." }
+        return s
+    }
+
+    @ViewBuilder
+    private func options(_ m: CloudModel) -> some View {
+        Section {
+            Picker("Höchstens im Monat", selection: Binding(get: { store.cloud.limit }, set: { store.cloud.limit = $0; store.cloud.save() })) {
+                ForEach([2.0, 5, 10, 20], id: \.self) { Text("\(Int($0)) $").tag($0) }
             }
+            Toggle("Handschrift damit lesen", isOn: Binding(get: { store.cloud.readsHandwriting }, set: { on in
+                if on { isAskingToRead = true } else { store.setReadsHandwriting(false) }
+            }))
+            .alert("Handschrift mit \(m.name) lesen?", isPresented: $isAskingToRead) {
+                Button("Einschalten") { store.setReadsHandwriting(true) }
+                Button("Abbrechen", role: .cancel) {}
+            } message: { Text(readingCosts(m)) }
+            Button("Schlüssel löschen", role: .destructive) {
+                KeyStore.save(nil, for: m)
+                store.cloud.model = nil
+                store.cloud.save()
+                picked = nil
+            }
+        } footer: {
+            let s = store.cloud.spending.thisMonth(Date())
+            Text("Diesen Monat: \(s.answers == 1 ? "1 Antwort" : "\(s.answers) Antworten"), zusammen etwa \(dollars(s.dollars)) $. Das zählt die App selbst, die genaue Rechnung kommt von \(m.company). Handschrift bekommt höchstens die Hälfte des Limits.")
         }
+    }
+
+    private func readingCosts(_ m: CloudModel) -> String {
+        let n = store.writtenPages
+        return "Dann findet die Suche sie viel besser. Handgeschriebene Seiten gehen als Bild an \(m.company): "
+            + (n == 0 ? "" : "jetzt \(n == 1 ? "1 Seite" : "\(n) Seiten") für etwa \(dollars(max(Double(n) * m.pageCost, 0.01))) $, ")
+            + "später jede Seite, die du änderst und verlässt."
+    }
+
+    private func dollars(_ d: Double) -> String { d.formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "de_DE"))) }
+
+    /// Looking at another model does not switch off the one that works.
+    private func choose(_ m: CloudModel?) {
+        (key, problem) = ("", nil)
+        guard store.cloud.model != m, m == nil || KeyStore.key(m!) != nil else { return }
+        store.cloud.model = m
+        store.cloud.save()
     }
 
     private func check(_ m: CloudModel) async {

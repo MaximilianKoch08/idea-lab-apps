@@ -78,24 +78,29 @@ public enum FileSearch {
         return Array((named + rest + alike).prefix(limit))
     }
 
-    /// The handwritten line that fits when every word is in the page's handwriting, read a little differently.
+    /// The handwritten line that fits when every word is in the page's handwriting, read a little differently. When only
+    /// another reading fits, that one: then one sees why the page is there.
     static func handwritten(_ words: [String], page: Int, of n: Note) -> String? {
-        guard !words.isEmpty, let p = n.notebook?.pages, p.indices.contains(page - 1), !p[page - 1].handwriting.isEmpty || !p[page - 1].guesses.isEmpty else { return nil }
-        let lines = NotebookPage.lines(p[page - 1].handwriting), folded = lines.map(squeezed)
-        let others = NotebookPage.lines(p[page - 1].guesses).map(squeezed)
-        var best: String?
-        for w in words.map(squeezed) {
-            guard !w.isEmpty else { return nil }
-            // Letters that belong together are often read with a gap between them.
-            if let i = folded.firstIndex(where: { $0.contains(w) }) { best = best ?? lines[i]; continue }
-            let allowed = w.count >= 12 ? 3 : w.count >= 8 ? 2 : w.count >= 5 ? 1 : 0
-            if let i = folded.firstIndex(where: { isNear(w, in: $0, allowed) }) { best = best ?? lines[i]; continue }
-            guard others.contains(where: { $0.contains(w) || isNear(w, in: $0, allowed) }) else { return nil }
+        guard !words.isEmpty, let p = n.notebook?.pages, p.indices.contains(page - 1) else { return nil }
+        let lines = NotebookPage.lines(p[page - 1].handwriting) + NotebookPage.lines(p[page - 1].guesses)
+        guard !lines.isEmpty else { return nil }
+        let folded = lines.map { fold($0).components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty } }
+        var best: Int?
+        for w in words.map({ $0.filter { $0.isLetter || $0.isNumber } }) {
+            guard !w.isEmpty, let i = folded.firstIndex(where: { isLike(w, in: $0) }) else { return nil }
+            best = min(best ?? i, i)
         }
-        return best ?? lines.first ?? ""
+        return best.map { lines[$0] }
     }
 
-    private static func squeezed(_ s: String) -> String { fold(s).filter { $0.isLetter || $0.isNumber } }
+    /// Letters that belong together are often read with a gap between them ("Tan gente"), and one of six is often wrong.
+    static func isLike(_ word: String, in line: [String]) -> Bool {
+        if line.contains(where: { $0.contains(word) }) { return true }
+        guard word.count >= 5 else { return false }
+        let errors = word.count >= 13 ? 3 : word.count >= 9 ? 2 : word.count >= 6 ? 1 : 0
+        let candidates = line + zip(line, line.dropFirst()).map { $0 + $1 }
+        return candidates.contains { $0.count + errors >= word.count && ($0.contains(word) || isNear(word, in: $0, errors)) }
+    }
 
     /// `word` is somewhere in `text` with at most `errors` letters wrong, missing or too many (Sellers).
     static func isNear(_ word: String, in text: String, _ errors: Int) -> Bool {

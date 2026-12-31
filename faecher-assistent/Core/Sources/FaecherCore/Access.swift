@@ -146,7 +146,7 @@ public enum AnswerMode: Equatable, Sendable {
         let none = notesCount == 0 ? (switchedOff > 0 ? " Alle Dateien\(here) sind für den Assistenten gesperrt." : " Noch keine Dateien\(here).") : ""
         switch self {
         case let .cloud(m):
-            return "\(m.name) antwortet aus \(notes). Zu jeder Frage gehen die passenden Seiten an \(m.company)." + (notesCount == 0 ? none : " Rechne Wichtiges nach.")
+            return "\(m.name) antwortet aus \(notes). Der Chat, deine offenen Termine und die Seiten, die es öffnet, gehen an \(m.company)." + (notesCount == 0 ? none : " Rechne Wichtiges nach.")
         case let .cloudUsedUp(m):
             return "Dein Monatslimit für \(m.name) ist erreicht. Bis zum nächsten Monat antwortet die Suche in \(notes), ohne KI."
         case let .appleModel(freeLeft):

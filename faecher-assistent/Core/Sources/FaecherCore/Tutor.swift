@@ -221,6 +221,14 @@ public struct NotesSearchTutor: SubjectTutor {
                 }
                 return TutorReply(text: "Zu \(subject.name) hast du noch keine Dateien. Leg unter „Dateien“ ein Heft an oder füg ein Skript hinzu, dann suche ich darin.", sources: [])
             }
+            // Handwriting where a letter or two were read wrongly.
+            var alike: [SearchHit] = []
+            for w in Self.terms(question) where w.count >= 5 && alike.isEmpty { alike = FileSearch.hits(w, in: notes, limit: 3).filter(\.isSimilar) }
+            if !alike.isEmpty {
+                return TutorReply(text: "Genau so steht das nirgends. In deiner Handschrift sieht das hier ähnlich aus:\n" + alike.map { "• " + $0.snippet }.joined(separator: "\n"),
+                                  sources: alike.map { h in (notes.first { $0.id == h.noteID }?.title ?? "") + (h.page.map { ", S. \($0)" } ?? "") },
+                                  refs: alike.map { SourceRef(note: $0.noteID, page: $0.page) })
+            }
             let where_ = notes.count == 1 ? "deiner Datei" : "deinen \(notes.count) Dateien"
             return TutorReply(text: "Dazu steht nichts in \(where_)\(subject.isEverything ? "" : " zu \(subject.name)").", sources: [])
         }
