@@ -393,7 +393,8 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
   - **Files**: sorted by date, name or type (`FileSort`, kept in `dateien.sortierung`, the same for all subjects). By type there are
     headings: Hefte / PDFs, Fotos und Scans / Notizen / Word, PowerPoint und andere. Rows show the date.
   - **Word files to write on** (`OfficePDF.swift`): "Beschreiben" in the preview prints the file through the system's web view into
-    A4 pages. The original stays, the assistant then reads only the pages. .docx, .doc, .rtf; PowerPoint is still view-only. Only
+    A4 pages (the web view must sit in the window, or its process may never start: seen once on CI). The original stays, the
+    assistant then reads only the pages. .docx, .doc, .rtf; PowerPoint is still view-only. Only
     tried with a four-line file: a long one with tables and formulas is open.
   - **History**: several conversations per subject (`ChatMessage.chat`, `Chats`), "Verlauf" and "Neuer Chat" above every chat.
     Messages from before are one conversation with the subject's id. `schemaVersion` 6.

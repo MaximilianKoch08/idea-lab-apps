@@ -10,22 +10,35 @@ final class OfficePDF: NSObject, WKNavigationDelegate {
 
     private var loaded: CheckedContinuation<Bool, Never>?
 
-    /// nil when the system can't show the file.
+    /// What went wrong last, for the self-test.
+    private(set) static var problem = ""
+
+    /// nil when the system can't show the file. The web view's process sometimes takes long to start or dies at the
+    /// start: then once more.
     static func make(from url: URL) async -> Data? {
+        problem = ""
+        for _ in 0..<2 { if let pdf = await attempt(url) { return pdf } }
+        return nil
+    }
+
+    private static func attempt(_ url: URL) async -> Data? {
         let maker = OfficePDF(), page = CGRect(x: 0, y: 0, width: 595, height: 842)
         let view = WKWebView(frame: page)
         view.navigationDelegate = maker
+        // Behind everything, but in the window: the system slows down web views that are nowhere.
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.insertSubview(view, at: 0)
+        defer { view.removeFromSuperview() }
         let ok = await withCheckedContinuation { c in
             maker.loaded = c
             view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-            Task { try? await Task.sleep(for: .seconds(30)); maker.finish(false) }
+            Task { try? await Task.sleep(for: .seconds(40)); maker.finish(false, "timeout") }
         }
         guard ok else { return nil }
         try? await Task.sleep(for: .milliseconds(300))   // pictures in the file
         let printer = Paper(page)
         printer.addPrintFormatter(view.viewPrintFormatter(), startingAtPageAt: 0)
         let count = printer.numberOfPages
-        guard count > 0 else { return nil }
+        guard count > 0 else { problem += "no pages; "; return nil }
         let pdf = UIGraphicsPDFRenderer(bounds: page).pdfData { context in
             printer.prepare(forDrawingPages: NSRange(location: 0, length: count))
             for i in 0..<count {
@@ -55,14 +68,17 @@ final class OfficePDF: NSObject, WKNavigationDelegate {
         return (0..<w * h).allSatisfy { bytes[$0] > 240 }
     }
 
-    private func finish(_ ok: Bool) {
+    private func finish(_ ok: Bool, _ why: String = "") {
+        guard loaded != nil else { return }
+        if !ok { OfficePDF.problem += why + "; " }
         loaded?.resume(returning: ok)
         loaded = nil
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish(true) }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { finish(false) }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { finish(false) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { finish(false, "\(error)") }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { finish(false, "\(error)") }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { finish(false, "web process ended") }
 
     private final class Paper: UIPrintPageRenderer {
         private let page: CGRect
