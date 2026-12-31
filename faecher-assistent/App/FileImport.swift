@@ -25,6 +25,28 @@ enum TextRecognizer {
         }
     }
 
+    /// Handwriting is often ambiguous: the best reading, and what else it could say, for the search. The second round goes
+    /// without the dictionary, which likes to turn names and formulas into words.
+    static func readings(_ image: CGImage) async -> (best: String, guesses: String) {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                func round(corrected: Bool) -> [[String]] {
+                    let request = VNRecognizeTextRequest()
+                    request.recognitionLevel = .accurate
+                    request.recognitionLanguages = ["de-DE", "en-US"]
+                    request.usesLanguageCorrection = corrected
+                    try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+                    return (request.results ?? []).map { $0.topCandidates(4).map(\.string) }
+                }
+                let first = round(corrected: true), second = round(corrected: false)
+                let best = first.compactMap(\.first)
+                var known = Set(best), others: [String] = []
+                for g in first.flatMap({ $0.dropFirst() }) + second.flatMap({ $0.prefix(3) }) where known.insert(g).inserted { others.append(g) }
+                continuation.resume(returning: (best.joined(separator: "\n"), others.joined(separator: "\n")))
+            }
+        }
+    }
+
     static func recognize(_ image: UIImage) async -> String {
         guard let cg = image.cgImage else { return "" }
         return await recognize(cg, orientation: CGImagePropertyOrientation(image.imageOrientation))

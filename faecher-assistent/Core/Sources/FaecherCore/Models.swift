@@ -186,9 +186,12 @@ public struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
     public var refs: [SourceRef]?
     /// Which conversation it belongs to (`Chats.id(of:)`). nil in messages from before there was a history.
     public var chat: UUID?
+    /// The strong model that wrote an answer (`ReplyOrigin.cloud`).
+    public var model: String?
 
     public init(id: UUID = UUID(), subjectID: UUID, chat: UUID? = nil, role: Role, text: String, sources: [String] = [], at: Date = Date(),
-                origin: ReplyOrigin? = nil, quotes: [String]? = nil, read: ReadReport? = nil, refs: [SourceRef]? = nil) {
+                origin: ReplyOrigin? = nil, quotes: [String]? = nil, read: ReadReport? = nil, refs: [SourceRef]? = nil, model: String? = nil) {
+        self.model = model
         self.id = id
         self.subjectID = subjectID
         self.role = role

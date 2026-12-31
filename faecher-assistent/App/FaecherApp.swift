@@ -69,7 +69,7 @@ struct RootView: View {
 
     static func subjectPart(for scene: String?) -> SubjectDetailView.Part? {
         switch scene {
-        case "chat", "ask", "heftfrage": return .fragen
+        case "chat", "ask", "heftfrage", "ki", "kieinstellungen": return .fragen
         case "grades": return .noten
         case nil, "subjects", "suche": return nil
         default: return .dateien

@@ -408,6 +408,32 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
   - `FollowUp` has no time limit any more: a chat opened again goes on, a new train of thought is a new chat.
   - Fresh critic, 12 findings, all taken up except PowerPoint as pages. `EverythingChatTests` holds its questions.
 
+- 31 Dec 2026 (run 16, Idea HQ; Max's first test on his real iPad: handwriting was not found, answers "weird", wants an AI at
+  least as good as Claude Sonnet 5.6 or the new Mistral). Branch `starke-ki`, merged to main. 219 core tests, 89 self-test checks.
+  - **His iPad runs a version before iPadOS 26**: Apple's model never answered him, the "weird output" was the plain search. It
+    now says so ("Erklären kann ich das ohne KI nicht, nur finden") and joins lines a PDF broke in mid-sentence.
+  - **Strong model with an own key** (`CloudModel`, `CloudTutor`, `JSONValue` in the core, `App/CloudAccess.swift`): Claude Sonnet 5.6 or
+    Mistral 5 Flash, chosen in "Antworten einstellen", off until a key is entered there. Key only in the keychain. **Never called
+    with a real key yet**: both dialects are written from the docs and tested against scripts.
+    - It sees file names, the chat, open deadlines, and uses two tools: `suchen` and `seiten_lesen` (text, and the page as a picture for
+      drawings, formulas, handwriting). At most 6 rounds, 4 calls a round, 8 pictures, about $0.20 a question.
+    - Only places it was shown become sources. Locked files are never offered, and answers from a file that is locked later are
+      taken out of the chat that goes along.
+    - Monthly limit counted on the device ($5 unless changed), handwriting at most half of it.
+    - Dates are still answered by the app itself. Any problem: the search answers and says why.
+  - **Handwriting**: read 8 s after the last stroke (before: only when the page was left, so the search inside a notebook never found
+    fresh writing); other readings are kept (`NotebookPage.guesses`, only for the search); `FileSearch.handwritten` allows gaps and one to three
+    wrong letters, shown as "ähnlich"; older notebooks are read once more (`schemaVersion` 7). Option "Handschrift damit lesen" sends
+    changed pages to the strong model. In the self-test very untidy letters are still often missed on the device.
+  - **iPadOS 27 has a real handwriting reader** (`PKStrokeRecognizer`, German included, Apple docs): needs Xcode 27, which GitHub's macos-26
+    image does not have (looked up 31 Dec; a `macos-27` runner did not start). Use it as soon as it is there.
+  - Before the App Store: a key inside an app is only right for Max himself. Others need a small server of ours, a price, and the
+    providers' rules for users under 18.
+  - Fresh critic, 10 findings, all taken up.
+
+## Critic verdict (run 16, before fixes)
+"Text from a locked file can still reach the provider through the chat history, and the notebooks he already wrote stay as badly
+searchable as he reported. The tool loop is solid."
 ## Critic verdict (run 15, before fixes)
 "No data loss. The weak part is the chat over everything: it often gives a wrong date or a wrong 'Dazu steht nichts'."
 ## Critic verdict (run 14, before fixes)
@@ -511,6 +537,7 @@ Max's `Nextsheet.zip` (not in this public repo). Its 8 unit tests pass; not yet 
   `group.de.maxkoch.faecher`, which he made and ticked for both app IDs by hand (an API key can't; Xcode then only says
   "Authentication failed"). Internal testing only. `gh workflow run faecher-key-check.yml` checks key, app IDs and builds in seconds.
   From April 2027 Apple wants the iOS 27 SDK (Xcode 27).
+- **Strong model for everyone** (server, price, budget): built for Max's own key only (31 Dec). Decide after his test.
 - **Cloud model for older iPhones** (AI key and budget): not needed for launch. Only if the pass should also give
   AI answers on phones without Apple Intelligence (needs a key, a small backend and a spend cap).
 - **Signing the widget**: the widget reads its data through the App Group `group.de.maxkoch.faecher`. When you sign

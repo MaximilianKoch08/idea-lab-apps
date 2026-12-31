@@ -7,10 +7,10 @@ import FaecherCore
 enum PageRenderer {
     /// A small picture of a page for lists, put together away from the main thread: scrolling must not wait for it.
     @MainActor
-    static func image(_ page: NotebookPage, note: UUID, ink: InkStore, width: CGFloat, scale: CGFloat) async -> UIImage {
+    static func image(_ page: NotebookPage, note: UUID, ink: InkStore, width: CGFloat, scale: CGFloat, printScale: CGFloat = InkStore.previewScale) async -> UIImage {
         let size = CGSize(width: page.width, height: page.height), z = width / size.width
         let strokes = ink.strokes(page.id, note: note), pictures = pictureSources(page, note: note, ink: ink)
-        let print = await ink.print(page, note: note, scale: InkStore.previewScale)
+        let print = await ink.print(page, note: note, scale: printScale)
         return await InkPictures.make {
             let drawing = strokes()
             let format = UIGraphicsImageRendererFormat()
@@ -514,12 +514,15 @@ private struct NotebookSearch: View {
             .scrollContentBackground(.hidden)
             .background(Palette.paper)
             .overlay { if found.isEmpty { nothing } }
+            .safeAreaInset(edge: .top) { if !query.isEmpty { StillReading(left: store.pagesToRead(in: [noteID])) } }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Im Heft suchen")
             .navigationTitle(store.note(noteID)?.title ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
         }
         .onAppear { store.syncNotebookTexts() }
+        // What was written a moment ago has not been read yet.
+        .task { store.readPendingPages() }
         .presentationDetents([.medium, .large])
     }
 
@@ -534,7 +537,7 @@ private struct NotebookSearch: View {
         let page: Int = h.page ?? 1
         return Button { pick(page) } label: {
             VStack(alignment: .leading, spacing: 3) {
-                Text("Seite \(page)").font(.subheadline).bold().foregroundStyle(Palette.ink)
+                Text("Seite \(page)" + (h.isSimilar ? " · ähnlich" : "")).font(.subheadline).bold().foregroundStyle(Palette.ink)
                 MarkedText(text: h.snippet, query: query).font(.subheadline).foregroundStyle(Palette.muted)
             }
         }
@@ -621,7 +624,7 @@ private struct ReadingSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text((note?.isReadByAssistant == false ? "Dieses Heft ist für den Assistenten gesperrt. Nur die Suche nutzt den Text." : "Daraus antwortet der Assistent, wenn du in „Fragen“ etwas fragst.")
-                         + " Die Schrift wird auf deinem Gerät gelesen. Undeutliches kann falsch ankommen, Formeln besonders.")
+                         + (store.cloud.readsHandwriting && note?.isReadByAssistant == true ? " Die Schrift liest \(store.cloud.model?.name ?? "dein Gerät")." : " Die Schrift wird auf deinem Gerät gelesen.") + " Undeutliches kann falsch ankommen, Formeln besonders.")
                         .font(.footnote).foregroundStyle(Palette.muted)
                     if page?.needsReading == true {
                         HStack(spacing: 10) { ProgressView(); Text("Seite wird gelesen …").foregroundStyle(Palette.muted) }

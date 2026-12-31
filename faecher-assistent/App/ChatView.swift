@@ -7,7 +7,7 @@ struct ChatView: View {
     @Environment(Store.self) private var store
     let subject: Subject
     @State private var draft = ""
-    @State private var showSettings = false
+    @State private var showSettings = UserDefaults.standard.string(forKey: "screenshotScene") == "kieinstellungen"
     @State private var isGone = false
     @FocusState private var focused: Bool
     @Environment(\.desk) private var desk
@@ -48,7 +48,7 @@ struct ChatView: View {
                             MessageView(message: m, tint: tint, subjects: subject.isEverything ? subjects(of: m) : []) { open(m, $0) }.id(m.id)
                         }
                         if store.askingChat == chat {
-                            AnsweringRow(slow: store.usesAppleModel) { store.cancelAsking() }.id("antwort")
+                            AnsweringRow(slow: store.usesModel, step: store.answerStep) { store.cancelAsking() }.id("antwort")
                         }
                         if messages.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
@@ -202,13 +202,14 @@ struct ChatView: View {
 /// While an answer is being written. The on-device model takes a few seconds, so it can be stopped.
 private struct AnsweringRow: View {
     let slow: Bool
+    let step: String?
     let cancel: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
             ProgressView()
             if slow {
-                Text("Antwort wird geschrieben …").font(.footnote).foregroundStyle(Palette.muted)
+                Text(step.map { $0 + " …" } ?? "Antwort wird geschrieben …").font(.footnote).foregroundStyle(Palette.muted).lineLimit(2)
                 Button("Abbrechen", action: cancel).font(.footnote.weight(.semibold))
             }
         }
@@ -227,20 +228,17 @@ private struct PreviewNotice: View {
     /// Texts and rules in the core (`AnswerMode`, tested): Apple Intelligence by default where it runs, otherwise
     /// the search with the reason. Devices that can never run the model get no switch.
     private var text: String { store.answerMode.notice(notesCount: notesCount, switchedOff: switchedOff, everything: everything) }
-    private var offersSettings: Bool { store.answerMode.offersSettings }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: store.usesAppleModel ? "sparkles" : "doc.text.magnifyingglass").foregroundStyle(Palette.muted)
+            Image(systemName: store.usesModel ? "sparkles" : "doc.text.magnifyingglass").foregroundStyle(Palette.muted)
             VStack(alignment: .leading, spacing: 6) {
                 Text(text)
                     .font(.footnote)
                     .foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                if offersSettings {
-                    Button("Antworten einstellen") { showSettings = true }
-                        .font(.footnote.weight(.semibold))
-                }
+                Button("Antworten einstellen") { showSettings = true }
+                    .font(.footnote.weight(.semibold))
             }
         }
         .padding(10)
@@ -256,6 +254,12 @@ private struct MessageView: View {
     let subjects: [String]
     /// The source with this number.
     let open: (Int) -> Void
+
+    /// The strong model marks what matters with **stars**.
+    private var shownText: AttributedString {
+        guard message.origin == .cloud else { return AttributedString(message.text) }
+        return (try? AttributedString(markdown: message.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(message.text)
+    }
 
     private func name(_ i: Int, _ source: String) -> String {
         subjects.indices.contains(i) && !subjects[i].isEmpty ? "\(source) · \(subjects[i])" : source
@@ -273,7 +277,7 @@ private struct MessageView: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 6) {
-                Text(message.text)
+                Text(shownText)
                     .accessibilityLabel("Antwort: \(message.text)")
                     .foregroundStyle(Palette.ink)
                     .textSelection(.enabled)
@@ -312,6 +316,10 @@ private struct MessageView: View {
                     Text("Apple Intelligence (Beta), aus deinen Dateien. Kann etwas verdrehen: Vergleiche es mit den Zeilen oben.")
                         .font(.caption2)
                         .foregroundStyle(Palette.muted)
+                } else if message.origin == .cloud {
+                    Text("\(message.model ?? "KI"). Nur was eine Nummer hat, stammt aus deinen Dateien. Rechne Wichtiges nach.")
+                        .font(.caption2)
+                        .foregroundStyle(Palette.muted)
                 } else if message.origin == .notesAfterModel {
                     Text("Apple Intelligence fand dazu keine belegte Antwort. Das hier hat die Suche gefunden.")
                         .font(.caption2)
@@ -321,7 +329,7 @@ private struct MessageView: View {
                         .font(.caption2)
                         .foregroundStyle(Palette.muted)
                 }
-                if let line = message.read?.line(byModel: message.origin == .model) {
+                if let line = message.read?.line(byModel: message.origin == .model || message.origin == .cloud) {
                     Text(line).font(.caption2).foregroundStyle(Palette.muted).monospacedDigit()
                 }
             }
@@ -400,6 +408,7 @@ struct AnswerSettingsView: View {
         let availability = AppleModel.availability
         NavigationStack {
             Form {
+                StrongModelSection()
                 Section {
                     Toggle("Apple Intelligence nutzen (Beta)", isOn: Binding(
                         get: { store.data.answersWithAppleModel && !availability.isPermanent },
@@ -408,7 +417,7 @@ struct AnswerSettingsView: View {
                 } footer: {
                     Text("Apple Intelligence schreibt die Antwort aus deinen Dateien, direkt auf deinem Gerät. Deine Dateien gehen dabei nicht ins Internet. Zu jeder Frage sucht die App die passenden Stellen heraus, nur die bekommt das Modell. Jede Antwort nennt die Stellen, aus denen sie stammt. Findet sich kein Beleg, antwortet die Suche. Fragen nach Terminen beantwortet immer die App selbst.")
                 }
-                Section("Status") {
+                Section("Apple Intelligence auf diesem Gerät") {
                     Text(availability.explanation)
                         .font(.subheadline)
                         .foregroundStyle(availability == .available ? Palette.ink : Palette.muted)
