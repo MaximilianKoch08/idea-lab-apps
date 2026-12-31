@@ -418,8 +418,10 @@ enum SelfTest {
         check("Word: its text is read", word?.source == .file && word?.body.contains("Potenzregel") == true && word?.body.contains("Produktregel") == true, word?.body ?? "nil")
         check("Word: the file itself is kept", word.flatMap { a.ink.source($0.fileName!, note: $0.id)?.data } == docx)
         var pages: Note?
+        let wordClock = ContinuousClock().now
         if let word, let url = a.ink.temporaryCopy(of: word.fileName!, note: word.id, title: word.title) { pages = await a.addPages(from: word.id, at: url) }
-        check("Word becomes pages to write on", pages?.isNotebook == true && pages?.pageCount == 1, "\(pages?.pageCount ?? -1) pages")
+        check("Word becomes pages to write on", pages?.isNotebook == true && pages?.pageCount == 1, "\(pages?.pageCount ?? -1) pages, \(ContinuousClock().now - wordClock) \(OfficePDF.problem)")
+        log.append("     Word to pages took \(ContinuousClock().now - wordClock) \(OfficePDF.problem)")
         await a.finishReading(atMost: .seconds(60))
         check("with the same text", pages.flatMap { a.note($0.id) }?.body.contains("Produktregel") == true, pages.flatMap { a.note($0.id)?.body } ?? "nil")
         check("the assistant reads only those", a.note(word!.id)?.isReadByAssistant == false && pages.flatMap { a.note($0.id)?.isReadByAssistant } == true)
