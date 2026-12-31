@@ -23,6 +23,7 @@ enum SelfTest {
     static func run() async {
         log = []
         await disk()
+        await handwriting()
         await pdf()
         await canvas()
         await thick()
@@ -121,6 +122,34 @@ enum SelfTest {
         }
     }
 
+    /// Handwriting nobody asked to be read, found by the search a moment later. And untidy writing, as it really is.
+    private static func handwriting() async {
+        let s = Store(sample: true, fixedNow: Date())
+        let subject = s.data.subjects[2].id
+        let n = s.addNotebook(subject: subject, paper: .ruled), page = n.notebook!.pages[0].id
+        s.inkChanged(SampleInk.drawing, page: page, note: n.id)
+        for _ in 0..<60 where s.note(n.id)?.notebook?.pages[0].needsReading == true { try? await Task.sleep(for: .seconds(1)) }
+        func found(_ q: String) -> SearchHit? { FileSearch.hits(q, in: [s.note(n.id)!]).first }
+        check("what was just written is found without leaving the page", found("Tangente") != nil, s.note(n.id)?.body ?? "nil")
+        for mess in [0.8, 1.6, 2.4] {
+            var g = SystemRandomNumberGenerator()
+            let untidy = PKDrawing(strokes: SampleInk.drawing.strokes.map { st in
+                var points: [PKStrokePoint] = []
+                let dx = CGFloat.random(in: -mess...mess, using: &g), dy = CGFloat.random(in: -mess...mess, using: &g)
+                for p in st.path {
+                    points.append(PKStrokePoint(location: CGPoint(x: p.location.x + dx + p.location.y * 0.12 + .random(in: -mess...mess, using: &g) / 3, y: p.location.y + dy + .random(in: -mess...mess, using: &g) / 3),
+                                                timeOffset: p.timeOffset, size: p.size, opacity: p.opacity, force: p.force, azimuth: p.azimuth, altitude: p.altitude))
+                }
+                return PKStroke(ink: st.ink, path: PKStrokePath(controlPoints: points, creationDate: Date()))
+            })
+            s.inkChanged(untidy, page: page, note: n.id)
+            await s.finishReading(atMost: .seconds(60))
+            let words = ["Tangente", "Tangentengleichung", "Beispiel", "Steigung", "Ableitung", "Einsetzen", "Graphen"]
+            let hits = words.map { w in found(w).map { $0.isSimilar ? w + "~" : w } ?? "-" }
+            log.append("     untidy \(mess): \(hits.joined(separator: " ")) | \(s.note(n.id)!.body.replacingOccurrences(of: "\n", with: " / "))")
+        }
+    }
+
     private static func pdf() async {
         let s = Store(sample: true, fixedNow: Date())
         let subject = s.data.subjects[0].id
@@ -129,6 +158,11 @@ enum SelfTest {
         await s.finishReading(atMost: .seconds(60))
         let read = s.note(n.id)!
         check("its text is searchable, page by page", read.text(ofPage: 1).contains("Aufgabe 2") && !read.text(ofPage: 1).contains("Aufgabe 3"), read.text(ofPage: 1))
+        // What a strong model gets to see of a page: print and small letters have to be sharp.
+        let seen = await s.pageImage(n.id, 2).flatMap { UIImage(data: $0.jpeg) }
+        var seenText = ""
+        if let seen { seenText = await TextRecognizer.recognize(seen) }
+        check("a page as a picture can be read", seen.map { Int($0.size.width * $0.scale) } == 1240 && seenText.contains("Tangentengleichung"), "\(String(describing: seen?.size)) \(seenText)")
         s.inkChanged(strokes(20), page: read.notebook!.pages[1].id, note: n.id)
         do {
             let url = try await PageRenderer.pdf(s.note(n.id)!, ink: s.ink)

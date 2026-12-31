@@ -106,6 +106,10 @@ public enum AnswerMode: Equatable, Sendable {
     /// Apple's on-device model writes the answers. `freeLeft`: free AI answers left today (pass phase without a pass);
     /// nil = no limit.
     case appleModel(freeLeft: Int?)
+    /// A strong model on a server, with the student's own key.
+    case cloud(CloudModel)
+    /// The same, but this month's limit is reached: the search answers.
+    case cloudUsedUp(CloudModel)
     /// The notes search answers because the model can't run here, for good or for now.
     case search(because: ModelAvailability)
     /// The student switched Apple Intelligence off in the app.
@@ -114,7 +118,8 @@ public enum AnswerMode: Equatable, Sendable {
     case searchWithoutPass
 
     public static func resolve(wantsModel: Bool, availability: ModelAvailability,
-                               access: AccessPolicy.AIAccess) -> AnswerMode {
+                               access: AccessPolicy.AIAccess, cloud: CloudModel? = nil, cloudUsedUp: Bool = false) -> AnswerMode {
+        if let cloud { return cloudUsedUp ? .cloudUsedUp(cloud) : .cloud(cloud) }
         // A device that can never run the model gets no switch, whatever the file says (e.g. restored from a newer phone).
         if availability.isPermanent { return .search(because: availability) }
         if !wantsModel { return .searchByChoice }
@@ -127,15 +132,12 @@ public enum AnswerMode: Equatable, Sendable {
     }
 
     public var usesModel: Bool {
-        if case .appleModel = self { return true }
-        return false
+        switch self {
+        case .appleModel, .cloud: return true
+        default: return false
+        }
     }
 
-    /// "Antworten einstellen" is offered everywhere except on devices that can never run the model.
-    public var offersSettings: Bool {
-        if case let .search(because) = self { return !because.isPermanent }
-        return true
-    }
 
     /// The dashed notice on top of the chat.
     public func notice(notesCount: Int, switchedOff: Int = 0, everything: Bool = false) -> String {
@@ -143,6 +145,10 @@ public enum AnswerMode: Equatable, Sendable {
         let notes = notesCount == 0 ? "deinen Dateien" : notesCount == 1 ? "deiner Datei" : "deinen \(notesCount) Dateien"
         let none = notesCount == 0 ? (switchedOff > 0 ? " Alle Dateien\(here) sind für den Assistenten gesperrt." : " Noch keine Dateien\(here).") : ""
         switch self {
+        case let .cloud(m):
+            return "\(m.name) antwortet aus \(notes). Zu jeder Frage gehen die passenden Seiten an \(m.company)." + (notesCount == 0 ? none : " Rechne Wichtiges nach.")
+        case let .cloudUsedUp(m):
+            return "Dein Monatslimit für \(m.name) ist erreicht. Bis zum nächsten Monat antwortet die Suche in \(notes), ohne KI."
         case let .appleModel(freeLeft):
             var s = "Beta: Apple Intelligence antwortet aus \(notes), auf deinem Gerät."
                 + (notesCount == 0 ? none : " Prüf die genannten Stellen.")

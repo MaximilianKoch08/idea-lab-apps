@@ -179,8 +179,8 @@ final class LoadTests: XCTestCase {
     func testNewerFileOpensReadOnlyAndKeepsWhatItCanRead() throws {
         let s = Subject(name: "Mathe")
         var text = String(decoding: AppData(subjects: [s]).encoded(), as: UTF8.self)
-        text = text.replacingOccurrences(of: "\"schemaVersion\":\(AppData.schemaVersion)", with: "\"schemaVersion\":7")
-        XCTAssertEqual(try AppData.open(Data(text.utf8)), .newer(AppData(subjects: [s]), version: 7))
+        text = text.replacingOccurrences(of: "\"schemaVersion\":\(AppData.schemaVersion)", with: "\"schemaVersion\":\(AppData.schemaVersion + 1)")
+        XCTAssertEqual(try AppData.open(Data(text.utf8)), .newer(AppData(subjects: [s]), version: AppData.schemaVersion + 1))
         // Newer and not readable by this build at all: still read-only, never "damaged".
         XCTAssertEqual(try AppData.open(Data(#"{"schemaVersion":9,"subjects":{"neu":true}}"#.utf8)), .newer(AppData(), version: 9))
         // A version that is not a whole number is treated as newer, not as old.

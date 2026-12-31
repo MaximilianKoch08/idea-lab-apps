@@ -122,6 +122,8 @@ public struct NotebookPage: Codable, Hashable, Identifiable, Sendable {
     public var pictures: [PagePicture]
     /// What was recognised in the handwriting, one line each.
     public var handwriting: String
+    /// Other ways the handwriting could be read. Only the search looks here, no answer is built on them.
+    public var guesses: String
     /// The text of the PDF page underneath.
     public var pdfText: String
     /// Strokes changed (or a PDF page came in) since the page was last read.
@@ -129,7 +131,8 @@ public struct NotebookPage: Codable, Hashable, Identifiable, Sendable {
 
     public init(id: UUID = UUID(), paper: PaperStyle = .grid, width: Double = NotebookPage.a4.width,
                 height: Double = NotebookPage.a4.height, pdfPage: Int? = nil, texts: [PageText] = [], pictures: [PagePicture] = [],
-                handwriting: String = "", pdfText: String = "", needsReading: Bool = false) {
+                handwriting: String = "", guesses: String = "", pdfText: String = "", needsReading: Bool = false) {
+        self.guesses = guesses
         self.id = id
         self.paper = paper
         self.width = width
@@ -142,7 +145,7 @@ public struct NotebookPage: Codable, Hashable, Identifiable, Sendable {
         self.needsReading = needsReading
     }
 
-    enum CodingKeys: String, CodingKey { case id, paper, width, height, pdfPage, texts, pictures, handwriting, pdfText, needsReading }
+    enum CodingKeys: String, CodingKey { case id, paper, width, height, pdfPage, texts, pictures, handwriting, guesses, pdfText, needsReading }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -152,6 +155,8 @@ public struct NotebookPage: Codable, Hashable, Identifiable, Sendable {
                   // Since version 5.
                   pictures: try c.decodeIfPresent([PagePicture].self, forKey: .pictures) ?? [],
                   handwriting: try c.decodeIfPresent(String.self, forKey: .handwriting) ?? "",
+                  // Since version 7.
+                  guesses: try c.decodeIfPresent(String.self, forKey: .guesses) ?? "",
                   pdfText: try c.decodeIfPresent(String.self, forKey: .pdfText) ?? "",
                   needsReading: try c.decodeIfPresent(Bool.self, forKey: .needsReading) ?? true)
     }
@@ -223,9 +228,10 @@ public struct Notebook: Codable, Hashable, Sendable {
     /// Puts what was read into the page. False when the page is gone or was written on again meanwhile
     /// (`stillCurrent` is false): then the reading is stale and the page stays marked.
     @discardableResult
-    public mutating func setReading(_ id: UUID, handwriting: String, pdfText: String?, pictures: [UUID: String] = [:], stillCurrent: Bool = true) -> Bool {
+    public mutating func setReading(_ id: UUID, handwriting: String, guesses: String = "", pdfText: String?, pictures: [UUID: String] = [:], stillCurrent: Bool = true) -> Bool {
         guard let i = index(of: id), stillCurrent else { return false }
         pages[i].handwriting = NotebookPage.lines(handwriting).joined(separator: "\n")
+        pages[i].guesses = NotebookPage.lines(guesses).joined(separator: "\n")
         if let pdfText { pages[i].pdfText = pdfText }
         for k in pages[i].pictures.indices { if let t = pictures[pages[i].pictures[k].id] { pages[i].pictures[k].text = t } }
         pages[i].needsReading = false

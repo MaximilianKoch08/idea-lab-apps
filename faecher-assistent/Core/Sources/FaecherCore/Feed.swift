@@ -52,11 +52,12 @@ public struct AppData: Codable, Equatable, Sendable {
     /// `bundesland` (run 8): an older build only drops the choice, so the Halbjahre show generic names again and
     /// every grade keeps its slot; a read-only app would be worse.
     /// 3: `ReplyOrigin.notesAfterModelError` (26 Dec); an older build would drop those answers.
+    /// 7: answers of a strong model (`ReplyOrigin.cloud`), other readings of handwriting (`NotebookPage.guesses`) (31 Dec).
     /// 6: several conversations per subject (`ChatMessage.chat`) and a chat over all subjects (31 Dec).
     /// 5: pictures on pages, "Zuletzt gelöscht", other files (`NoteSource.file`), what the assistant may read (30 Dec).
     /// 4: notebooks and text formatting (`Note.notebook`, `Note.format`, `NoteSource.notebook`, 29 Dec); an older
     /// build would drop the pages and the formatting.
-    public static let schemaVersion = 6
+    public static let schemaVersion = 7
 
     public init(subjects: [Subject] = [], deadlines: [Deadline] = [], notes: [Note] = [], messages: [ChatMessage] = [],
                 calendarURL: String? = nil, lastImport: Date? = nil, lastSeenFeed: Date? = nil,

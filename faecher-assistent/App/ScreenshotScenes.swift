@@ -49,6 +49,17 @@ enum ScreenshotScenes {
         case "alles":
             await store.ask("Wie lautet die Kettenregel?", subject: .everything)
             await store.ask("Was macht ein Enzym in Bio?", subject: .everything)
+        // How an answer of the strong model looks. Written here: no key, nothing is sent.
+        case "ki":
+            guard let heft else { return }
+            store.newChat(for: first.id)
+            let chat = store.currentChat(for: first.id)
+            store.data.messages += [
+                ChatMessage(subjectID: first.id, chat: chat, role: .student, text: "Kannst du mir die Tangente aus dem Heft erklären?", at: store.now),
+                ChatMessage(subjectID: first.id, chat: chat, role: .tutor, text: "**Gesucht** ist die Gerade, die den Graphen im Punkt P nur berührt [1].\n\n• **Ansatz:** t(x) = f'(a) · (x − a) + f(a) [1]\n• **Ableiten:** f(x) = 0,5x² gibt f'(x) = x, also f'(1) = 1 [1]\n• **Einsetzen:** t(x) = 1 · (x − 1) + 0,5 = x − 0,5 [1]\n\nProbe, das steht nicht im Heft: t(1) = 0,5 und f(1) = 0,5. Passt.",
+                            sources: ["[1] Heft Analysis, S. 1"], at: store.now.addingTimeInterval(1), origin: .cloud, read: ReadReport(files: 1, allFiles: 4, words: 60, allWords: 420),
+                            refs: [SourceRef(note: heft.id, page: 1)], model: CloudModel.claude.name),
+            ]
         case "verlauf":
             for (days, question) in [(9, "Was ist wichtig bei Effi Briest?"), (3, "Welche Regeln gelten für Ableitungen?"), (1, "Wann ist die nächste Klausur?")] {
                 store.data.messages.append(ChatMessage(subjectID: Subject.everything.id, chat: UUID(), role: .student, text: question, at: store.now.addingTimeInterval(-86_400 * Double(days))))

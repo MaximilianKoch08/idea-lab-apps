@@ -35,10 +35,15 @@ final class Store {
     var loadProblem: String?
 
     /// Who answers: Apple's on-device model by default wherever it can run (Max, 21 Dec), otherwise the notes
-    /// search, and the chat says why (`AnswerMode`, core). A paid cloud model for older phones would plug in here.
+    /// search, and the chat says why (`AnswerMode`, core). With an own API key a strong model comes first.
     var answerMode: AnswerMode {
-        AnswerMode.resolve(wantsModel: data.answersWithAppleModel, availability: AppleModel.availability, access: aiAccess)
+        AnswerMode.resolve(wantsModel: data.answersWithAppleModel, availability: AppleModel.availability, access: aiAccess,
+                           cloud: fixedNow == nil ? cloud.model : nil, cloudUsedUp: cloud.spending.isUsedUp(limit: cloud.limit, now: Date()))
     }
+    /// The strong model, its limit and what it cost (`CloudAccess.swift`).
+    var cloud = CloudChoice.load()
+    /// What the strong model is doing for the answer: "Liest Blatt 4, S. 2".
+    var answerStep: String?
     /// Launch phase (`AccessPolicy.current`): always open, nothing counted, no price anywhere in the app.
     var aiAccess: AccessPolicy.AIAccess {
         AccessPolicy.current.onDeviceAccess(pass: pass, allowance: data.allowance, now: now)
@@ -55,14 +60,16 @@ final class Store {
             #endif
             if let model = AppleModel.tutor(previousQuestion: previousQuestion, diagnose: diagnose) { return model }
         }
-        return NotesSearchTutor(previousQuestion: previousQuestion)
+        return NotesSearchTutor(previousQuestion: previousQuestion, isAlone: true)
     }
-    /// Answers come from Apple Intelligence: the chat shows "Antwort wird geschrieben …" with "Abbrechen".
-    var usesAppleModel: Bool { answerMode.usesModel }
+    /// A model answers: the chat shows "Antwort wird geschrieben …" with "Abbrechen".
+    var usesModel: Bool { answerMode.usesModel }
     let schedule = Schedule()
     /// Strokes and PDFs of the notebooks.
     let ink: InkStore
-    @ObservationIgnored var readingTask: Task<Void, Never>?
+    /// Observed: a search shows that pages are still being read.
+    var readingTask: Task<Void, Never>?
+    @ObservationIgnored var idleReading: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     /// Open notebooks: a stroke can be on the canvas for a moment before it is here.
     @ObservationIgnored let openCanvases = NSHashTable<NotebookSession>.weakObjects()
@@ -541,7 +548,7 @@ final class Store {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !isAsking else { return true }
         let access = aiAccess
-        let previous = FollowUp.context(for: q, in: messages(for: subject.id), now: now)
+        let history = messages(for: subject.id), previous = FollowUp.context(for: q, in: history, now: now), strong = strongModel
         let chat = currentChat(for: subject.id)
         pickedChat[subject.id] = chat
         let asked = ChatMessage(subjectID: subject.id, chat: chat, role: .student, text: q, at: now)
@@ -554,6 +561,11 @@ final class Store {
             if !isDate { await finishReading(atMost: .seconds(6)) }
             let all = notes(for: subject.id), dates = deadlines(for: subject.id)
             let files = all.filter { only == nil || subject.isEverything ? $0.isReadByAssistant : $0.id == only }
+            if let strong, !isDate {
+                func mine(_ id: UUID?) -> Bool { !subject.isEverything || only == nil || id == only }
+                return await strongTutor(strong, history: history).reply(to: q, subject: subject, notes: files.filter { mine($0.subjectID) },
+                                                                         deadlines: dates.filter { mine($0.subjectID) }, now: at)
+            }
             var reply = subject.isEverything
                 ? await EverythingChat.reply(to: q, previousQuestion: previous, only: only.map { s in data.subjects.filter { $0.id == s } },
                                              tutor: tutor, subjects: data.subjects, notes: files, deadlines: dates, now: at)
@@ -567,6 +579,7 @@ final class Store {
         let reply = await task.value
         replyTask = nil
         askingChat = nil
+        answerStep = nil
         // The model takes seconds: meanwhile the chat may have been deleted, the subject too, or the example opened.
         guard data.messages.contains(where: { $0.id == asked.id }) else { return true }
         if task.isCancelled {
@@ -576,7 +589,7 @@ final class Store {
         data.messages.append(ChatMessage(subjectID: subject.id, chat: chat, role: .tutor, text: reply.text, sources: reply.sources,
                                          at: fixedNow ?? Date(), origin: reply.origin,
                                          quotes: reply.quotes.isEmpty ? nil : reply.quotes, read: reply.read,
-                                         refs: reply.refs.isEmpty ? nil : reply.refs))
+                                         refs: reply.refs.isEmpty ? nil : reply.refs, model: reply.model))
         // Pass phase only: a free AI answer is counted when the model wrote it (a fallback to the search is free).
         if reply.origin == .model { AccessPolicy.current.countFreeAnswer(&data.allowance, access: access, now: at) }
         save()

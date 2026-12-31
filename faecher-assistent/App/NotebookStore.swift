@@ -76,6 +76,18 @@ extension Store {
         ink.set(drawing, page: page, note: note)
         editNotebook(note) { $0.pages[i].needsReading = true }
         saveSoon()
+        // Read in the first pause, not only when the page is left: the search should find what was just written.
+        idleReading?.cancel()
+        idleReading = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled { self?.readPendingPages(inPause: true) }
+        }
+    }
+
+    /// Pages of these files that still have to be read.
+    func pagesToRead(in ids: [UUID]) -> Int {
+        guard readingTask != nil else { return 0 }
+        return data.notes.reduce(0) { $0 + (ids.contains($1.id) ? $1.notebook?.pagesToRead.count ?? 0 : 0) }
     }
 
     /// Nothing at all on the page, not even an unreadable sketch.
@@ -139,8 +151,11 @@ extension Store {
 
     /// Reads pages whose strokes changed, one after the other, on the device. Called when a page is left, a notebook
     /// is closed and on app start; a page written on meanwhile stays marked for the next round.
-    func readPendingPages() {
+    /// `inPause`: while somebody writes. Then nothing is sent to a strong model, or every pause would cost something.
+    func readPendingPages(inPause: Bool = false) {
         guard readingTask == nil, isLoaded, !isReadOnly else { return }
+        let strong = cloud.readsHandwriting ? strongModel : nil
+        if inPause, strong != nil { return }
         readingTask = Task { @MainActor in
             var tried = Set<UUID>()
             var reader: (note: UUID, pdf: PDFReader)?
@@ -148,7 +163,15 @@ extension Store {
                 tried.insert(page.id)
                 guard case let .drawing(d) = ink.load(page: page.id, note: note) else { continue }
                 let revision = ink.revision(page.id)
-                let handwriting = await InkReader.read(d, size: CGSize(width: page.width, height: page.height))
+                let size = CGSize(width: page.width, height: page.height)
+                var (handwriting, guesses) = await InkReader.read(d, size: size)
+                if let strong, strongModel != nil, !d.strokes.isEmpty, self.note(note)?.isReadByAssistant == true,
+                   let jpeg = await InkReader.image(d, size: size, scale: 2).flatMap({ UIImage(cgImage: $0).jpegData(compressionQuality: 0.7) }),
+                   let read = try? await CloudReader.read(PageImage(jpeg: jpeg), model: strong.model, key: strong.key, transport: NetworkTransport()) {
+                    spent(read.dollars, answer: false)
+                    guesses = handwriting + "\n" + guesses
+                    handwriting = read.text
+                }
                 var pdfText: String?
                 if let index = page.pdfPage, page.pdfText.isEmpty {
                     if reader?.note != note { reader = ink.pdfData(note: note).map { (note, PDFReader(data: $0)) } }
@@ -161,7 +184,9 @@ extension Store {
                     }
                 }
                 let current = ink.revision(page.id) == revision
-                editNotebook(note, byStudent: false) { $0.setReading(page.id, handwriting: handwriting, pdfText: pdfText, pictures: pictures, stillCurrent: current) }
+                editNotebook(note, byStudent: false) { $0.setReading(page.id, handwriting: handwriting, guesses: guesses, pdfText: pdfText, pictures: pictures, stillCurrent: current) }
+                // An open search sees it at once. Not for every page of a long PDF.
+                if !d.strokes.isEmpty { syncNotebookTexts() }
             }
             readingTask = nil
         }
@@ -176,10 +201,11 @@ extension Store {
     }
 
     private func nextToRead(except tried: Set<UUID>) -> (note: UUID, page: NotebookPage)? {
-        for n in data.notes {
-            if let p = n.notebook?.pagesToRead.first(where: { !tried.contains($0.id) }) { return (n.id, p) }
-        }
-        return nil
+        // What was written last comes first: a long script must not keep it waiting.
+        let waiting = data.notes.filter { $0.notebook?.pages.contains { $0.needsReading && !tried.contains($0.id) } == true }
+        guard let n = waiting.max(by: { $0.lastTouched < $1.lastTouched }) else { return nil }
+        let pages = n.notebook!.pagesToRead.filter { !tried.contains($0.id) }
+        return (pages.first { $0.pdfPage == nil || !$0.pdfText.isEmpty } ?? pages.first).map { (n.id, $0) }
     }
 
     /// The example notebook's strokes, in memory only.
@@ -209,21 +235,27 @@ actor PDFReader {
     }
 }
 
-/// Handwriting to text with Apple's Vision, on the device.
+/// Handwriting to text with Apple's Vision, on the device. (iPadOS 27 has a real reader, `PKStrokeRecognizer`: use it as
+/// soon as the build machine has Xcode 27.)
 enum InkReader {
-    static func read(_ drawing: PKDrawing, size: CGSize) async -> String {
+    static func read(_ drawing: PKDrawing, size: CGSize) async -> (best: String, guesses: String) {
+        guard let image = await image(drawing, size: size, scale: 2.5) else { return ("", "") }
+        return await TextRecognizer.readings(image)
+    }
+
+    static func image(_ drawing: PKDrawing, size: CGSize, scale: CGFloat) async -> CGImage? {
         // Highlighter strokes lie over the words and only confuse the reading.
         let written = PKDrawing(strokes: drawing.strokes.filter { $0.ink.inkType != .marker })
-        guard !written.strokes.isEmpty else { return "" }
-        let image: CGImage? = await InkPictures.make {
+        guard !written.strokes.isEmpty else { return nil }
+        return await InkPictures.make {
             let area = CGRect(origin: .zero, size: size).union(written.bounds.insetBy(dx: -8, dy: -8))
             var out: CGImage?
             UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
-                let ink = written.image(from: area, scale: 2.5)
+                let ink = written.image(from: area, scale: scale)
                 let format = UIGraphicsImageRendererFormat()
                 format.scale = 1
                 format.opaque = true
-                let px = CGSize(width: area.width * 2.5, height: area.height * 2.5)
+                let px = CGSize(width: area.width * scale, height: area.height * scale)
                 out = UIGraphicsImageRenderer(size: px, format: format).image { c in
                     UIColor.white.setFill()
                     c.fill(CGRect(origin: .zero, size: px))
@@ -232,8 +264,6 @@ enum InkReader {
             }
             return out
         }
-        guard let image else { return "" }
-        return await TextRecognizer.recognize(image)
     }
 }
 

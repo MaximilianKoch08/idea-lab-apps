@@ -281,7 +281,11 @@ struct SearchHits: View {
             }
         } header: {
             // The header is always there, rows are not: so the search hangs here.
-            Text(count.map { $0 == 1 ? "1 Fundstelle in Dateien" : "\($0) Fundstellen in Dateien" } ?? "Suche …")
+            VStack(alignment: .leading, spacing: 6) {
+                Text(count.map { $0 == 1 ? "1 Fundstelle in Dateien" : "\($0) Fundstellen in Dateien" } ?? "Suche …")
+                StillReading(left: store.pagesToRead(in: notes.map(\.id)))
+            }
+                .task { store.readPendingPages() }
                 .task(id: Asked(query: query, sizes: notes.map(\.body.utf8.count), whole: whole)) { await search() }
         }
     }
@@ -309,6 +313,7 @@ struct SearchHits: View {
                 HStack(spacing: 6) {
                     MarkedText(text: n.title.isEmpty ? "Ohne Titel" : n.title, query: query).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                     if let p = h.page { Text("S. \(p)").font(.caption).foregroundStyle(Palette.muted).monospacedDigit() }
+                    if h.isSimilar { Text("ähnlich").font(.caption).foregroundStyle(Palette.muted) }
                 }
                 if !h.snippet.isEmpty { MarkedText(text: h.snippet, query: query).font(.footnote).foregroundStyle(Palette.muted).lineLimit(2) }
             }
@@ -316,6 +321,21 @@ struct SearchHits: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// "2 Seiten werden noch gelesen": what is on them can't be found yet.
+struct StillReading: View {
+    let left: Int
+
+    var body: some View {
+        if left > 0 {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(left == 1 ? "1 Seite wird noch gelesen" : "\(left) Seiten werden noch gelesen")
+            }
+            .font(.footnote).foregroundStyle(Palette.muted)
+        }
     }
 }
 

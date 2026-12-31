@@ -9,6 +9,8 @@ public struct SearchHit: Hashable, Identifiable, Sendable {
     public var snippet: String
     /// On the last hit shown of a file: how many further pages of it match.
     public var more = 0
+    /// Handwriting that only looks like it: a letter or two were read differently.
+    public var isSimilar = false
 
     public var id: String { "\(noteID)-\(page ?? 0)" }
 
@@ -42,17 +44,24 @@ public enum FileSearch {
     public static func hits(_ query: String, in notes: [Note], perFile: Int = 3, whole: Set<UUID> = [], limit: Int = 60) -> [SearchHit] {
         let words = words(query)
         guard !words.isEmpty else { return [] }
-        var named: [SearchHit] = [], rest: [SearchHit] = []
+        var named: [SearchHit] = [], rest: [SearchHit] = [], alike: [SearchHit] = []
         for n in notes.sorted(by: { $0.lastTouched > $1.lastTouched }) {
             let title = fold(n.title)
             let inBody = words.filter { !title.contains($0) }
-            var found: [SearchHit] = []
+            var found: [SearchHit] = [], similar: [SearchHit] = []
             for (page, lines) in pages(of: n) {
                 let folded = lines.map(fold)
                 // With all words in the name, the page still has to have one of them to be shown itself.
                 let wanted = inBody.isEmpty ? words : inBody
                 let there = wanted.filter { w in folded.contains { $0.contains(w) } }
-                guard inBody.isEmpty ? !there.isEmpty : there.count == wanted.count else { continue }
+                guard inBody.isEmpty ? !there.isEmpty : there.count == wanted.count else {
+                    if let line = handwritten(wanted.filter { !there.contains($0) }, page: page, of: n) {
+                        var h = SearchHit(noteID: n.id, page: (n.pageCount ?? 0) > 1 ? page : nil, snippet: snippet(line, []))
+                        h.isSimilar = true
+                        similar.append(h)
+                    }
+                    continue
+                }
                 guard found.count < perFile || whole.contains(n.id) else { found[found.count - 1].more += 1; continue }
                 // The line with the most of the words.
                 let best = folded.indices.max { a, b in count(there, folded[a]) < count(there, folded[b]) }!
@@ -62,10 +71,47 @@ public enum FileSearch {
                 named += found.isEmpty ? [SearchHit(noteID: n.id, page: nil, snippet: "")] : found
             } else {
                 rest += found
+                alike += similar.prefix(whole.contains(n.id) ? .max : perFile)
             }
             if named.count >= limit { break }
         }
-        return Array((named + rest).prefix(limit))
+        return Array((named + rest + alike).prefix(limit))
+    }
+
+    /// The handwritten line that fits when every word is in the page's handwriting, read a little differently.
+    static func handwritten(_ words: [String], page: Int, of n: Note) -> String? {
+        guard !words.isEmpty, let p = n.notebook?.pages, p.indices.contains(page - 1), !p[page - 1].handwriting.isEmpty || !p[page - 1].guesses.isEmpty else { return nil }
+        let lines = NotebookPage.lines(p[page - 1].handwriting), folded = lines.map(squeezed)
+        let others = NotebookPage.lines(p[page - 1].guesses).map(squeezed)
+        var best: String?
+        for w in words.map(squeezed) {
+            guard !w.isEmpty else { return nil }
+            // Letters that belong together are often read with a gap between them.
+            if let i = folded.firstIndex(where: { $0.contains(w) }) { best = best ?? lines[i]; continue }
+            let allowed = w.count >= 12 ? 3 : w.count >= 8 ? 2 : w.count >= 5 ? 1 : 0
+            if let i = folded.firstIndex(where: { isNear(w, in: $0, allowed) }) { best = best ?? lines[i]; continue }
+            guard others.contains(where: { $0.contains(w) || isNear(w, in: $0, allowed) }) else { return nil }
+        }
+        return best ?? lines.first ?? ""
+    }
+
+    private static func squeezed(_ s: String) -> String { fold(s).filter { $0.isLetter || $0.isNumber } }
+
+    /// `word` is somewhere in `text` with at most `errors` letters wrong, missing or too many (Sellers).
+    static func isNear(_ word: String, in text: String, _ errors: Int) -> Bool {
+        guard errors > 0 else { return false }
+        let w = Array(word), n = w.count
+        var column = Array(0...n)
+        for c in text {
+            var diagonal = 0
+            for i in 1...n {
+                let above = column[i - 1], here = column[i]
+                column[i] = min(diagonal + (w[i - 1] == c ? 0 : 1), min(above, here) + 1)
+                diagonal = here
+            }
+            if column[n] <= errors { return true }
+        }
+        return false
     }
 
     /// All words are in this one text (a deadline's title).

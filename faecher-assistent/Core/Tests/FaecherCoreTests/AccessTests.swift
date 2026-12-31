@@ -73,7 +73,6 @@ final class AccessTests: XCTestCase {
         let mode = AnswerMode.resolve(wantsModel: AppData().answersWithAppleModel, availability: .available, access: .open)
         XCTAssertEqual(mode, .appleModel(freeLeft: nil))
         XCTAssertTrue(mode.usesModel)
-        XCTAssertTrue(mode.offersSettings)
         XCTAssertTrue(mode.notice(notesCount: 4).contains("Apple Intelligence antwortet aus deinen 4 Dateien"))
     }
 
@@ -92,7 +91,6 @@ final class AccessTests: XCTestCase {
                 let mode = AnswerMode.resolve(wantsModel: wants, availability: reason, access: .open)
                 XCTAssertEqual(mode, .search(because: reason))
                 XCTAssertFalse(mode.usesModel)
-                XCTAssertFalse(mode.offersSettings)
                 let text = mode.notice(notesCount: 3)
                 XCTAssertTrue(text.hasPrefix("Antworten kommen aus der Suche in deinen 3 Dateien und Terminen, ohne KI."), text)
                 XCTAssertTrue(text.hasSuffix(reason.shortReason), text)
@@ -106,16 +104,24 @@ final class AccessTests: XCTestCase {
         for reason in [ModelAvailability.appleIntelligenceOff, .modelNotReady, .languageNotSupported, .unknown] {
             let mode = AnswerMode.resolve(wantsModel: true, availability: reason, access: .open)
             XCTAssertEqual(mode, .search(because: reason))
-            XCTAssertTrue(mode.offersSettings)
-            XCTAssertEqual(mode.notice(notesCount: 2), reason.explanation)
+                XCTAssertEqual(mode.notice(notesCount: 2), reason.explanation)
             XCTAssertTrue(reason.explanation.contains("antwortet die Suche"), reason.explanation)
         }
+    }
+
+    func testAStrongModelComesBeforeEverythingElse() {
+        let mode = AnswerMode.resolve(wantsModel: false, availability: .systemTooOld, access: .open, cloud: .claude)
+        XCTAssertEqual(mode, .cloud(.claude))
+        XCTAssertTrue(mode.usesModel)
+        XCTAssertTrue(mode.notice(notesCount: 4).contains("Anthropic (USA)"))
+        let used = AnswerMode.resolve(wantsModel: true, availability: .available, access: .open, cloud: .mistral, cloudUsedUp: true)
+        XCTAssertFalse(used.usesModel)
+        XCTAssertTrue(used.notice(notesCount: 4).contains("Monatslimit"))
     }
 
     func testSwitchedOffByTheStudent() {
         let mode = AnswerMode.resolve(wantsModel: false, availability: .available, access: .open)
         XCTAssertEqual(mode, .searchByChoice)
-        XCTAssertTrue(mode.offersSettings)
         XCTAssertTrue(mode.notice(notesCount: 0).contains("Noch keine Dateien"))
     }
 
