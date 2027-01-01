@@ -160,7 +160,7 @@ public enum SampleData {
             for (i, x) in row.enumerated() {
                 guard let (subject, room) = x else { continue }
                 lessons.append(Lesson(subjectID: subject?.id, title: subject == nil ? "Sport" : d == 3 && i == 3 ? "Praktikum" : "", room: room, weekday: d + 1, start: times[i].0, end: times[i].1,
-                                      weeks: d == 3 && i == 3 ? .even : .every))
+                                      weeks: d == 3 && i == 3 ? Timetable.rhythm(day(0), calendar) : .every))
             }
         }
         if let i = lessons.firstIndex(where: { $0.weekday == 5 && $0.subjectID == de.id }), let friday = Timetable.days(of: day(0), calendar).dropFirst(4).first {

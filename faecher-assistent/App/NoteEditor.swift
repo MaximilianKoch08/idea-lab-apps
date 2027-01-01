@@ -115,12 +115,13 @@ struct NoteEditor: View {
     @State private var controller = RichTextController()
     @State private var pendingSave: Task<Void, Never>?
     @State private var changed = false
-    private let original: Note
+    /// As it was when this editor came on the screen: what is typed since is in `note`.
+    @State private var original: Note
     @Environment(\.desk) private var desk
 
     init(note: Note) {
         _note = State(initialValue: note)
-        original = note
+        _original = State(initialValue: note)
     }
 
     private var isStored: Bool { store.data.notes.contains { $0.id == note.id } }

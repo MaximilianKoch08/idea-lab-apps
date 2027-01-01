@@ -146,6 +146,8 @@ struct NotebookView: View {
     @State private var showSearch = false
     @State private var pictureSource: PictureSource?
     @State private var problem: String?
+    @State private var canUndo = false
+    @State private var canRedo = false
     @State private var showPenOptions = UserDefaults.standard.string(forKey: "screenshotScene") == "heftstift"
 
     /// A finger scrolls, unless it was switched to writing (1). 0: never chosen, 2: chosen, or an Apple Pencil was here.
@@ -239,7 +241,8 @@ struct NotebookView: View {
             // Back to a pen on the iPhone means writing with the finger.
             if !on, !isPad { finger = 1 }
         }), showsOptions: $showPenOptions, isNarrow: !isWide || desk.width < 780, fingerWrites: Binding(get: { fingerWrites }, set: { finger = $0 ? 1 : 2 }),
-               undo: { session.undo() }, redo: { session.redo() })
+               // Typed text has an undo of its own, which does not say what it has.
+               canUndo: isTyping || canUndo, canRedo: isTyping || canRedo, undo: { session.undo() }, redo: { session.redo() })
     }
 
     /// Where the bar has no room for the name: iPhone, or two things side by side.
@@ -253,6 +256,7 @@ struct NotebookView: View {
                     .font(.footnote).foregroundStyle(Palette.muted).lineLimit(1).monospacedDigit()
             }
             .accessibilityHint("Alle Seiten zeigen")
+            .disabled(desk.isCovered)
             Spacer(minLength: 0)
             Button { turn(1) } label: { Image(systemName: "chevron.down").frame(width: 44, height: 36) }
                 .disabled(index + 1 >= pages.count).accessibilityLabel("Nächste Seite")
@@ -292,7 +296,8 @@ struct NotebookView: View {
             current: { pageID = $0 },
             addPage: { addPage(atEnd: true) },
             pencil: { if isPad, finger == 0 { finger = 2 } },
-            options: { showPenOptions.toggle() },
+            options: { if Pens.shared.kit.tool != .lasso { showPenOptions.toggle() } },
+            history: { canUndo = $0; canRedo = $1 },
             dropped: { insert($0, page: $1, at: $2) })
     }
 
@@ -324,7 +329,7 @@ struct NotebookView: View {
                 .accessibilityLabel(fingerWrites ? "Finger schreibt, zum Blättern umschalten" : "Mit dem Finger schreiben")
                 .disabled(store.isReadOnly)
             }
-            pictureMenu
+            pictureMenu.disabled(store.isReadOnly || desk.isCovered)
             if isWide {
                 Button { addPage(atEnd: false) } label: { Image(systemName: "doc.badge.plus") }
                     .accessibilityLabel("Neue Seite einfügen")
@@ -333,7 +338,7 @@ struct NotebookView: View {
             }
             DeskSplitButton()
             DeskAssistantButton()
-            moreMenu
+            moreMenu.disabled(desk.isCovered)
         }
     }
 
@@ -346,7 +351,6 @@ struct NotebookView: View {
             Button { paste() } label: { Label("Aus der Zwischenablage", systemImage: "doc.on.clipboard") }
         } label: { Image(systemName: "photo.badge.plus") }
         .accessibilityLabel("Bild einfügen")
-        .disabled(store.isReadOnly)
     }
 
     private var titleButton: some View {

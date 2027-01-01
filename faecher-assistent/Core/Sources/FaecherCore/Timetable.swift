@@ -2,17 +2,8 @@ import Foundation
 
 /// A lesson or lecture entered by hand. It takes place every week, or every other one.
 public struct Lesson: Codable, Hashable, Identifiable, Sendable {
-    public enum Weeks: String, Codable, CaseIterable, Sendable {
-        case every, odd, even
-
-        public var label: String {
-            switch self {
-            case .every: return "Jede Woche"
-            case .odd: return "Ungerade Wochen"
-            case .even: return "Gerade Wochen"
-            }
-        }
-    }
+    /// Every other week is counted through: week 53 and week 1 after it are both odd, but not the same week of the two.
+    public enum Weeks: String, Codable, CaseIterable, Sendable { case every, odd, even }
 
     public var id: UUID
     public var subjectID: UUID?
@@ -27,8 +18,14 @@ public struct Lesson: Codable, Hashable, Identifiable, Sendable {
     public var weeks: Weeks
     /// Days it does not take place, as 20261224.
     public var skipped: [Int]
+    /// The first and the last day of this timetable, as 20270212. nil: no limit.
+    public var from: Int?
+    public var until: Int?
 
-    public init(id: UUID = UUID(), subjectID: UUID?, title: String = "", room: String = "", weekday: Int, start: Int, end: Int, weeks: Weeks = .every, skipped: [Int] = []) {
+    public init(id: UUID = UUID(), subjectID: UUID?, title: String = "", room: String = "", weekday: Int, start: Int, end: Int, weeks: Weeks = .every, skipped: [Int] = [],
+                from: Int? = nil, until: Int? = nil) {
+        self.from = from
+        self.until = until
         self.id = id
         self.subjectID = subjectID
         self.title = title
@@ -71,15 +68,19 @@ extension CalendarImporter {
                           calendar: Calendar = Schedule.germanCalendar()) -> [CalendarLesson] {
         let from = now.addingTimeInterval(-60 * 86_400), to = now.addingTimeInterval(300 * 86_400)
         var found: [String: UUID] = [:], looked = Set<String>(), seen = Set<String>(), out: [CalendarLesson] = []
-        let indices = lessons(in: events, calendar: calendar)
+        let indices = lessons(in: events, feed: feed, calendar: calendar)
         // A moved lesson of a series takes the place of the original one.
         var replaced: [String: Set<Date>] = [:]
         for e in events { if let uid = e.uid, let day = e.replaces { replaced[uid, default: []].insert(day) } }
         for i in indices.sorted() {
             let e = events[i], length = (e.end ?? e.start).timeIntervalSince(e.start)
-            if looked.insert(e.summary).inserted { found[e.summary] = names[e.summary] ?? match(e, subjects: subjects)?.id }
+            if looked.insert(e.summary).inserted {
+                // Said by the student: also that it is none of them.
+                if let said = names[e.summary] { found[e.summary] = said == AppData.noSubject ? nil : said } else { found[e.summary] = match(e, subjects: subjects)?.id }
+            }
             let gone = Set(e.exceptions).union(e.replaces == nil ? replaced[e.uid ?? ""] ?? [] : [])
-            for start in Recurrence.starts(of: e, from: from, to: to, calendar: calendar) where !gone.contains(start) {
+            // "Not on the 24th" may come without a time.
+            for start in Recurrence.starts(of: e, from: from, to: to, calendar: calendar) where !gone.contains(start) && !gone.contains(calendar.startOfDay(for: start)) {
                 let l = CalendarLesson(title: e.summary, subjectID: found[e.summary], room: e.location, start: start, end: start.addingTimeInterval(length),
                                        isCancelled: e.isCancelled, feed: feed)
                 if seen.insert(l.id).inserted { out.append(l) }
@@ -143,6 +144,8 @@ public struct PlanBlock: Identifiable, Equatable, Sendable {
     public var title: String
     /// The name in the calendar, where it is another one.
     public var detail: String = ""
+    /// "VO", "UE": lecture or exercise, where the name says so.
+    public var form: String { Timetable.form(of: detail.isEmpty ? title : detail) }
     public var room: String = ""
     /// Minutes after midnight.
     public var start: Int
@@ -180,13 +183,36 @@ public enum Timetable {
     }
     public static func week(_ d: Date, _ calendar: Calendar) -> Int { calendar.component(.weekOfYear, from: d) }
 
+    /// Which of the two weeks, counted through from a Monday (28 Dec 2020, before week 53 of that year).
+    public static func rhythm(_ d: Date, _ calendar: Calendar) -> Lesson.Weeks {
+        let first = calendar.date(from: DateComponents(year: 2020, month: 12, day: 28)) ?? .distantPast
+        let days = calendar.dateComponents([.day], from: first, to: calendar.startOfDay(for: d)).day ?? 0
+        return Int((Double(days) / 7).rounded(.down)) % 2 == 0 ? .odd : .even
+    }
+
     public static func takesPlace(_ l: Lesson, on day: Date, calendar: Calendar) -> Bool {
-        guard l.weekday == weekday(day, calendar) else { return false }
-        switch l.weeks {
-        case .every: return true
-        case .odd: return week(day, calendar) % 2 == 1
-        case .even: return week(day, calendar) % 2 == 0
+        guard l.weekday == weekday(day, calendar), l.weeks == .every || l.weeks == rhythm(day, calendar) else { return false }
+        let n = dayNumber(day, calendar)
+        return n >= l.from ?? 0 && n <= l.until ?? Int.max
+    }
+
+    /// The next days it takes place, from `now` on.
+    public static func next(_ l: Lesson, from now: Date, count: Int = 2, calendar: Calendar = Schedule.germanCalendar()) -> [Date] {
+        var out: [Date] = [], day = calendar.startOfDay(for: now)
+        for _ in 0..<400 where out.count < count {
+            if takesPlace(l, on: day, calendar: calendar), !l.skipped.contains(dayNumber(day, calendar)) { out.append(day) }
+            day = calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)
         }
+        return out
+    }
+
+    private static let forms: [(words: Set<String>, short: String)] = [
+        (["zentralübung", "zü"], "ZÜ"), (["tutorium", "tutorübung", "tutorien", "tut", "tt"], "TUT"), (["übung", "übungen", "ue", "ü"], "UE"), (["praktikum", "pr"], "PR"),
+        (["seminar", "se", "ps", "hs"], "SE"), (["vorlesung", "vo", "vi", "vu", "vl"], "VO"),
+    ]
+    static func form(of name: String) -> String {
+        let words = CalendarImporter.tokens(name)
+        return forms.first { f in words.contains(where: f.words.contains) }?.short ?? ""
     }
 
     /// Without an end a deadline still needs room for its name.
@@ -204,7 +230,10 @@ public enum Timetable {
             blocks.append(PlanBlock(kind: .lesson(l.id), subjectID: l.subjectID, title: [subject, l.title.isEmpty ? nil : l.title].compactMap { $0 }.joined(separator: " · "),
                                     room: l.room, start: l.start, end: max(l.end, l.start + 5), isCancelled: l.skipped.contains(number)))
         }
+        // The same calendar as a file and as a link, or in both links: once is enough.
+        var seen = Set<String>()
         for l in data.calendarLessons where l.start >= day && l.start < next {
+            guard seen.insert("\(l.title)|\(l.start.timeIntervalSince1970)|\(l.room)").inserted else { continue }
             let start = minutes(l.start, calendar)
             let subject = data.subject(l.subjectID)
             // "Mathematik 1 (MA9001) UE": what the calendar calls it says more than the subject alone.
@@ -216,11 +245,12 @@ public enum Timetable {
         for d in data.deadlines.sorted(by: { $0.due < $1.due }) where d.due >= day && d.due < next {
             let at = minutes(d.due, calendar)
             guard !d.allDay, shown.contains(at) else { wholeDay.append(d); continue }
-            if let subject = d.subjectID, let i = blocks.firstIndex(where: { $0.subjectID == subject && !$0.isCancelled && $0.isLesson && at >= $0.start && at < $0.end }) {
+            let end = d.end.flatMap { calendar.isDate($0, inSameDayAs: day) ? minutes($0, calendar) : nil } ?? 0
+            // In its lesson, unless it goes on after it: a long exam takes the place of the next lesson too.
+            if let subject = d.subjectID, let i = blocks.firstIndex(where: { $0.subjectID == subject && !$0.isCancelled && $0.isLesson && at >= $0.start && at < $0.end && end <= $0.end }) {
                 blocks[i].due.append(d)
                 continue
             }
-            let end = d.end.flatMap { calendar.isDate($0, inSameDayAs: day) ? minutes($0, calendar) : nil } ?? 0
             blocks.append(PlanBlock(kind: .deadline(d.id), subjectID: d.subjectID, title: d.title, start: at, end: max(end, at + moment), due: [d]))
         }
         return DayPlan(date: day, wholeDay: wholeDay, blocks: besideEachOther(blocks))
@@ -280,7 +310,7 @@ public enum Timetable {
             guard !lessons.isEmpty else { return nil }
             let date = schedule.shortDate(Deadline(subjectID: nil, title: "", kind: .sonstiges, due: d, allDay: true))
             return "- \(date) (\(schedule.relativeLabel(for: d, now: now))): " + lessons.map { b in
-                "\(b.time) \(GroundedPrompt.oneLine(b.title, max: 60))" + (b.room.isEmpty ? "" : " (\(GroundedPrompt.oneLine(b.room, max: 30)))") + (b.isCancelled ? " ENTFÄLLT" : "")
+                "\(b.time) \(GroundedPrompt.oneLine(b.title, max: 60))" + (b.detail.isEmpty ? "" : " „\(GroundedPrompt.oneLine(b.detail, max: 60))“") + (b.room.isEmpty ? "" : " (\(GroundedPrompt.oneLine(b.room, max: 30)))") + (b.isCancelled ? " ENTFÄLLT" : "")
             }.joined(separator: ", ")
         }
     }
@@ -291,6 +321,15 @@ extension PlanBlock {
 }
 
 extension AppData {
+    /// In `lessonNames`: the student said that these lessons belong to no subject.
+    public static let noSubject = UUID(uuidString: "FAEC4E12-0000-4000-8000-000000000002")!
+
+    /// A calendar was loaded. A link brings all of its lessons; a file adds to other files, and replaces lessons of the same name.
+    public mutating func takeLessons(_ new: [CalendarLesson], from feed: CalendarFeed) {
+        let names = Set(new.map(\.title))
+        calendarLessons = calendarLessons.filter { $0.feed != feed || feed == .file && !names.contains($0.title) } + new
+    }
+
     /// Holidays, a school trip: the lessons entered by hand don't take place on these days, or do again.
     public mutating func setFree(_ days: [Date], _ isFree: Bool, calendar: Calendar = Schedule.germanCalendar()) {
         for day in days {
@@ -304,18 +343,18 @@ extension AppData {
 
     /// "Diese Stunde gehört zu …": for all lessons of that name, also in later imports.
     public mutating func assignLessons(named title: String, to subject: UUID?) {
-        lessonNames[title] = subject
+        lessonNames[title] = subject ?? AppData.noSubject
         for i in calendarLessons.indices where calendarLessons[i].title == title { calendarLessons[i].subjectID = subject }
     }
 
     /// After a subject was added or renamed: lessons without one may belong to it.
     public mutating func matchLessons() {
         var found: [String: UUID] = [:], looked = Set<String>()
-        for i in calendarLessons.indices where calendarLessons[i].subjectID == nil {
+        for i in calendarLessons.indices where calendarLessons[i].subjectID == nil && lessonNames[calendarLessons[i].title] == nil {
             let l = calendarLessons[i]
             if looked.insert(l.title).inserted {
                 let e = CalendarEvent(uid: nil, summary: l.title, description: "", categories: [], start: l.start, allDay: false)
-                found[l.title] = lessonNames[l.title] ?? CalendarImporter().match(e, subjects: subjects)?.id
+                found[l.title] = CalendarImporter().match(e, subjects: subjects)?.id
             }
             calendarLessons[i].subjectID = found[l.title]
         }

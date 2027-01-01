@@ -69,15 +69,19 @@ struct PenBar: View {
     /// Two things side by side, or an iPhone: colours get a second row.
     let isNarrow: Bool
     @Binding var fingerWrites: Bool
+    let canUndo: Bool
+    let canRedo: Bool
     let undo: () -> Void
     let redo: () -> Void
     @Bindable private var pens = Pens.shared
 
-    init(isTyping: Binding<Bool>, showsOptions: Binding<Bool>, isNarrow: Bool, fingerWrites: Binding<Bool>, undo: @escaping () -> Void, redo: @escaping () -> Void) {
+    init(isTyping: Binding<Bool>, showsOptions: Binding<Bool>, isNarrow: Bool, fingerWrites: Binding<Bool>, canUndo: Bool, canRedo: Bool, undo: @escaping () -> Void, redo: @escaping () -> Void) {
         _isTyping = isTyping
         _showsOptions = showsOptions
         _fingerWrites = fingerWrites
         self.isNarrow = isNarrow
+        self.canUndo = canUndo
+        self.canRedo = canRedo
         self.undo = undo
         self.redo = redo
     }
@@ -87,13 +91,17 @@ struct PenBar: View {
             if isNarrow {
                 VStack(spacing: 0) {
                     HStack(spacing: 0) { tools; Spacer(minLength: 4); history }
-                    HStack(spacing: 0) { details; Spacer(minLength: 0) }.frame(height: 44)
+                    HStack(spacing: 0) { details; Spacer(minLength: 0); if pens.hasRuler, !isTyping { ruler } }.frame(height: 44)
                 }
             } else {
                 HStack(spacing: 10) {
                     tools
                     separator
                     details
+                    if !isTyping {
+                        separator
+                        ruler
+                    }
                     Spacer(minLength: 0)
                     history
                 }
@@ -124,7 +132,7 @@ struct PenBar: View {
                 .accessibilityLabel(t.label)
                 .accessibilityAddTraits(isPicked ? .isSelected : [])
                 .accessibilityHint(isPicked && t != .lasso ? "Öffnet Farben und Stärke" : "")
-                .popover(isPresented: options(of: t), arrowEdge: .top) {
+                .popover(isPresented: options(of: t), arrowEdge: UIDevice.current.userInterfaceIdiom == .pad ? .top : .bottom) {
                     PenOptions(fingerWrites: $fingerWrites).presentationCompactAdaptation(.popover)
                 }
             }
@@ -163,10 +171,18 @@ struct PenBar: View {
         }
     }
 
+    /// It stays when another tool is picked, so it can be put away with each.
+    private var ruler: some View {
+        Button { pens.hasRuler.toggle() } label: { BarSymbol(name: "ruler", isPicked: pens.hasRuler) }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Lineal")
+            .accessibilityAddTraits(pens.hasRuler ? .isSelected : [])
+    }
+
     private var history: some View {
         HStack(spacing: 0) {
-            Button(action: undo) { BarSymbol(name: "arrow.uturn.backward") }.accessibilityLabel("Rückgängig")
-            Button(action: redo) { BarSymbol(name: "arrow.uturn.forward") }.accessibilityLabel("Wiederholen")
+            Button(action: undo) { BarSymbol(name: "arrow.uturn.backward").opacity(canUndo ? 1 : 0.3) }.accessibilityLabel("Rückgängig").disabled(!canUndo)
+            Button(action: redo) { BarSymbol(name: "arrow.uturn.forward").opacity(canRedo ? 1 : 0.3) }.accessibilityLabel("Wiederholen").disabled(!canRedo)
         }
         .buttonStyle(.plain)
     }
@@ -182,7 +198,7 @@ struct PenBar: View {
                 ForEach(inks.colors.indices, id: \.self) { i in
                     Button {
                         if inks.color == i { showsOptions = true } else { pens.kit.inks?.color = i }
-                    } label: { Swatch(rgb: inks.colors[i], isPicked: inks.color == i) }
+                    } label: { Swatch(rgb: inks.colors[i], isPicked: inks.color == i, width: isNarrow ? 38 : 44) }
                         .accessibilityHint(inks.color == i ? "Öffnet andere Farben" : "")
                 }
                 separator.padding(.horizontal, isNarrow ? 3 : 8)
@@ -192,12 +208,6 @@ struct PenBar: View {
                     } label: { WidthMark(width: inks.widths[i], isMarker: pens.kit.tool == .marker, isPicked: inks.width == i) }
                         .accessibilityLabel(["Dünn", "Mittel", "Dick"][min(i, 2)])
                         .accessibilityAddTraits(inks.width == i ? .isSelected : [])
-                }
-                if !isNarrow {
-                    separator.padding(.horizontal, 8)
-                    Button { pens.hasRuler.toggle() } label: { BarSymbol(name: "ruler", isPicked: pens.hasRuler) }
-                        .accessibilityLabel("Lineal")
-                        .accessibilityAddTraits(pens.hasRuler ? .isSelected : [])
                 }
             }
             .buttonStyle(.plain)
@@ -262,6 +272,7 @@ private struct BarSymbol: View {
 private struct Swatch: View {
     let rgb: UInt32
     let isPicked: Bool
+    var width: CGFloat = 44
 
     var body: some View {
         Circle().fill(Color(uiColor: UIColor(rgb: rgb)))
@@ -269,7 +280,7 @@ private struct Swatch: View {
             .frame(width: 24, height: 24)
             .padding(3.5)
             .overlay { if isPicked { Circle().strokeBorder(Palette.accent, lineWidth: 2.5) } }
-            .frame(width: 38, height: 44)
+            .frame(width: width, height: 44)
             .contentShape(Rectangle())
             .accessibilityLabel(UIColor(rgb: rgb).accessibilityName)
             .accessibilityAddTraits(isPicked ? .isSelected : [])

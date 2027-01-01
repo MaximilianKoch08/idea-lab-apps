@@ -4,7 +4,8 @@ import FaecherCore
 /// "Termine": the plan of a day or a week with its hours, or the list of everything that is due.
 struct DeadlinesView: View {
     @Environment(Store.self) private var store
-    @AppStorage("termine.ansicht") private var mode: PlanMode = UIDevice.current.userInterfaceIdiom == .pad ? .week : .day
+    /// Empty until somebody picked one.
+    @AppStorage("termine.ansicht") private var picked = ""
     /// nil: now.
     @State private var date: Date?
     @State private var editing: Deadline?
@@ -12,6 +13,12 @@ struct DeadlinesView: View {
     @State private var showDone = false
     @State private var showImport = false
     @State private var showUnassigned = false
+    @State private var isAdding = false
+    @State private var showFree = false
+
+    /// Without lessons a day on the iPhone is mostly empty, and what is due says more.
+    private var mode: PlanMode { PlanMode(rawValue: picked) ?? (UIDevice.current.userInterfaceIdiom == .pad ? .week : store.hasTimetable ? .day : .list) }
+    private func show(_ m: PlanMode) { withAnimation { picked = m.rawValue } }
 
     private var unassignedCount: Int {
         store.data.deadlines.filter { $0.subjectID == nil && !$0.done }.count
@@ -20,14 +27,14 @@ struct DeadlinesView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("Ansicht", selection: $mode) { ForEach(PlanMode.allCases, id: \.self) { Text($0.label).tag($0) } }
+                Picker("Ansicht", selection: Binding(get: { mode }, set: { picked = $0.rawValue })) { ForEach(PlanMode.allCases, id: \.self) { Text($0.label).tag($0) } }
                     .pickerStyle(.segmented)
                     .frame(maxWidth: 420)
                     .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 2)
                 if mode == .list {
                     list
                 } else {
-                    PlanView(mode: mode, date: Binding(get: { date ?? store.now }, set: { date = store.schedule.calendar.isDate($0, inSameDayAs: store.now) ? nil : $0 })) { showImport = true } showDay: { date = $0; withAnimation { mode = .day } }
+                    PlanView(mode: mode, date: Binding(get: { date ?? store.now }, set: { date = store.schedule.calendar.isDate($0, inSameDayAs: store.now) ? nil : $0 })) { showImport = true } showDay: { date = $0; show(.day) } showList: { show(.list) }
                 }
             }
             .background(Palette.paper)
@@ -38,20 +45,27 @@ struct DeadlinesView: View {
                     if mode == .list {
                         Button(showDone ? "Erledigte ausblenden" : "Erledigte zeigen") { showDone.toggle() }.font(.subheadline)
                     } else {
-                        Button { showImport = true } label: { Image(systemName: "calendar.badge.plus") }.accessibilityLabel("Kalender verbinden")
+                        Menu {
+                            Button { showImport = true } label: { Label("Kalender verbinden", systemImage: "link") }
+                            Button { showFree = true } label: { Label("Freie Tage eintragen", systemImage: "beach.umbrella") }.disabled(store.data.lessons.isEmpty || store.isReadOnly)
+                        } label: { Image(systemName: "calendar.badge.clock") }
+                        .accessibilityLabel("Kalender und freie Tage")
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        let day = date ?? store.now, cal = store.schedule.calendar
-                        editing = Deadline(subjectID: store.data.subjects.first?.id, title: "", kind: .abgabe,
-                                           due: mode == .list ? cal.date(byAdding: .day, value: 1, to: store.now) ?? store.now
-                                               : cal.date(bySettingHour: min(cal.component(.hour, from: store.now) + 1, 23), minute: 0, second: 0, of: day) ?? day)
+                    Button { isAdding = true
                     } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Termin anlegen")
+                    .accessibilityLabel(mode == .list ? "Termin anlegen" : "Stunde oder Termin anlegen")
                     .disabled(store.isReadOnly)
                 }
             }
+            .sheet(isPresented: $isAdding) {
+                let cal = store.schedule.calendar, hour = min(cal.component(.hour, from: store.now) + 1, 20)
+                // In the list tomorrow evening, in the plan the day on the screen.
+                if mode == .list { NewEntryView(day: cal.date(byAdding: .day, value: 1, to: store.now) ?? store.now, minute: 18 * 60, only: .deadline) }
+                else { NewEntryView(day: date ?? store.now, minute: date == nil ? hour * 60 : 8 * 60) }
+            }
+            .sheet(isPresented: $showFree) { FreeDaysView() }
             .sheet(item: $editing) { d in EditDeadlineView(deadline: d) }
             .sheet(isPresented: $showImport) { ImportView() }
             .sheet(isPresented: $showUnassigned) { UnassignedView() }
@@ -323,6 +337,7 @@ struct EditDeadlineView: View {
                     }
                 }
             }
+            .paperForm()
             .navigationTitle(isNew ? "Neuer Termin" : "Termin")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

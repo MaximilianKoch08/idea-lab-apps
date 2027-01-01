@@ -134,11 +134,11 @@ jobs:
             -derivedDataPath build -resultBundlePath touch.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee touch.log \
             | grep -E "error:|Test Case .*(passed|failed)|Executed|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" touch.log
-      - name: Pictures of failures
-        if: failure()
+      - name: Pictures of failures, and of the iPad on its side
+        if: always()
         run: xcrun xcresulttool export attachments --path touch.xcresult --output-path touch-pictures || true
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()
         with:
           name: faecher-touch
           path: |

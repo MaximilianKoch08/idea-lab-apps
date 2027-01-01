@@ -7,6 +7,7 @@ struct ImportView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var pickFile = false
+    @State private var isRemovingFiles = false
 
     var body: some View {
         NavigationStack {
@@ -37,10 +38,19 @@ struct ImportView: View {
 
                 Section {
                     Button("Stattdessen .ics-Datei öffnen") { pickFile = true }
+                    if store.data.calendarLessons.contains(where: { $0.feed == .file }) {
+                        Button("Stunden aus Dateien entfernen", role: .destructive) { isRemovingFiles = true }
+                            .disabled(store.isReadOnly)
+                            .confirmationDialog("Stunden aus Dateien entfernen?", isPresented: $isRemovingFiles, titleVisibility: .visible) {
+                                Button("Entfernen", role: .destructive) { store.removeCalendar(.file) }
+                                Button("Abbrechen", role: .cancel) {}
+                            } message: { Text("Alle Stunden und kommenden Termine, die aus .ics-Dateien kamen, verschwinden. Was aus den Links kommt oder von dir ist, bleibt.") }
+                    }
                 } footer: {
                     Text("Termine werden Fächern anhand ihres Namens zugeordnet. Beim nächsten Import werden geänderte Termine angepasst, nicht doppelt angelegt. Die Links bleiben auf deinem Gerät.")
                 }
             }
+            .paperForm()
             .navigationTitle("Kalender verbinden")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -92,17 +102,19 @@ private struct CalendarLinkSection: View {
                     .confirmationDialog("Link entfernen?", isPresented: $isRemoving, titleVisibility: .visible) {
                         Button("Entfernen", role: .destructive) { store.removeCalendar(feed); link = "" }
                         Button("Abbrechen", role: .cancel) {}
-                    } message: { Text("Kommende Termine und Stunden aus diesem Kalender verschwinden. Erledigtes und Vergangenes bleibt.") }
+                    } message: { Text("Die Stunden und die kommenden Termine aus diesem Kalender verschwinden. Erledigtes bleibt.") }
             }
         } header: {
             Text(title)
         } footer: {
-            if saved != nil, let last = store.data.lastImport {
-                TimelineView(.periodic(from: .now, by: 60)) { _ in
-                    Text("\(hint) Zuletzt aktualisiert \(AutoRefresh.agoLabel(last, now: store.now, schedule: store.schedule)). Die App holt Neues von selbst, höchstens alle 6 Stunden.")
-                }
-            } else {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(hint)
+                if saved != nil, let last = store.lastImport(feed) {
+                    TimelineView(.periodic(from: .now, by: 60)) { _ in
+                        Text("Zuletzt aktualisiert \(AutoRefresh.agoLabel(last, now: store.now, schedule: store.schedule)). Neues holt die App von selbst, \(feed == .second ? "an Schultagen etwa jede Stunde" : "etwa alle 6 Stunden").")
+                    }
+                }
+                if store.failedImports.contains(feed) { Text("Der letzte Versuch hat nicht geklappt. Bis dahin gilt der alte Stand.").foregroundStyle(Palette.alert) }
             }
         }
         .onAppear { link = saved ?? "" }

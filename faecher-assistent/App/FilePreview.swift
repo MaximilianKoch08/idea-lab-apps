@@ -44,12 +44,12 @@ struct FilePreview: View {
                         Button { isAsking = true } label: {
                             if isMaking { ProgressView() } else { Text("Beschreiben") }
                         }
-                        .disabled(isMaking)
+                        .disabled(isMaking || desk.isCovered)
                     }
                     Button { showText = true } label: { Image(systemName: "text.viewfinder") }
-                        .accessibilityLabel("Das liest der Assistent")
+                        .accessibilityLabel("Das liest der Assistent").disabled(desk.isCovered)
                     if url != nil {
-                        Button { isSharing = true } label: { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Teilen")
+                        Button { isSharing = true } label: { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Teilen").disabled(desk.isCovered)
                     }
                     DeskSplitButton()
                     DeskAssistantButton()

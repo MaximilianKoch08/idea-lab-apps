@@ -11,7 +11,7 @@ final class TimetableTests: XCTestCase {
     private func data() -> AppData {
         var a = AppData(subjects: [ma, ph])
         a.lessons = [Lesson(subjectID: ma.id, room: "204", weekday: 4, start: 7 * 60 + 45, end: 9 * 60 + 15),
-                     Lesson(subjectID: ph.id, title: "Übung", weekday: 4, start: 9 * 60, end: 10 * 60 + 30, weeks: .even),
+                     Lesson(subjectID: ph.id, title: "Übung", weekday: 4, start: 9 * 60, end: 10 * 60 + 30, weeks: .odd),
                      Lesson(subjectID: nil, title: "AG", weekday: 5, start: 840, end: 900)]
         return a
     }
@@ -19,13 +19,12 @@ final class TimetableTests: XCTestCase {
     func testWeekdaysAndWeeks() {
         XCTAssertEqual(Timetable.weekday(date(7), cal), 1)
         XCTAssertEqual(Timetable.weekday(date(13), cal), 7)
-        // 10 Dec 2026 is in week 50, 17 Dec in week 51.
         XCTAssertEqual(Timetable.day(date(10), in: data(), calendar: cal).blocks.map(\.title), ["Mathe LK", "Physik · Übung"])
         XCTAssertEqual(Timetable.day(date(17), in: data(), calendar: cal).blocks.map(\.title), ["Mathe LK"])
         XCTAssertEqual(Timetable.day(date(11), in: data(), calendar: cal).blocks.map(\.title), ["AG"])
-        // 31 Dec 2026 is a Thursday in week 53, 7 Jan 2027 in week 1: both odd.
-        XCTAssertEqual(Timetable.week(date(31), cal), 53)
-        XCTAssertEqual(Timetable.week(date(7, month: 1, year: 2027), cal), 1)
+        // 31 Dec 2026 is in week 53, 7 Jan 2027 in week 1: both odd, but every other week stays every other week.
+        XCTAssertEqual([date(31), date(7, month: 1, year: 2027)].map { Timetable.week($0, cal) }, [53, 1])
+        XCTAssertEqual(Timetable.next(data().lessons[1], from: date(11), count: 3, calendar: cal).map { Timetable.dayNumber($0, cal) }, [20261224, 20270107, 20270121])
     }
 
     func testSkippedOnOneDayOnly() {
@@ -44,6 +43,137 @@ final class TimetableTests: XCTestCase {
         XCTAssertFalse(Timetable.day(date(17), in: a, calendar: cal).blocks[0].isCancelled)
         a.setFree([date(10)], false, calendar: cal)
         XCTAssertEqual(a.lessons.map(\.skipped), [[], [], [20261211]])
+    }
+
+    func testALimitedTimetable() {
+        var a = data()
+        (a.lessons[0].from, a.lessons[0].until) = (20261211, 20261217)
+        XCTAssertEqual([3, 10, 17, 24].map { d in Timetable.day(date(d), in: a, calendar: cal).blocks.contains { $0.title == "Mathe LK" } }, [false, false, true, false])
+    }
+
+    func testALongExamHasItsOwnPlace() {
+        var a = data()
+        a.deadlines = [Deadline(subjectID: ma.id, title: "Klausur", kind: .klausur, due: date(10, 8), end: date(10, 12))]
+        let d = Timetable.day(date(10), in: a, calendar: cal)
+        XCTAssertTrue(d.blocks.contains { !$0.isLesson && $0.end == 12 * 60 })
+        XCTAssertTrue(d.blocks.allSatisfy { $0.due.isEmpty || !$0.isLesson })
+    }
+
+    func testTheSameCalendarTwiceShowsOnce() {
+        var a = AppData(subjects: [ma])
+        let l = CalendarLesson(title: "MA", room: "1", start: date(10, 8), end: date(10, 9))
+        var other = l
+        other.feed = .second
+        a.calendarLessons = [l, other]
+        XCTAssertEqual(Timetable.day(date(10), in: a, calendar: cal).blocks.count, 1)
+    }
+
+    func testFilesAddToEachOther() {
+        var a = AppData()
+        func l(_ t: String, _ h: Int, _ f: CalendarFeed = .file) -> CalendarLesson { CalendarLesson(title: t, start: date(10, h), end: date(10, h + 1), feed: f) }
+        a.takeLessons([l("A", 8), l("B", 9)], from: .file)
+        a.takeLessons([l("L", 7, .second)], from: .second)
+        a.takeLessons([l("B", 10), l("C", 11)], from: .file)
+        XCTAssertEqual(a.calendarLessons.map { "\($0.title)\(cal.component(.hour, from: $0.start))" }, ["A8", "L7", "B10", "C11"])
+        a.takeLessons([], from: .second)
+        XCTAssertEqual(a.calendarLessons.count, 3)
+    }
+
+    private func ev(_ title: String, _ day: Int, _ hour: Int, _ length: Double = 1.5, rule: String? = nil, month: Int = 12) -> CalendarEvent {
+        let start = date(day, hour, month: month)
+        return CalendarEvent(uid: "\(title)\(day)\(hour)", summary: title, description: "", categories: [], start: start, allDay: false, end: start.addingTimeInterval(length * 3600), recurring: rule != nil, rule: rule)
+    }
+
+    func testLecturesWithNamesLikeExams() {
+        for name in ["Examensrepetitorium", "Softwaretesten", "Vortragsübung", "Individuelle Betreuung", "Protestbewegungen", "Blattwerk"] { XCTAssertEqual(DeadlineKind.guess(from: name), .sonstiges, name) }
+        for (name, kind) in [("Mathetest", DeadlineKind.test), ("Abschlussprüfung", .klausur), ("Midterm exam", .klausur), ("Übungsblatt 5", .abgabe), ("HA: S. 5", .hausaufgabe), ("Assignment 3 due", .abgabe)] {
+            XCTAssertEqual(DeadlineKind.guess(from: name), kind, name)
+        }
+        // Once a week for half a year: whatever it is called, it is a lecture.
+        let weekly = (0..<5).map { ev("Werkstoffprüfung VO", 2 + 7 * $0 > 30 ? 30 : 2 + 7 * $0, 10) }
+        XCTAssertEqual(CalendarImporter().lessons(in: weekly, calendar: cal).count, 5)
+        XCTAssertEqual(CalendarImporter().lessons(in: [ev("Klausur Mathe", 7, 8), ev("Klausur Mathe", 14, 8)], calendar: cal), [])
+    }
+
+    func testUniversityDatesThatAreNotWeekly() {
+        let block = (7...11).map { ev("Blockkurs CAD", $0, 9, 3) }, lab = [ev("Praktikum", 1, 9, 8), ev("Praktikum", 8, 9, 8)]
+        XCTAssertEqual(CalendarImporter().lessons(in: block + lab, calendar: cal).count, 7)
+        // In the timetable's own link a single date is one too, but an exam is not.
+        let second = [ev("Gastvortrag Leichtbau", 9, 18), ev("Exkursion", 10, 9), ev("Klausur Mechanik", 11, 8)]
+        XCTAssertEqual(CalendarImporter().lessons(in: second, feed: .second, calendar: cal), [0, 1])
+        XCTAssertEqual(CalendarImporter().lessons(in: [ev("Mathe", 7, 8), ev("Mathe", 14, 8), ev("Mathe - Vertretung", 16, 10), ev("Mathematikfest", 17, 10)], calendar: cal), [0, 1, 2])
+    }
+
+    func testASeriesThatBeganLongAgo() {
+        var deadlines: [Deadline] = []
+        var series = ev("Sprechstunde abgabe", 5, 9, rule: "FREQ=WEEKLY", month: 10)
+        XCTAssertEqual(CalendarImporter().timetable(in: [series], subjects: [], now: date(10), calendar: cal).first { $0.start >= date(10) }?.start, date(14, 9))
+        // One without a length is no lesson: then its next date counts.
+        series.end = nil
+        _ = CalendarImporter().merge([series], into: &deadlines, subjects: [], now: date(10), calendar: cal)
+        XCTAssertEqual(deadlines.map(\.due), [date(14, 9)])
+    }
+
+    func testAnExceptionWithoutATime() {
+        let t = CalendarImporter().timetable(in: ICSParser.parse("""
+        BEGIN:VEVENT
+        UID:s
+        SUMMARY:TM
+        DTSTART;TZID=Europe/Berlin:20261201T080000
+        DTEND;TZID=Europe/Berlin:20261201T100000
+        RRULE:FREQ=WEEKLY;COUNT=3
+        EXDATE;VALUE=DATE:20261208
+        END:VEVENT
+        """), subjects: [], now: date(10), calendar: cal)
+        XCTAssertEqual(t.map { cal.component(.day, from: $0.start) }, [1, 15])
+    }
+
+    func testCoursesFindTheirSubject() {
+        let info = Subject(name: "Informatik", short: "IN"), an = Subject(name: "Analysis 2", short: "AN"), tm = Subject(name: "Technische Mechanik", short: "TE"), hm = Subject(name: "Höhere Mathematik 1", short: "HÖ")
+        func match(_ t: String) -> String? { CalendarImporter().match(ev(t, 1, 8), subjects: [info, an, tm, hm])?.name }
+        XCTAssertNil(match("Einführung in die Werkstoffwissenschaften"))
+        XCTAssertNil(match("EINFÜHRUNG IN DIE WERKSTOFFWISSENSCHAFTEN"))
+        XCTAssertNil(match("Regelung an Maschinen"))
+        XCTAssertNil(match("Technische Thermodynamik"))
+        XCTAssertNil(match("Höhere Mathematik 3"))
+        XCTAssertNil(match("Analysis 1 VO"))
+        XCTAssertEqual(match("Analysis II UE"), "Analysis 2")
+        XCTAssertEqual(match("Technische Mechanik 1 (MW1234) VO"), "Technische Mechanik")
+        XCTAssertEqual(match("IN Raum 3"), "Informatik")
+        XCTAssertEqual(match("IN"), "Informatik")
+    }
+
+    func testNoSubjectStays() {
+        var a = AppData(subjects: [ma])
+        let events = [ev("Mathe AG", 7, 8), ev("Mathe AG", 14, 8)]
+        func load() { a.takeLessons(CalendarImporter().timetable(in: events, subjects: a.subjects, names: a.lessonNames, now: date(10), calendar: cal), from: .first) }
+        load()
+        XCTAssertEqual(a.calendarLessons[0].subjectID, ma.id)
+        a.assignLessons(named: "Mathe AG", to: nil)
+        load()
+        a.matchLessons()
+        XCTAssertEqual(a.calendarLessons.map(\.subjectID), [nil, nil])
+    }
+
+    func testLectureOrExercise() {
+        XCTAssertEqual(["Mathematik 1 (MA9001) VO, Standardgruppe", "TM Übung", "Zentralübung Chemie", "Physik", "Vortrag"].map(Timetable.form), ["VO", "UE", "ZÜ", "", ""])
+    }
+
+    func testAnOldTimetableLinkMoves() throws {
+        var a = AppData(subjects: [ma], calendarURL: "https://nessa.webuntis.com/WebUntis/Ical.do?school=x")
+        a.deadlines = [Deadline(subjectID: nil, title: "Klausur", kind: .klausur, due: date(20), source: .calendar, externalID: "1")]
+        let old = String(decoding: a.encoded(), as: UTF8.self).replacingOccurrences(of: "\"schemaVersion\":8", with: "\"schemaVersion\":7")
+        let new = try AppData.decode(Data(old.utf8))
+        XCTAssertNil(new.calendarURL)
+        XCTAssertEqual(new.secondCalendarURL, a.calendarURL)
+        XCTAssertEqual(new.deadlines[0].feed, .second)
+        XCTAssertEqual(try AppData.decode(a.encoded()).calendarURL, a.calendarURL, "later it stays where the student put it")
+    }
+
+    func testTimetableIsLoadedMoreOftenOnSchoolDays() {
+        XCTAssertEqual(AutoRefresh.interval(timetable: true, now: date(10, 7), calendar: cal), 3600)
+        XCTAssertEqual(AutoRefresh.interval(timetable: true, now: date(12, 7), calendar: cal), AutoRefresh.interval)
+        XCTAssertEqual(AutoRefresh.interval(timetable: false, now: date(10, 7), calendar: cal), AutoRefresh.interval)
     }
 
     func testTheCalendarsOwnNameStays() {
@@ -232,6 +362,8 @@ final class TimetableTests: XCTestCase {
         let id = ma.id
         a.removeSubject(id)
         XCTAssertEqual(a.lessons[0].title, "Mathe LK")
+        a.removeSubject(ph.id)
+        XCTAssertEqual(a.lessons[1].title, "Physik · Übung")
         XCTAssertFalse(a.lessons.contains { $0.subjectID == id })
     }
 
@@ -258,13 +390,27 @@ final class LessonQuestionTests: XCTestCase {
     func testAnswersFromTheTimetable() {
         XCTAssertEqual(ask("Was habe ich morgen?"), "Fr 11.12., morgen:\n• 7:45–9:15 Mathe LK (204), Klausur Analysis")
         XCTAssertEqual(ask("Welche Fächer habe ich am Montag?"), "Mo 14.12., in 4 Tagen:\n• 10:00–11:30 Physik (Ph 1)")
-        XCTAssertEqual(ask("Habe ich heute Physik?"), "Heute steht kein Physik im Stundenplan.\n\nDas nächste Mal, Mo 14.12., in 4 Tagen:\n• 10:00–11:30 Physik (Ph 1)")
+        XCTAssertEqual(ask("Habe ich heute Physik?"), "Heute steht Physik nicht im Stundenplan.\n\nDas nächste Mal, Mo 14.12., in 4 Tagen:\n• 10:00–11:30 Physik (Ph 1)")
         XCTAssertEqual(ask("Wo habe ich Physik?"), "Mo 14.12., in 4 Tagen:\n• 10:00–11:30 Physik (Ph 1)")
         XCTAssertEqual(ask("Zeig mir den Stundenplan"), "Fr 11.12., morgen:\n• 7:45–9:15 Mathe LK (204), Klausur Analysis")
     }
 
+    func testWhatIsDueBelongsToTheAnswer() {
+        var a = AppData(subjects: [ma, ph])
+        func at(_ d: Int, _ h: Int, _ m: Int = 0) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: d, hour: h, minute: m))! }
+        a.lessons = [Lesson(subjectID: ma.id, weekday: 5, start: 465, end: 555)]
+        a.deadlines = [Deadline(subjectID: ph.id, title: "Klausur Chemie", kind: .klausur, due: at(11, 10)), Deadline(subjectID: nil, title: "Blatt 7", kind: .abgabe, due: at(11, 23, 59)),
+                       Deadline(subjectID: nil, title: "Modulprüfung", kind: .klausur, due: at(12, 9)), Deadline(subjectID: nil, title: "fertig", kind: .abgabe, due: at(11, 12), done: true)]
+        func ask(_ q: String) -> String? { LessonQuestion.answer(q, in: a, now: now, calendar: cal)?.text }
+        XCTAssertEqual(ask("Was habe ich morgen?"), "Fr 11.12., morgen:\n• 7:45–9:15 Mathe LK\n• 10:00 Klausur Chemie\n• Fällig: Blatt 7, bis 23:59")
+        XCTAssertEqual(ask("Was habe ich am Samstag?"), "Sa 12.12., übermorgen:\n• 9:00 Modulprüfung")
+        XCTAssertEqual(ask("Was habe ich am Sonntag?")?.hasPrefix("Am Sonntag steht nichts an."), true)
+        XCTAssertEqual(ask("Wann habe ich Mathe?"), "Fr 11.12., morgen:\n• 7:45–9:15 Mathe LK")
+        XCTAssertNil(ask("Wann habe ich Physik?"), "not in the timetable: the dates answer")
+    }
+
     func testOtherQuestionsGoOn() {
-        for q in ["Wann ist die nächste Klausur?", "Was haben wir im Unterricht gemacht?", "Wie geht die Kettenregel?", "Was habe ich morgen in Mathe auf?", "Was ist ein Raum?",
+        for q in ["Was haben wir heute gemacht?", "Was habe ich heute gelernt?", "Wann ist die nächste Klausur?", "Was haben wir im Unterricht gemacht?", "Wie geht die Kettenregel?", "Was habe ich morgen in Mathe auf?", "Was ist ein Raum?",
                   "Habe ich morgen einen Test?", "Was kommt morgen im Unterricht dran?"] { XCTAssertNil(ask(q), q) }
         XCTAssertNil(LessonQuestion.answer("Was habe ich morgen?", in: AppData(), now: now, calendar: cal), "without a timetable the dates answer")
     }

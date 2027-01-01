@@ -28,6 +28,8 @@ struct NotebookEvents {
     var pencil: () -> Void = {}
     /// Squeezed or double-tapped for the colours.
     var options: () -> Void = {}
+    /// Whether there is something to take back, and to bring back.
+    var history: (Bool, Bool) -> Void = { _, _ in }
     var dropped: (Data, _ page: UUID, _ at: CGPoint) -> Void = { _, _, _ in }
 }
 
@@ -164,6 +166,17 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         touch.delegate = self
         canvas.addGestureRecognizer(touch)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardMoves(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        for name in [Notification.Name.NSUndoManagerDidCloseUndoGroup, .NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+            NotificationCenter.default.addObserver(self, selector: #selector(historyChanged), name: name, object: ownUndo)
+        }
+    }
+
+    /// A moment later: the undo manager is still busy when it says so.
+    @objc private func historyChanged() {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            events.history(ownUndo.canUndo, ownUndo.canRedo)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }

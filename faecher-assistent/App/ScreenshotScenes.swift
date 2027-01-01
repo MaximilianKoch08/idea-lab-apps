@@ -46,6 +46,8 @@ enum ScreenshotScenes {
         case "heftpdf": worksheet(store, first.id).map { store.open($0) }
         case "daneben":
             if let heft, let sheet = worksheet(store, first.id) { store.open(sheet, beside: .note(heft)) }
+        case "notizdaneben":
+            if let heft, let n = store.data.notes.first(where: { $0.format != nil }) { store.open(n, beside: .note(heft)) }
         case "danebenfragen":
             await store.ask("Wie stelle ich die Gleichung der Tangente auf?", subject: first)
             if let heft { store.open(heft, beside: .questions(first.id)) }

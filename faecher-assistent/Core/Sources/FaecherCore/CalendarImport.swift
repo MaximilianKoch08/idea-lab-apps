@@ -192,20 +192,36 @@ public struct CalendarImporter: Sendable {
 
     public init() {}
 
-    /// Lower-cased words that point to a subject: name, short code, aliases, plus common German long forms.
-    static func keywords(for s: Subject) -> [String] {
-        var k = [s.name.lowercased(), s.short.lowercased()] + s.aliases.map { $0.lowercased() }
-        let first = s.name.lowercased().components(separatedBy: " ").first ?? ""
-        k.append(first)
+    /// A word that points to a subject.
+    struct Keyword { var text: String; var isCode = false; var isWholeName = false }
+
+    /// Begin the names of many courses, so they say nothing about which one it is.
+    private static let commonBeginnings: Set<String> = [
+        "technische", "technischer", "technisches", "höhere", "höherer", "höheres", "einführung", "grundlagen", "allgemeine", "angewandte", "theoretische", "praktische",
+        "experimentelle", "numerische", "moderne", "digitale", "wissenschaftliche", "wissenschaftliches", "seminar", "praktikum", "labor", "übung", "vorlesung", "projekt", "kurs", "modul",
+    ]
+    /// Short codes that are also German words.
+    private static let smallWords: Set<String> = ["in", "an", "am", "im", "zu", "de", "es", "so", "da", "ab", "um", "ob", "er", "du", "wo", "ja", "uns", "und", "die", "der", "das", "bei", "mit", "von", "zur", "zum", "für", "auf"]
+
+    /// Name, short code, other names and common German long forms.
+    static func keywords(for s: Subject) -> [Keyword] {
+        let name = s.name.lowercased(), parts = name.components(separatedBy: " "), first = parts.first ?? ""
+        var k = [Keyword(text: name, isWholeName: true), Keyword(text: s.short.lowercased(), isCode: true)] + s.aliases.map { Keyword(text: $0.lowercased(), isWholeName: true) }
+        if parts.count == 1 || !commonBeginnings.contains(first) { k.append(Keyword(text: first)) }
         let longForms: [String: [String]] = [
-            "mathe": ["mathematik", "math"], "deutsch": ["german"], "englisch": ["english"],
+            "mathe": ["mathematik", "math"], "mathematik": ["mathe"], "deutsch": ["german"], "englisch": ["english"],
             "bio": ["biologie", "biology"], "biologie": ["bio"], "chemie": ["chem"], "physik": ["phy", "physics"],
             "geschichte": ["ges", "history"], "informatik": ["inf", "info"], "erdkunde": ["geographie", "ek"],
             "politik": ["powi", "sowi"], "französisch": ["franz", "frz"], "spanisch": ["span"], "latein": ["lat"],
             "kunst": ["ku"], "musik": ["mu"], "sport": ["spo"], "religion": ["reli", "ethik"],
         ]
-        k += longForms[first] ?? []
-        return Array(Set(k.filter { $0.count >= 2 }))
+        k += (longForms[first] ?? []).map { Keyword(text: $0) }
+        return k.filter { $0.text.count >= 2 }
+    }
+
+    private static func number(_ token: String) -> Int? {
+        if let n = Int(token), n < 20 { return n }
+        return ["i": 1, "ii": 2, "iii": 3, "iv": 4][token]
     }
 
     /// The subject whose keyword appears as a whole word in the event's categories or title; the description only
@@ -215,20 +231,28 @@ public struct CalendarImporter: Sendable {
             .components(separatedBy: .whitespacesAndNewlines)
             .filter { !$0.contains("://") && !$0.lowercased().hasPrefix("www.") }
             .joined(separator: " ")
-        let haystacks = [(e.categories.joined(separator: " "), 2), (e.summary, 2), (description, 3)]
-        for (text, minLength) in haystacks {
-            let hay = text.lowercased()
-            let words = Set(hay.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
+        for (text, minLength) in [(e.categories.joined(separator: " "), 2), (e.summary, 2), (description, 3)] {
+            let written = text.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }, tokens = written.map { $0.lowercased() }
             var best: (Subject, Int)? = nil
-            let tokens = CalendarImporter.tokens(hay)
             for s in subjects {
-                for k in CalendarImporter.keywords(for: s) where k.count >= minLength {
+                // "Analysis 2" is not "Analysis 1". A subject without a number takes them all.
+                let mine = CalendarImporter.tokens(s.name).compactMap(CalendarImporter.number).first
+                for k in CalendarImporter.keywords(for: s) where k.text.count >= minLength {
                     // A plain word must be a whole word. A keyword with spaces or punctuation ("mathe lk",
                     // "q1-m-lk-alb", a remembered course name) must appear as the same run of words.
-                    let parts = CalendarImporter.tokens(k)
-                    if parts.joined().count < minLength { continue }
-                    let hit = parts.count == 1 ? words.contains(parts[0]) : CalendarImporter.containsRun(tokens, parts)
-                    if hit, k.count > (best?.1 ?? 0) { best = (s, k.count) }
+                    let parts = CalendarImporter.tokens(k.text)
+                    guard parts.joined().count >= minLength, k.text.count > (best?.1 ?? 0), parts.count <= tokens.count else { continue }
+                    let hit = (0...(tokens.count - parts.count)).contains { i in
+                        guard Array(tokens[i..<i + parts.count]) == parts else { return false }
+                        // "IN" is Informatik, "in" is a word. In a title all in capitals nobody can tell.
+                        if k.isCode, k.text.count <= 3 {
+                            guard written[i] == written[i].uppercased() else { return false }
+                            if CalendarImporter.smallWords.contains(k.text), tokens.count > 1, text == text.uppercased() { return false }
+                        }
+                        if !k.isWholeName, let mine, i + parts.count < tokens.count, let other = CalendarImporter.number(tokens[i + parts.count]), other != mine { return false }
+                        return true
+                    }
+                    if hit { best = (s, k.text.count) }
                 }
             }
             if let b = best { return b.0 }
@@ -252,28 +276,30 @@ public struct CalendarImporter: Sendable {
         e.categories.lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
     }
 
-    /// Timetable lessons: a series (RRULE), or a title that comes back on the same weekday and time in another week,
-    /// at most five hours long (a lab course), whose title names no kind of deadline. WebUntis feeds are mostly these.
-    /// A lesson moved to another time once has the name of one of them.
-    public func lessons(in events: [CalendarEvent], calendar: Calendar = Schedule.germanCalendar()) -> Set<Int> {
-        func isCandidate(_ e: CalendarEvent) -> Bool {
-            guard !e.allDay, let end = e.end, (600...18_000).contains(end.timeIntervalSince(e.start)) else { return false }
-            return DeadlineKind.guess(from: e.summary + " " + e.categories.joined(separator: " ")) == .sonstiges
-        }
-        var slots: [String: [Int]] = [:]
-        var out = Set<Int>()
-        for (i, e) in events.enumerated() where isCandidate(e) {
+    /// Timetable lessons. In the timetable's own link that is everything with a time, unless a word names an exam. In other
+    /// calendars: a series (RRULE), a title that comes back on the same weekday and time in another week, or that is there on
+    /// three days (a block course), and a lesson moved once, whose name begins like one of them.
+    public func lessons(in events: [CalendarEvent], feed: CalendarFeed = .first, calendar: Calendar = Schedule.germanCalendar()) -> Set<Int> {
+        var slots: [String: [Int]] = [:], titles: [String: [Int]] = [:], out = Set<Int>()
+        func isTimed(_ e: CalendarEvent) -> Bool { !e.allDay && e.end.map { (600...43_200).contains($0.timeIntervalSince(e.start)) } ?? false }
+        func kind(_ e: CalendarEvent) -> DeadlineKind { DeadlineKind.guess(from: e.summary + " " + e.categories.joined(separator: " ")) }
+        func days(_ i: [Int]) -> Int { Set(i.map { calendar.startOfDay(for: events[$0].start) }).count }
+        for (i, e) in events.enumerated() where isTimed(e) {
+            // A date that comes back by itself is a lesson whatever it is called: "Werkstoffprüfung VO".
             if e.recurring { out.insert(i); continue }
-            let c = calendar.dateComponents([.weekday, .hour, .minute], from: e.start)
-            let key = "\(e.summary.lowercased())|\(c.weekday ?? 0)|\(c.hour ?? 0)|\(c.minute ?? 0)"
-            slots[key, default: []].append(i)
+            if feed == .second, ![.klausur, .test].contains(kind(e)) { out.insert(i); continue }
+            let c = calendar.dateComponents([.weekday, .hour, .minute], from: e.start), title = e.summary.lowercased()
+            slots["\(title)|\(c.weekday ?? 0)|\(c.hour ?? 0)|\(c.minute ?? 0)", default: []].append(i)
+            titles[title, default: []].append(i)
         }
-        for (_, idx) in slots {
-            let days = Set(idx.map { calendar.startOfDay(for: events[$0].start) })
-            if days.count >= 2 { out.formUnion(idx) }
+        // "Klausur Mathe" can be twice on a Monday at eight, but not four times.
+        for (_, i) in slots where days(i) >= (kind(events[i[0]]) == .sonstiges ? 2 : 4) { out.formUnion(i) }
+        for (_, i) in titles where kind(events[i[0]]) == .sonstiges && days(i) >= 3 { out.formUnion(i) }
+        let names = Set(out.map { events[$0].summary.lowercased() }).filter { $0.count > 1 }
+        for (i, e) in events.enumerated() where !out.contains(i) && isTimed(e) && kind(e) == .sonstiges {
+            let title = e.summary.lowercased()
+            if names.contains(where: { title == $0 || title.hasPrefix($0) && title.dropFirst($0.count).first?.isLetter != true }) { out.insert(i) }
         }
-        let names = Set(out.map { events[$0].summary.lowercased() })
-        for (i, e) in events.enumerated() where !out.contains(i) && names.contains(e.summary.lowercased()) && isCandidate(e) { out.insert(i) }
         return out
     }
 
@@ -284,7 +310,7 @@ public struct CalendarImporter: Sendable {
                       now: Date, calendar: Calendar = Schedule.germanCalendar(), removeMissing: Bool = false, feed: CalendarFeed = .first) -> Result {
         var r = Result(added: 0, updated: 0, skippedPast: 0, unmatched: 0)
         let today = calendar.startOfDay(for: now)
-        let lessonIndices = lessons(in: events, calendar: calendar)
+        let lessonIndices = lessons(in: events, feed: feed, calendar: calendar)
         if removeMissing {
             let keptUIDs = Set(events.enumerated().filter { !lessonIndices.contains($0.offset) }.compactMap { $0.element.uid })
             let before = deadlines.count
@@ -294,8 +320,14 @@ public struct CalendarImporter: Sendable {
             }
             r.removed = before - deadlines.count
         }
-        for (index, e) in events.enumerated() {
+        for (index, event) in events.enumerated() {
             if lessonIndices.contains(index) { r.skippedLessons += 1; continue }
+            var e = event
+            // A series that began long ago: its next date.
+            if e.start < today, e.recurring, let next = Recurrence.starts(of: e, from: today, to: today.addingTimeInterval(366 * 86_400), calendar: calendar).first {
+                e.end = e.end.map { next.addingTimeInterval($0.timeIntervalSince(e.start)) }
+                e.start = next
+            }
             if e.start < today { r.skippedPast += 1; continue }
             let subject = match(e, subjects: subjects)
             let kind = DeadlineKind.guess(from: e.summary + " " + e.categories.joined(separator: " "))

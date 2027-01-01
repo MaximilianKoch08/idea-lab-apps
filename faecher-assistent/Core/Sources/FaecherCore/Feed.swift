@@ -53,6 +53,8 @@ public struct AppData: Codable, Equatable, Sendable {
     public var lessonNames: [String: UUID] = [:]
     /// The second calendar link (`CalendarFeed.second`).
     public var secondCalendarURL: String?
+    /// When the second link was last loaded. `lastImport` is the first one's.
+    public var secondImport: Date?
 
     /// Version of the file format, written into every save. Files from before it existed count as 1. Raise it
     /// whenever an older build would lose the student's data on save (a new enum case, a field holding data it
@@ -90,7 +92,7 @@ public struct AppData: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion, subjects, deadlines, notes, messages, calendarURL, lastImport, lastSeenFeed, allowance, grades
-        case answersWithAppleModel, bundesland, trash, lessons, calendarLessons, lessonNames, secondCalendarURL
+        case answersWithAppleModel, bundesland, trash, lessons, calendarLessons, lessonNames, secondCalendarURL, secondImport
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -105,6 +107,7 @@ public struct AppData: Codable, Equatable, Sendable {
         if !calendarLessons.isEmpty { try c.encode(calendarLessons, forKey: .calendarLessons) }
         if !lessonNames.isEmpty { try c.encode(lessonNames, forKey: .lessonNames) }
         try c.encodeIfPresent(secondCalendarURL, forKey: .secondCalendarURL)
+        try c.encodeIfPresent(secondImport, forKey: .secondImport)
         try c.encodeIfPresent(calendarURL, forKey: .calendarURL)
         try c.encodeIfPresent(lastImport, forKey: .lastImport)
         try c.encodeIfPresent(lastSeenFeed, forKey: .lastSeenFeed)
@@ -142,6 +145,13 @@ public struct AppData: Codable, Equatable, Sendable {
         grades = try lossy(.grades)
         calendarURL = try? c.decodeIfPresent(String.self, forKey: .calendarURL)
         lastImport = try? c.decodeIfPresent(Date.self, forKey: .lastImport)
+        secondImport = try? c.decodeIfPresent(Date.self, forKey: .secondImport)
+        // Until version 7 there was one link. A timetable belongs into the second, where its lessons count.
+        if let link = calendarURL?.lowercased(), secondCalendarURL == nil, ((try? c.decodeIfPresent(Int.self, forKey: .schemaVersion)) ?? 1) < 8,
+           ["webuntis", "untis.at", "campus.tum", "tumonline", "campusonline"].contains(where: link.contains) {
+            (secondCalendarURL, calendarURL) = (calendarURL, nil)
+            for i in deadlines.indices where deadlines[i].source == .calendar { deadlines[i].feed = .second }
+        }
         lastSeenFeed = try? c.decodeIfPresent(Date.self, forKey: .lastSeenFeed)
         allowance = (try? c.decodeIfPresent(DailyAllowance.self, forKey: .allowance)) ?? DailyAllowance()
         answersWithAppleModel = (try? c.decodeIfPresent(Bool.self, forKey: .answersWithAppleModel)) ?? true
@@ -159,7 +169,7 @@ public struct AppData: Codable, Equatable, Sendable {
         let name = subject(id)?.name ?? ""
         for i in lessons.indices where lessons[i].subjectID == id {
             lessons[i].subjectID = nil
-            if lessons[i].title.isEmpty { lessons[i].title = name }
+            lessons[i].title = [name, lessons[i].title].filter { !$0.isEmpty }.joined(separator: " · ")
         }
         for i in calendarLessons.indices where calendarLessons[i].subjectID == id { calendarLessons[i].subjectID = nil }
         lessonNames = lessonNames.filter { $0.value != id }

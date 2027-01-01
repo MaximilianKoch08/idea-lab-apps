@@ -45,14 +45,17 @@ public enum DeadlineKind: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// Guesses the kind from a calendar title ("Klausur Analysis", "Abgabe Blatt 5").
+    /// Guesses the kind from a calendar title ("Klausur Analysis", "Abgabe Blatt 5"). By whole words and their ends:
+    /// "Softwaretesten" is no test, "Individuelle Betreuung" is not due.
     public static func guess(from text: String) -> DeadlineKind {
-        let t = text.lowercased()
-        if t.contains("klausur") || t.contains("prüfung") || t.contains("exam") { return .klausur }
-        if t.contains("test") || t.contains("lzk") || t.contains("quiz") { return .test }
-        if t.contains("referat") || t.contains("präsentation") || t.contains("vortrag") { return .referat }
-        if t.contains("abgabe") || t.contains("fällig") || t.contains("due") || t.contains("assignment") || t.contains("blatt") { return .abgabe }
-        if t.contains("hausaufgabe") || t.contains("ha ") || t.hasPrefix("ha:") { return .hausaufgabe }
+        let words = text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+        func ends(_ tails: [String]) -> Bool { words.contains { w in tails.contains { w.hasSuffix($0) } } }
+        func has(_ whole: [String]) -> Bool { words.contains(where: whole.contains) }
+        if ends(["klausur", "klausuren", "prüfung", "prüfungen", "klausurtermin", "prüfungstermin"]) || has(["exam", "exams", "midterm", "schulaufgabe", "klassenarbeit", "kursarbeit"]) { return .klausur }
+        if words.contains(where: { ($0.hasSuffix("test") || $0.hasSuffix("tests")) && !["protest", "latest", "attest", "contest"].contains($0) }) || has(["lzk", "quiz", "testat"]) { return .test }
+        if ends(["referat", "referate", "präsentation", "präsentationen", "vortrag", "vorträge"]) { return .referat }
+        if ends(["abgabe", "abgaben", "abgabetermin", "abgabefrist", "blatt"]) || has(["fällig", "due", "assignment", "deadline"]) { return .abgabe }
+        if ends(["hausaufgabe", "hausaufgaben"]) || has(["ha"]) { return .hausaufgabe }
         return .sonstiges
     }
 }

@@ -31,6 +31,8 @@ struct DeskControls {
     var replace: ((Note) -> Void)?
     /// How wide this file is on the screen.
     var width: CGFloat = .infinity
+    /// The assistant lies over its lower half (iPhone): it can be scrolled, but nothing else can open.
+    var isCovered = false
 }
 
 private struct DeskKey: EnvironmentKey { static let defaultValue = DeskControls() }
@@ -96,6 +98,8 @@ struct DeskView: View {
     @State private var isPicking = false
     @State private var detent = PresentationDetent.medium
     @AppStorage("assistent.breite") private var panelWidth = 360.0
+    /// Who works with the assistant beside the file finds it there in the next one too (iPad).
+    @AppStorage("assistent.offen") private var staysOpen = false
 
     private static let leastFile: CGFloat = 330, leastPanel: CGFloat = 310, mostPanel: CGFloat = 560
 
@@ -106,7 +110,8 @@ struct DeskView: View {
         case .note(let n): files.append(n)
         case .questions(let id): panel = .subject(id)
         case .assistant: panel = .file(first.id)
-        case nil: break
+        case nil:
+            if UIDevice.current.userInterfaceIdiom == .pad, UserDefaults.standard.bool(forKey: "assistent.offen") { panel = .file(first.id) }
         }
         _files = State(initialValue: files)
         _panel = State(initialValue: panel)
@@ -120,9 +125,12 @@ struct DeskView: View {
             let room = CGSize(width: g.size.width - column, height: g.size.height)
             let shown = fits(in: room, stacked) ? files : files.filter { $0.id == front }
             HStack(spacing: 0) {
-                pages(shown, room, stacked)
+                VStack(spacing: 0) {
+                    if shown.count < files.count { tabs }
+                    pages(shown, room, stacked)
+                }
                 if column > 0, let panel {
-                    AssistantPanel(place: panel, subject: subject(of: panel), close: { withAnimation(.snappy) { self.panel = nil } }, show: { show($0, page: $1, room: room, stacked: stacked) })
+                    AssistantPanel(place: panel, subject: subject(of: panel), close: { withAnimation(.snappy) { self.panel = nil }; staysOpen = false }, show: { show($0, page: $1, room: room, stacked: stacked) })
                         .frame(width: column)
                         .overlay(alignment: .leading) { Rectangle().fill(Palette.rule).frame(width: 1) }
                         .transition(.move(edge: .trailing))
@@ -136,6 +144,8 @@ struct DeskView: View {
                         detent = .medium
                     })
                     .presentationDetents([.medium, .large], selection: $detent)
+                    // The page above it can be scrolled while asking about it.
+                    .presentationBackgroundInteraction(.enabled(upThrough: .medium))
                 }
             }
             .sheet(isPresented: $isPicking) {
@@ -167,7 +177,7 @@ struct DeskView: View {
                 let wide = stacked ? room.width : length * part
                 editor(n)
                     .environment(\.horizontalSizeClass, wide < 640 ? .compact : width)
-                    .environment(\.desk, controls(n, split: split, width: wide))
+                    .environment(\.desk, controls(n, split: split, width: wide, stacked: stacked))
                     .frame(width: stacked ? nil : length * part, height: stacked ? length * part : nil)
             }
         }
@@ -175,23 +185,53 @@ struct DeskView: View {
         .overlay(alignment: .topLeading) { if split { divider(length: length, stacked: stacked) } }
     }
 
+    /// Two files are open and only one has room beside the assistant: the other one is a tap away.
+    private var tabs: some View {
+        HStack(spacing: 6) {
+            ForEach(files) { n in
+                let isShown = n.id == front, title = store.note(n.id)?.title ?? n.title
+                HStack(spacing: 0) {
+                    Button {
+                        store.savePending()
+                        front = n.id
+                        if case .file = panel { panel = .file(n.id) }
+                    } label: {
+                        Label(title.isEmpty ? "Ohne Titel" : title, systemImage: n.symbol).lineLimit(1).truncationMode(.middle)
+                            .frame(maxWidth: .infinity, minHeight: 36).contentShape(Rectangle())
+                    }
+                    .accessibilityAddTraits(isShown ? .isSelected : [])
+                    Button { close(n, split: true) } label: { Image(systemName: "xmark").font(.caption2.weight(.bold)).frame(width: 36, height: 36).contentShape(Rectangle()) }
+                        .accessibilityLabel("\(title) schließen")
+                }
+                .foregroundStyle(isShown ? Palette.ink : Palette.muted)
+                .background(isShown ? Palette.card : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            }
+        }
+        .font(.footnote.weight(.medium))
+        .buttonStyle(.plain)
+        .padding(.horizontal, 10).padding(.vertical, 4)
+        .background(Palette.paper)
+    }
+
     @ViewBuilder
     private func editor(_ n: Note) -> some View {
         if n.isNotebook { NotebookView(noteID: n.id, startZoom: startZoom) }
         else if n.source == .file { FilePreview(noteID: n.id) }
-        else { NoteEditor(note: n) }
+        // `n` is from when it was opened. An editor that was out of sight for the assistant must go on with what was written since.
+        else { NoteEditor(note: store.note(n.id) ?? n) }
     }
 
     /// Two files, or a second one beside the first, have room.
     private func fits(in room: CGSize, _ stacked: Bool) -> Bool { files.count < 2 || stacked || room.width / 2 >= Self.leastFile }
 
-    private func controls(_ n: Note, split: Bool, width: CGFloat) -> DeskControls {
+    private func controls(_ n: Note, split: Bool, width: CGFloat, stacked: Bool) -> DeskControls {
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
         return DeskControls(close: { close(n, split: split) }, isSplit: split,
                             openBeside: isPad && files.count == 1 ? { store.savePending(); isPicking = true } : nil,
                             assistant: {
                                 store.savePending()
                                 front = n.id
+                                staysOpen = panel != .file(n.id) && isPad
                                 withAnimation(.snappy) { panel = panel == .file(n.id) ? nil : .file(n.id) }
                             },
                             hasAssistant: panel == .file(n.id),
@@ -200,7 +240,7 @@ struct DeskView: View {
                                 if front == n.id { front = new.id }
                                 if panel == .file(n.id) { panel = .file(new.id) }
                             },
-                            width: width)
+                            width: width, isCovered: stacked && panel != nil)
     }
 
     private func close(_ n: Note, split: Bool) {

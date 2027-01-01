@@ -18,6 +18,8 @@ final class Store {
     private var pickedChat: [UUID: UUID] = [:]
     @ObservationIgnored private var replyTask: Task<TutorReply, Never>?
     var importMessage: String?
+    /// The last try to load this calendar went wrong.
+    var failedImports: Set<CalendarFeed> = []
     var isImporting = false
     /// "Beispiel ansehen": sample data in memory only. Nothing is saved, fetched, scheduled or shown in the widget.
     private(set) var isSample = false
@@ -574,11 +576,16 @@ final class Store {
             let place = file != nil && reach == .everything ? Subject.everything : subject
             let all = notes(for: place.id), dates = deadlines(for: place.id)
             let files = all.filter { only == nil || subject.isEverything ? $0.isReadByAssistant : $0.id == only }
+            // "Nur diese Datei", and it can't be read: then there is nothing to answer from, and nothing else is used.
+            if let file, reach == .file, !isDate, !files.contains(where: { $0.id == file }) {
+                return TutorReply(text: note(file)?.isReadByAssistant == false ? "Diese Datei ist für den Assistenten gesperrt, und andere soll er nicht nehmen. Gib sie frei oder erlaub unten weitere Dateien."
+                                    : "In dieser Datei steht noch nichts, und andere soll ich nicht nehmen. Erlaub unten weitere Dateien, dann suche ich dort.", sources: [])
+            }
             let open = file.flatMap { id in files.contains { $0.id == id } ? OpenFile(note: id, page: shownPages[id], isAlone: reach == .file) : nil }
             if let strong, !isDate {
                 func mine(_ id: UUID?) -> Bool { !subject.isEverything || only == nil || id == only }
                 let allowed = files.filter { mine($0.subjectID) && (open?.isAlone != true || $0.id == file) }
-                return await strongTutor(strong, history: history, isEverythingAllowed: allowed.count == all.count, open: open,
+                return await strongTutor(strong, history: history, isEverythingAllowed: all.allSatisfy(\.isReadByAssistant), open: open,
                                          timetable: Timetable.words(data, from: at, subject: place.isEverything ? only : subject.id))
                     .reply(to: q, subject: place, notes: allowed, deadlines: dates.filter { mine($0.subjectID) }, now: at)
             }
@@ -646,20 +653,31 @@ final class Store {
     /// Fetches the saved link again on app start and when the app comes back, at most every 6 hours.
     /// Runs quietly: a failure shows nothing and simply tries again later.
     func refreshCalendarIfDue() async {
-        guard fixedNow == nil, !isSample, isLoaded, !isReadOnly, !isImporting, data.calendarURL != nil || data.secondCalendarURL != nil,
-              AutoRefresh.isDue(hasLink: true, lastSuccess: data.lastImport, lastAttempt: lastAutoRefreshAttempt, now: now)
-        else { return }
+        guard fixedNow == nil, !isSample, isLoaded, !isReadOnly, !isImporting, AutoRefresh.isDue(hasLink: true, lastSuccess: nil, lastAttempt: lastAutoRefreshAttempt, now: now) else { return }
+        let due = [CalendarFeed.first, .second].filter { feed in
+            AutoRefresh.isDue(hasLink: calendarLink(feed) != nil, lastSuccess: lastImport(feed), lastAttempt: nil, now: now, interval: AutoRefresh.interval(timetable: feed == .second, now: now))
+        }
+        guard !due.isEmpty else { return }
         lastAutoRefreshAttempt = now
+        for feed in due { await importCalendar(from: calendarLink(feed)!, feed: feed, quietly: true) }
+    }
+
+    /// Pulled down in the plan: now, both links.
+    func refreshCalendars() async {
+        guard !isSample, !isReadOnly, !isImporting else { return }
         for feed in [CalendarFeed.first, .second] {
             if let link = calendarLink(feed) { await importCalendar(from: link, feed: feed, quietly: true) }
         }
     }
 
+    func lastImport(_ feed: CalendarFeed) -> Date? { feed == .second ? data.secondImport : data.lastImport }
+
     func calendarLink(_ feed: CalendarFeed) -> String? { feed == .second ? data.secondCalendarURL : data.calendarURL }
 
     /// Takes a link out again, and with it what came from it and is still to come.
     func removeCalendar(_ feed: CalendarFeed) {
-        if feed == .second { data.secondCalendarURL = nil } else { data.calendarURL = nil }
+        if feed == .second { (data.secondCalendarURL, data.secondImport) = (nil, nil) } else if feed == .first { (data.calendarURL, data.lastImport) = (nil, nil) }
+        failedImports.remove(feed)
         data.calendarLessons.removeAll { $0.feed == feed }
         data.deadlines.removeAll { $0.source == .calendar && !$0.done && $0.due >= now && ($0.feed ?? .first) == feed }
         importMessage = nil
@@ -669,39 +687,45 @@ final class Store {
     /// Reads an iCal link (Moodle "Kalender exportieren", WebUntis "iCal-Link") and merges it.
     func importCalendar(from link: String, feed: CalendarFeed = .first, quietly: Bool = false) async {
         var s = link.trimmingCharacters(in: .whitespacesAndNewlines)
-        if s.hasPrefix("webcal://") { s = "https://" + s.dropFirst("webcal://".count) }
+        if s.lowercased().hasPrefix("webcal://") { s = "https://" + s.dropFirst("webcal://".count) }
         guard let url = URL(string: s), url.scheme == "https" || url.scheme == "http" else {
             importMessage = "Das ist kein Link. Er beginnt mit https:// oder webcal://."
             return
         }
         isImporting = true
         defer { isImporting = false }
+        func failed(_ why: String) {
+            if calendarLink(feed) == s { failedImports.insert(feed) }
+            if !quietly { importMessage = why }
+        }
         do {
             let (body, response) = try await URLSession.shared.data(from: url)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                if !quietly { importMessage = "Der Server antwortet mit Fehler \(http.statusCode). Ist der Link noch gültig?" }
-                return
+                return failed("Der Server antwortet mit Fehler \(http.statusCode). Ist der Link noch gültig?")
             }
+            let text = String(decoding: body, as: UTF8.self)
+            // A login page answers too. The link that works stays until another one does.
+            guard text.uppercased().contains("BEGIN:VCALENDAR") else { return failed("Hinter dem Link liegt kein Kalender, vielleicht eine Anmeldeseite. Kopier den iCal-Link noch einmal.") }
             if feed == .second { data.secondCalendarURL = s } else { data.calendarURL = s }
-            importText(String(decoding: body, as: UTF8.self), quietly: quietly, feed: feed)
+            importText(text, quietly: quietly, feed: feed)
         } catch {
-            if !quietly { importMessage = "Keine Verbindung zum Kalender. Bist du online?" }
+            failed("Keine Verbindung zum Kalender. Bist du online?")
         }
     }
 
     /// A link brings its complete calendar each time, so what is missing from it was cancelled. A file adds to what is there.
     func importText(_ text: String, quietly: Bool = false, feed: CalendarFeed = .file) {
         let events = ICSParser.parse(text)
-        guard !events.isEmpty else {
-            if quietly { return }
+        guard !events.isEmpty || feed != .file else {
             importMessage = "In der Datei stehen keine Termine. Ist es wirklich ein iCal-Export (.ics)?"
             return
         }
         let r = CalendarImporter().merge(events, into: &data.deadlines, subjects: data.subjects, now: now,
                                          removeMissing: feed != .file, feed: feed)
         let lessons = CalendarImporter().timetable(in: events, subjects: data.subjects, names: data.lessonNames, now: now, feed: feed)
-        if feed != .file || !lessons.isEmpty { data.calendarLessons = data.calendarLessons.filter { $0.feed != feed } + lessons }
-        data.lastImport = now
+        data.takeLessons(lessons, from: feed)
+        if feed == .second { data.secondImport = now } else if feed == .first { data.lastImport = now }
+        failedImports.remove(feed)
         save()
         askForRemindersIfNeeded()
         if quietly { return }
@@ -709,7 +733,7 @@ final class Store {
         if r.removed > 0 { parts.append("\(r.removed) entfernt, weil nicht mehr im Kalender") }
         if r.skippedPast > 0 { parts.append("\(r.skippedPast) vergangene übersprungen") }
         if !lessons.isEmpty { parts.append(lessons.count == 1 ? "1 Stunde im Stundenplan" : "\(lessons.count) Stunden im Stundenplan") }
-        var msg = parts.joined(separator: ", ") + "."
+        var msg = events.isEmpty ? "Verbunden. Im Kalender steht noch nichts." : parts.joined(separator: ", ") + "."
         if r.unmatched > 0 { msg += " \(r.unmatched) ohne Fach: tipp sie an, um ein Fach zu wählen." }
         let unknown = Set(lessons.filter { $0.subjectID == nil }.map(\.title)).count
         if unknown > 0 { msg += " \(unknown == 1 ? "Ein Fach im Stundenplan ist" : "\(unknown) Fächer im Stundenplan sind") noch nicht zugeordnet: tipp dort auf eine Stunde." }
@@ -717,6 +741,8 @@ final class Store {
     }
 
     // MARK: Timetable
+
+    var hasTimetable: Bool { !data.lessons.isEmpty || !data.calendarLessons.isEmpty }
 
     func upsert(_ l: Lesson) {
         guard !isReadOnly else { return }

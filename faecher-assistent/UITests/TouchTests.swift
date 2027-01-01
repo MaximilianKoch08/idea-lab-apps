@@ -6,10 +6,10 @@ final class TouchTests: XCTestCase {
 
     override func setUp() { continueAfterFailure = false }
 
-    private func launch(_ scene: String, finger: Int = 2) {
+    private func launch(_ scene: String, finger: Int = 2, _ more: [String] = []) {
         app = XCUIApplication()
         // 1: finger and Pencil write, 2: only the Pencil, a finger scrolls.
-        app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-screenshotScene", scene, "-heft.finger", "\(finger)"]
+        app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-screenshotScene", scene, "-heft.finger", "\(finger)", "-assistent.offen", "NO"] + more
         app.launch()
     }
 
@@ -149,12 +149,51 @@ final class TouchTests: XCTestCase {
         wait("the page gets its room back") { canvas.frame.width > whole - 10 }
     }
 
+    /// Out of sight for the assistant and back: what was typed meanwhile is still there.
+    func testTypedTextStaysWhenTheAssistantNeedsTheRoom() {
+        launch("notizdaneben", ["-assistent.breite", "500"])
+        let text = app.textViews.containing(NSPredicate(format: "value CONTAINS 'Hauptfiguren'")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
+        text.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.95)).tap()
+        app.typeText("Neuer Satz")
+        func typed() -> Bool { app.textViews.matching(NSPredicate(format: "value CONTAINS 'Neuer Satz'")).firstMatch.exists }
+        wait("it is typed") { typed() }
+        app.buttons.matching(identifier: "Assistent zu dieser Datei").element(boundBy: 1).tap()
+        wait("only the notebook has room") { !typed() && canvas.exists }
+        app.buttons.matching(NSPredicate(format: "label == 'Effi Briest: Figuren'")).firstMatch.tap()
+        wait("the text is still there") { typed() }
+        app.typeText("")
+        app.buttons.matching(identifier: "Assistent schließen").firstMatch.tap()
+        wait("and both are back") { typed() && canvas.exists }
+    }
+
+    /// The iPad on its side, where there is room for two files and the assistant. Kept as pictures to look at.
+    func testOnItsSide() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for scene in ["heftassistent", "daneben", "deadlines"] {
+            launch(scene)
+            XCUIDevice.shared.orientation = .landscapeLeft
+            wait("\(scene) turns", seconds: 20) { app.frame.width > app.frame.height && (scene == "deadlines" ? label("KW 50") : canvas.exists) }
+            if scene == "daneben" {
+                app.buttons.matching(identifier: "Assistent zu dieser Datei").element(boundBy: 1).tap()
+                wait("two files and the assistant") { label("Ich habe „Heft Analysis“ vor mir") && app.buttons.matching(identifier: "Diese Seite schließen").count == 2 }
+            }
+            sleep(3)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            (shot.name, shot.lifetime) = ("quer-" + scene, .keepAlways)
+            add(shot)
+        }
+    }
+
     func testTimetable() {
         launch("deadlines")
         wait("the week has its lessons", seconds: 20) { label("Mathe LK, 7:45–9:15, Raum A 117") }
         wait("and the exam is in one of the next") { label("KW 50") }
         app.buttons["Nächste Woche"].tap()
         wait("next week, with the exam in its lesson") { label("KW 51") && label("Klausur Analysis: Ableitungen") }
+        app.buttons["Klausur Analysis: Ableitungen"].tap()
+        wait("the exam in the lesson opens") { app.navigationBars["Termin"].exists }
+        app.buttons["Abbrechen"].tap()
         app.buttons["Heute"].tap()
         wait("and back") { label("KW 50") }
         // Wednesday afternoon is free.
@@ -168,6 +207,8 @@ final class TouchTests: XCTestCase {
         new.tap()
         app.swipeUp()
         app.buttons["Stunde löschen"].tap()
+        wait("it asks first") { app.buttons["In allen Wochen"].exists }
+        app.buttons["In allen Wochen"].tap()
         wait("and can be deleted") { !new.exists }
     }
 
