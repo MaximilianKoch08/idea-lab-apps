@@ -137,10 +137,7 @@ jobs:
           python3 ci/moodle.py 8099 > moodle.log 2>&1 &
           DEVICE=$(xcrun simctl list devices available | grep -oE "iPad Pro 13-inch \(M[0-9]+\)" | head -1)
           echo "$DEVICE"
-          xcrun simctl list runtimes; xcrun simctl list devices available | grep -A30 "iOS 18" | grep -i ipad || true
-          OLD=$(xcrun simctl list devices available | awk '/-- iOS 18/{f=1;next} /^--/{f=0} f && /iPad/' | grep -oE "[0-9A-F-]{36}" | head -1)
-          echo "OLD=$OLD"
-          DEST="name=$DEVICE"; if [ -n "$OLD" ]; then DEST="id=$OLD"; DEVICE="$OLD"; fi
+          DEST="name=$DEVICE"
           # Started before the first test: on a slow runner that one failed to launch.
           xcrun simctl boot "$DEVICE" || true
           xcrun simctl bootstatus "$DEVICE" -b | tail -1
