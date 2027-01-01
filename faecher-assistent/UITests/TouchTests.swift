@@ -205,17 +205,53 @@ final class TouchTests: XCTestCase {
             (shot.name, shot.lifetime) = ("moodle-" + name, .keepAlways)
             add(shot)
         }
-        func logIn() {
+        /// `hard`: everything that happens to students with a second factor.
+        func logIn(hard: Bool = false) {
             let web = app.webViews.firstMatch
-            wait("the university's page", seconds: 30) { web.links["TUM LOGIN"].exists }
-            picture("anmelden")
-            web.links["TUM LOGIN"].tap()
-            wait("the second server", seconds: 20) { web.textFields["Kennung"].exists }
-            web.textFields["Kennung"].tap()
-            web.textFields["Kennung"].typeText("ge12abc")
-            web.secureTextFields["Passwort"].tap()
-            web.secureTextFields["Passwort"].typeText("nur-ein-test")
-            web.buttons["Login"].tap()
+            func password() {
+                wait("the university's page", seconds: 30) { web.links["TUM LOGIN"].exists }
+                web.links["TUM LOGIN"].tap()
+                wait("the second server", seconds: 20) { web.textFields["Kennung"].exists }
+                web.textFields["Kennung"].tap()
+                web.textFields["Kennung"].typeText("ge12abc")
+                web.secureTextFields["Passwort"].tap()
+                web.secureTextFields["Passwort"].typeText("nur-ein-test")
+                web.buttons["Login"].tap()
+            }
+            if hard {
+                // The login server has forgotten the login: the app says so, and it goes on from the beginning.
+                wait("the university's page", seconds: 30) { web.links["TUM LOGIN"].exists }
+                picture("anmelden")
+                web.links["TUM LOGIN"].tap()
+                wait("the second server", seconds: 20) { web.textFields["Kennung"].exists }
+                _ = server("forget")
+                web.buttons["Login"].tap()
+                wait("says that the login is cut off", seconds: 20) { label("Die Anmeldung wurde unterbrochen") }
+                app.buttons["Ablauf für die Fehlersuche"].firstMatch.tap()
+                picture("abgerissen")
+                app.buttons.matching(NSPredicate(format: "label == 'Von vorn anfangen'")).allElementsBoundByIndex.last?.tap()
+            }
+            password()
+            wait("the second factor", seconds: 20) { web.textFields["Code"].exists }
+            if hard {
+                // Off to another app for the code, and iOS throws WebKit's network process out meanwhile.
+                XCUIDevice.shared.press(.home)
+                sleep(3)
+                XCTAssertEqual(server("kill"), "0", "the process was there, and is gone")
+                sleep(2)
+                app.activate()
+                wait("the page is still there", seconds: 20) { web.textFields["Code"].isHittable }
+            }
+            web.textFields["Code"].tap()
+            web.textFields["Code"].typeText("123456")
+            if hard {
+                let before = server("log").components(separatedBy: "POST step 3").count
+                web.buttons["Weiter"].doubleTap()
+                sleep(1)
+                picture("gesendet")
+                wait("back in the app", seconds: 30) { !app.buttons["Abbrechen"].exists }
+                XCTAssertEqual(server("log").components(separatedBy: "POST step 3").count, before + 1, "two taps, sent once")
+            } else { web.buttons["Weiter"].tap() }
         }
         func openFiles() {
             let part = app.segmentedControls.buttons["Dateien"].firstMatch
@@ -245,7 +281,7 @@ final class TouchTests: XCTestCase {
         address.tap()
         address.typeText("http://localhost:8099")
         app.buttons["Anmelden"].tap()
-        logIn()
+        logIn(hard: true)
         wait("the courses are there", seconds: 30) { course("Mathematik 1").exists }
         XCTAssertTrue(course("Mathematik 1").label.hasSuffix(": Mathe"))
         XCTAssertTrue(course("Grundlagen").label.hasSuffix(": Elektro Technik"))
