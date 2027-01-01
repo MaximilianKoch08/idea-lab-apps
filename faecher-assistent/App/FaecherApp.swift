@@ -11,6 +11,7 @@ struct FaecherApp: App {
         var scene: String? = nil
         if let i = args.firstIndex(of: "-screenshotScene"), i + 1 < args.count { scene = args[i + 1] }
         self.scene = scene
+        Settings.takeOverOldNames()
         if scene != nil {
             // Fixed moment for screenshots: Thursday 10 Dec 2026, 16:20.
             let cal = Schedule.germanCalendar()
@@ -61,7 +62,7 @@ struct RootView: View {
     static func tab(for scene: String?) -> Tab {
         switch scene {
         case nil, "overview", "ticked", "selftest": return .overview
-        case "deadlines", "tag", "woche", "liste", "ohneplan", "stunde", "uni": return .deadlines
+        case "deadlines", "tag", "woche", "liste", "ohneplan", "leertag", "leerwoche", "stunde", "uni": return .deadlines
         case "alles", "verlauf", "fragen": return .questions
         default: return .subjects
         }
@@ -268,5 +269,22 @@ private struct SampleBar: View {
         .padding(.vertical, 8)
         .background(Palette.card)
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.rule).frame(height: 0.5) }
+    }
+}
+
+/// Names of what `@AppStorage` keeps must have no dot: the system reads one as a path and never tells the screen that the
+/// value changed. Until build 80 nine had one, so "Tag" and "Woche" and others did nothing when tapped. CI checks it.
+enum Settings {
+    private static let old = ["plan.hinweis.zu": "planHinweisZu", "plan.art": "planArt", "plan.dauer": "planDauer", "termine.ansicht": "termineAnsicht", "heft.finger": "heftFinger",
+                              "dateien.sortierung": "dateienSortierung", "assistent.reichweite": "assistentReichweite", "assistent.breite": "assistentBreite", "assistent.offen": "assistentOffen"]
+
+    /// What was chosen under the old name stays chosen.
+    static func takeOverOldNames() {
+        let d = UserDefaults.standard
+        for (a, b) in old {
+            guard let value = d.object(forKey: a) else { continue }
+            if d.object(forKey: b) == nil { d.set(value, forKey: b) }
+            d.removeObject(forKey: a)
+        }
     }
 }

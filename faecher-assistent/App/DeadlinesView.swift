@@ -5,7 +5,7 @@ import FaecherCore
 struct DeadlinesView: View {
     @Environment(Store.self) private var store
     /// Empty until somebody picked one.
-    @AppStorage("termine.ansicht") private var picked = ""
+    @AppStorage("termineAnsicht") private var picked = ""
     /// nil: now.
     @State private var date: Date?
     @State private var editing: Deadline?

@@ -20,7 +20,7 @@ struct ChatView: View {
     /// Asked about one file only, in the chat over everything about one subject. nil: all files.
     @State private var scope: UUID?
     /// How far it may look beside an open file. Kept: who wants only the file wants it the next time too.
-    @AppStorage("assistent.reichweite") private var reach = Store.Reach.subject
+    @AppStorage("assistentReichweite") private var reach = Store.Reach.subject
     /// The launch argument is only set for screenshots.
     @State private var showHistory = UserDefaults.standard.string(forKey: "screenshotScene") == "verlauf"
 

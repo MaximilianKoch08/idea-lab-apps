@@ -21,6 +21,7 @@ enum ScreenshotScenes {
             if let n = store.data.notes.last(where: { $0.source == .file }), let url = store.ink.temporaryCopy(of: n.fileName!, note: n.id, title: n.title), let made = await store.addPages(from: n.id, at: url) { store.open(made) }
         case "suche": _ = store.addNotebook(subject: first.id, pdf: SelfTest.worksheet(pages: 4), title: "Übungsblatt Tangenten")
         case "ohneplan": store.data.lessons = []
+        case "leertag", "leerwoche": (store.data.lessons, store.data.deadlines) = ([], [])
         // What a university's calendar looks like: long names, lecture and exercise, a block course, an exam.
         case "uni":
             store.data.lessons = []
