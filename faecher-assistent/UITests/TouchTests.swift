@@ -223,11 +223,11 @@ final class TouchTests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-nurFaecher", "Mathe,Elektro Technik,CAX", "-dateienSortierung", "name"]
         app.launch()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Moodle'")).firstMatch
-        // The first tap can come before the app listens.
-        wait("Moodle stands above the subjects", seconds: 30) {
-            if !row.exists { app.buttons["Fächer"].firstMatch.tap() }
-            return row.waitForExistence(timeout: 3)
-        }
+        // By its symbol: the invisible buttons for ⌘1 to ⌘4 have the same names.
+        func tab(_ symbol: String) { app.buttons[symbol].firstMatch.tap() }
+        XCTAssertTrue(app.buttons["books.vertical"].firstMatch.waitForExistence(timeout: 30))
+        tab("books.vertical")
+        wait("Moodle stands above the subjects", seconds: 20) { row.exists }
         picture("faecher")
         row.tap()
         let address = app.textFields["moodleadresse"]
@@ -286,7 +286,7 @@ final class TouchTests: XCTestCase {
         wait("the new sheet, and the new version beside the one with writing on it", seconds: 15) { label("Blatt03") && label("Blatt02 (neu vom") }
         XCTAssertFalse(label("Blatt01"), "what was thrown away does not come back")
         picture("danach")
-        app.buttons["Termine"].firstMatch.tap()
+        tab("calendar")
         app.buttons["Liste"].tap()
         wait("the date came along", seconds: 10) { label("Hausaufgabe 3 ist fällig") }
     }
