@@ -25,6 +25,7 @@ enum SelfTest {
         await disk()
         await handwriting()
         await pdf()
+        pens()
         await canvas()
         await thick()
         await pictures()
@@ -215,6 +216,28 @@ enum SelfTest {
     private static func draw(_ v: NotebookCanvasView, _ s: PKStroke) async {
         v.canvas.tool = PKInkingTool(.pen)
         await change(v, PKDrawing(strokes: v.canvas.drawing.strokes + [s]))
+    }
+
+    /// The bar's pens as PencilKit's tools.
+    private static func pens() {
+        var kit = PenCase()
+        for nib in PenCase.Nib.allCases {
+            kit.nib = nib
+            let t = kit.pencilKitTool as? PKInkingTool, r = nib.ink.validWidthRange
+            log.append("info \(nib.rawValue): \(r.lowerBound)–\(r.upperBound), default \(nib.ink.defaultWidth), now \(t?.width ?? -1)")
+            check("the \(nib.rawValue) writes in its colour and width", t?.inkType == nib.ink && t.map { abs($0.width - min(max(2.4, r.lowerBound), r.upperBound)) < 0.01 } == true && t?.color.rgb == kit.pen.currentColor, "\(String(describing: t))")
+        }
+        kit.pick(.marker)
+        let m = PKInkingTool.InkType.marker
+        log.append("info marker: \(m.validWidthRange), default \(m.defaultWidth)")
+        check("the marker marks", (kit.pencilKitTool as? PKInkingTool)?.inkType == .marker)
+        kit.pick(.eraser)
+        check("the eraser takes whole strokes", (kit.pencilKitTool as? PKEraserTool)?.eraserType == .vector)
+        kit.erasesStrokes = false
+        check("or what it touches", (kit.pencilKitTool as? PKEraserTool)?.eraserType == .fixedWidthBitmap)
+        kit.pick(.lasso)
+        check("the lasso selects", kit.pencilKitTool is PKLassoTool)
+        check("a colour survives being kept", UIColor(rgb: 0x1D4FB8).rgb == 0x1D4FB8)
     }
 
     private static func canvas() async {

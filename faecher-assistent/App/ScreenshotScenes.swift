@@ -20,7 +20,18 @@ enum ScreenshotScenes {
             await word(store, first.id)
             if let n = store.data.notes.last(where: { $0.source == .file }), let url = store.ink.temporaryCopy(of: n.fileName!, note: n.id, title: n.title), let made = await store.addPages(from: n.id, at: url) { store.open(made) }
         case "suche": _ = store.addNotebook(subject: first.id, pdf: SelfTest.worksheet(pages: 4), title: "Übungsblatt Tangenten")
-        case "heft", "heftzoom":
+        case "ohneplan": store.data.lessons = []
+        // The assistant beside an open file.
+        case "heftassistent":
+            guard let heft else { return }
+            morePages(heft.id, store)
+            strongAnswer(store, first.id, heft, beside: heft.id)
+            store.open(store.note(heft.id)!, beside: .assistant)
+        case "notizassistent":
+            guard let n = store.data.notes.first(where: { $0.format != nil }) else { return }
+            await store.ask("Warum heiratet Effi Innstetten?", subject: store.data.subject(n.subjectID)!, file: n.id)
+            store.open(n, beside: .assistant)
+        case "heft", "heftzoom", "heftstift":
             if let heft { morePages(heft.id, store); store.open(store.note(heft.id)!) }
         case "heftbild":
             guard let heft, let made = await store.storePicture(blackboard(), note: heft.id) else { return }
@@ -52,14 +63,7 @@ enum ScreenshotScenes {
         // How an answer of the strong model looks. Written here: no key, nothing is sent.
         case "ki":
             guard let heft else { return }
-            store.newChat(for: first.id)
-            let chat = store.currentChat(for: first.id)
-            store.data.messages += [
-                ChatMessage(subjectID: first.id, chat: chat, role: .student, text: "Kannst du mir die Tangente aus dem Heft erklären?", at: store.now),
-                ChatMessage(subjectID: first.id, chat: chat, role: .tutor, text: "**Gesucht** ist die Gerade, die den Graphen im Punkt P nur berührt [1].\n\n• **Ansatz:** t(x) = f'(a) · (x − a) + f(a) [1]\n• **Ableiten:** f(x) = 0,5x² gibt f'(x) = x, also f'(1) = 1 [1]\n• **Einsetzen:** t(x) = 1 · (x − 1) + 0,5 = x − 0,5 [1]\n\nProbe, das steht nicht im Heft: t(1) = 0,5 und f(1) = 0,5. Passt.",
-                            sources: ["[1] Heft Analysis, S. 1"], at: store.now.addingTimeInterval(1), origin: .cloud, read: ReadReport(files: 1, allFiles: 4, words: 60, allWords: 420),
-                            refs: [SourceRef(note: heft.id, page: 1)], model: CloudModel.claude.name),
-            ]
+            strongAnswer(store, first.id, heft)
         case "verlauf":
             for (days, question) in [(9, "Was ist wichtig bei Effi Briest?"), (3, "Welche Regeln gelten für Ableitungen?"), (1, "Wann ist die nächste Klausur?")] {
                 store.data.messages.append(ChatMessage(subjectID: Subject.everything.id, chat: UUID(), role: .student, text: question, at: store.now.addingTimeInterval(-86_400 * Double(days))))
@@ -72,6 +76,17 @@ enum ScreenshotScenes {
             await store.ask("Welchen Fehler macht man bei der Kettenregel oft?", subject: first)
         default: break
         }
+    }
+
+    private static func strongAnswer(_ store: Store, _ subject: UUID, _ heft: Note, beside file: UUID? = nil) {
+        store.newChat(for: subject, file: file)
+        let chat = store.currentChat(for: subject, file: file)
+        store.data.messages += [
+            ChatMessage(subjectID: subject, chat: chat, file: file, role: .student, text: file == nil ? "Kannst du mir die Tangente aus dem Heft erklären?" : "Kannst du mir diese Seite erklären?", at: store.now),
+            ChatMessage(subjectID: subject, chat: chat, file: file, role: .tutor, text: "**Gesucht** ist die Gerade, die den Graphen im Punkt P nur berührt [1].\n\n• **Ansatz:** t(x) = f'(a) · (x − a) + f(a) [1]\n• **Ableiten:** f(x) = 0,5x² gibt f'(x) = x, also f'(1) = 1 [1]\n• **Einsetzen:** t(x) = 1 · (x − 1) + 0,5 = x − 0,5 [1]\n\nProbe, das steht nicht im Heft: t(1) = 0,5 und f(1) = 0,5. Passt.",
+                        sources: ["[1] Heft Analysis, S. 1"], at: store.now.addingTimeInterval(1), origin: .cloud, read: ReadReport(files: 1, allFiles: 4, words: 60, allWords: 420),
+                        refs: [SourceRef(note: heft.id, page: 1)], model: CloudModel.claude.name),
+        ]
     }
 
     private static func worksheet(_ store: Store, _ subject: UUID) -> Note? {

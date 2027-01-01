@@ -146,10 +146,33 @@ public enum SampleData {
             • Typischer Fehler: die innere Ableitung vergessen.
             """, sources: ["Kettenregel"], at: earlier.addingTimeInterval(2))
 
-        return AppData(subjects: [ma, de, en, bio, ge, ph], deadlines: deadlines, notes: notes, messages: [q, a],
+        // Double lessons, a free period, one that is cancelled this week, a lab course every other week.
+        let times = [(465, 555), (580, 670), (690, 780), (840, 930)]
+        let plan: [[(Subject?, String)?]] = [
+            [(ge, "B 112"), (de, "A 204"), (bio, "Bio 1")],
+            [(ma, "A 117"), (en, "A 210"), (ph, "Ph 2"), (nil, "Halle 1")],
+            [(bio, "Bio 1"), (ma, "A 117"), (de, "A 204")],
+            [(en, "A 210"), (ph, "Ph 2"), (ge, "B 112"), (bio, "Bio 2")],
+            [(ma, "A 117"), (de, "A 204"), (ph, "Ph 2")],
+        ]
+        var lessons: [Lesson] = []
+        for (d, row) in plan.enumerated() {
+            for (i, x) in row.enumerated() {
+                guard let (subject, room) = x else { continue }
+                lessons.append(Lesson(subjectID: subject?.id, title: subject == nil ? "Sport" : d == 3 && i == 3 ? "Praktikum" : "", room: room, weekday: d + 1, start: times[i].0, end: times[i].1,
+                                      weeks: d == 3 && i == 3 ? .even : .every))
+            }
+        }
+        if let i = lessons.firstIndex(where: { $0.weekday == 5 && $0.subjectID == de.id }), let friday = Timetable.days(of: day(0), calendar).dropFirst(4).first {
+            lessons[i].skipped = [Timetable.dayNumber(friday, calendar)]
+        }
+
+        var all = AppData(subjects: [ma, de, en, bio, ge, ph], deadlines: deadlines, notes: notes, messages: [q, a],
                        calendarURL: "https://moodle.example-gymnasium.de/calendar/export_execute.php",
                        lastImport: earlier, lastSeenFeed: now.addingTimeInterval(-86400),
                        allowance: DailyAllowance(limit: 15, day: "", used: 0), grades: grades,
                        bundesland: .hessen)
+        all.lessons = lessons
+        return all
     }
 }

@@ -61,6 +61,11 @@ public enum DeadlineSource: String, Codable, Sendable {
     case manual, calendar
 }
 
+/// Moodle and the timetable are two links; a file is opened once.
+public enum CalendarFeed: String, Codable, Sendable {
+    case first, second, file
+}
+
 public struct Deadline: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var subjectID: UUID?
@@ -82,10 +87,16 @@ public struct Deadline: Codable, Hashable, Identifiable, Sendable {
     public var learnedAlias: String?
     /// Set on deadlines that were assigned together with another one (its id) through a remembered course.
     public var assignedAlongWith: UUID?
+    /// When an exam or an appointment is over, the same day. nil: only the moment counts. Since version 8.
+    public var end: Date?
+    /// Which calendar it came from. nil: the first link, or entered by hand.
+    public var feed: CalendarFeed?
 
     public init(id: UUID = UUID(), subjectID: UUID?, title: String, kind: DeadlineKind, due: Date,
                 allDay: Bool = false, done: Bool = false, source: DeadlineSource = .manual,
-                externalID: String? = nil, addedAt: Date = Date(), course: String? = nil) {
+                externalID: String? = nil, addedAt: Date = Date(), course: String? = nil, end: Date? = nil, feed: CalendarFeed? = nil) {
+        self.end = end
+        self.feed = feed
         self.id = id
         self.subjectID = subjectID
         self.title = title
@@ -188,10 +199,13 @@ public struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
     public var chat: UUID?
     /// The strong model that wrote an answer (`ReplyOrigin.cloud`).
     public var model: String?
+    /// Asked beside this open file. Since version 8.
+    public var file: UUID?
 
-    public init(id: UUID = UUID(), subjectID: UUID, chat: UUID? = nil, role: Role, text: String, sources: [String] = [], at: Date = Date(),
+    public init(id: UUID = UUID(), subjectID: UUID, chat: UUID? = nil, file: UUID? = nil, role: Role, text: String, sources: [String] = [], at: Date = Date(),
                 origin: ReplyOrigin? = nil, quotes: [String]? = nil, read: ReadReport? = nil, refs: [SourceRef]? = nil, model: String? = nil) {
         self.model = model
+        self.file = file
         self.id = id
         self.subjectID = subjectID
         self.role = role

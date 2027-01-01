@@ -12,6 +12,14 @@ public struct CalendarEvent: Equatable, Sendable {
     public var end: Date? = nil
     /// True when the event carries an RRULE (a series, e.g. a weekly lesson).
     public var recurring: Bool = false
+    /// The RRULE itself ("FREQ=WEEKLY;BYDAY=MO"), and the starts it leaves out (EXDATE).
+    public var rule: String? = nil
+    public var exceptions: [Date] = []
+    /// This event replaces the one of its series that would start then (RECURRENCE-ID).
+    public var replaces: Date? = nil
+    /// The room.
+    public var location: String = ""
+    public var isCancelled: Bool = false
 }
 
 /// A small, forgiving iCalendar reader: line unfolding, escaped text, UTC, TZID and date-only values.
@@ -29,14 +37,25 @@ public enum ICSParser {
 
         var events: [CalendarEvent] = []
         var current: [String: (params: [String: String], value: String)]? = nil
+        var exceptions: [Date] = []
+        // An alarm inside an event has a description and a duration of its own.
+        var inside: String?
         for line in lines {
             let upper = line.uppercased()
-            if upper == "BEGIN:VEVENT" || upper == "BEGIN:VTODO" { current = [:]; continue }
+            if let part = inside {
+                if upper == "END:" + part { inside = nil }
+                continue
+            }
+            if upper == "BEGIN:VEVENT" || upper == "BEGIN:VTODO" { (current, exceptions) = ([:], []); continue }
             if upper == "END:VEVENT" || upper == "END:VTODO" {
-                if let c = current, let e = makeEvent(c, tz: defaultTimeZone) { events.append(e) }
+                if let c = current, var e = makeEvent(c, tz: defaultTimeZone) {
+                    e.exceptions = exceptions
+                    events.append(e)
+                }
                 current = nil
                 continue
             }
+            if current != nil, upper.hasPrefix("BEGIN:") { inside = String(upper.dropFirst(6)); continue }
             guard current != nil, let colon = firstUnquotedColon(line) else { continue }
             let head = String(line[..<colon])
             let value = String(line[line.index(after: colon)...])
@@ -46,6 +65,9 @@ public enum ICSParser {
             for p in parts {
                 let kv = p.split(separator: "=", maxSplits: 1).map(String.init)
                 if kv.count == 2 { params[kv[0].uppercased()] = kv[1].trimmingCharacters(in: CharacterSet(charactersIn: "\"")) }
+            }
+            if name == "EXDATE" {
+                exceptions += value.components(separatedBy: ",").compactMap { parseDate($0, params: params, defaultTZ: defaultTimeZone)?.0 }
             }
             if current?[name] == nil { current?[name] = (params, value) }
         }
@@ -81,7 +103,10 @@ public enum ICSParser {
         return CalendarEvent(uid: p["UID"]?.value, summary: summary,
                              description: unescape(p["DESCRIPTION"]?.value ?? ""),
                              categories: cats, start: date, allDay: allDay, end: end,
-                             recurring: (p["RRULE"]?.value.uppercased().contains("FREQ=") ?? false))
+                             recurring: (p["RRULE"]?.value.uppercased().contains("FREQ=") ?? false), rule: p["RRULE"]?.value.uppercased(),
+                             replaces: p["RECURRENCE-ID"].flatMap { parseDate($0.value, params: $0.params, defaultTZ: tz)?.0 },
+                             location: unescape(p["LOCATION"]?.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                             isCancelled: p["STATUS"]?.value.trimmingCharacters(in: .whitespaces).uppercased() == "CANCELLED")
     }
 
     /// "PT45M", "PT1H30M", "P1D" → seconds.
@@ -228,10 +253,11 @@ public struct CalendarImporter: Sendable {
     }
 
     /// Timetable lessons: a series (RRULE), or a title that comes back on the same weekday and time in another week,
-    /// lasting at most 100 minutes, whose title names no kind of deadline. WebUntis feeds are mostly these.
+    /// at most five hours long (a lab course), whose title names no kind of deadline. WebUntis feeds are mostly these.
+    /// A lesson moved to another time once has the name of one of them.
     public func lessons(in events: [CalendarEvent], calendar: Calendar = Schedule.germanCalendar()) -> Set<Int> {
         func isCandidate(_ e: CalendarEvent) -> Bool {
-            guard !e.allDay, let end = e.end, end.timeIntervalSince(e.start) <= 100 * 60 else { return false }
+            guard !e.allDay, let end = e.end, (600...18_000).contains(end.timeIntervalSince(e.start)) else { return false }
             return DeadlineKind.guess(from: e.summary + " " + e.categories.joined(separator: " ")) == .sonstiges
         }
         var slots: [String: [Int]] = [:]
@@ -246,14 +272,16 @@ public struct CalendarImporter: Sendable {
             let days = Set(idx.map { calendar.startOfDay(for: events[$0].start) })
             if days.count >= 2 { out.formUnion(idx) }
         }
+        let names = Set(out.map { events[$0].summary.lowercased() })
+        for (i, e) in events.enumerated() where !out.contains(i) && names.contains(e.summary.lowercased()) && isCandidate(e) { out.insert(i) }
         return out
     }
 
     /// Merges `events` into `deadlines`. Past events (before the start of today) and timetable lessons are skipped.
     /// With `removeMissing` (the whole feed from the saved link), future, open calendar deadlines whose UID is no
-    /// longer in the feed are removed.
+    /// longer in the feed are removed, but only what came from this `feed`.
     public func merge(_ events: [CalendarEvent], into deadlines: inout [Deadline], subjects: [Subject],
-                      now: Date, calendar: Calendar = Schedule.germanCalendar(), removeMissing: Bool = false) -> Result {
+                      now: Date, calendar: Calendar = Schedule.germanCalendar(), removeMissing: Bool = false, feed: CalendarFeed = .first) -> Result {
         var r = Result(added: 0, updated: 0, skippedPast: 0, unmatched: 0)
         let today = calendar.startOfDay(for: now)
         let lessonIndices = lessons(in: events, calendar: calendar)
@@ -261,14 +289,14 @@ public struct CalendarImporter: Sendable {
             let keptUIDs = Set(events.enumerated().filter { !lessonIndices.contains($0.offset) }.compactMap { $0.element.uid })
             let before = deadlines.count
             deadlines.removeAll {
-                $0.source == .calendar && !$0.done && $0.due >= today
+                $0.source == .calendar && !$0.done && $0.due >= today && ($0.feed ?? .first) == feed
                     && $0.externalID.map { !keptUIDs.contains($0) } ?? false
             }
             r.removed = before - deadlines.count
         }
         for (index, e) in events.enumerated() {
-            if e.start < today { r.skippedPast += 1; continue }
             if lessonIndices.contains(index) { r.skippedLessons += 1; continue }
+            if e.start < today { r.skippedPast += 1; continue }
             let subject = match(e, subjects: subjects)
             let kind = DeadlineKind.guess(from: e.summary + " " + e.categories.joined(separator: " "))
             let existing: Int?
@@ -283,6 +311,8 @@ public struct CalendarImporter: Sendable {
                 d.title = e.summary
                 d.due = e.start
                 d.allDay = e.allDay
+                d.end = Self.end(of: e)
+                d.feed = feed == .first ? nil : feed
                 if let c = CalendarImporter.course(of: e) { d.course = c }
                 if d.subjectID == nil { d.subjectID = subject?.id }
                 if d.subjectID == nil && !d.done { r.unmatched += 1 }
@@ -291,12 +321,20 @@ public struct CalendarImporter: Sendable {
             } else {
                 deadlines.append(Deadline(subjectID: subject?.id, title: e.summary, kind: kind, due: e.start,
                                           allDay: e.allDay, source: .calendar, externalID: e.uid, addedAt: now,
-                                          course: CalendarImporter.course(of: e)))
+                                          course: CalendarImporter.course(of: e), end: Self.end(of: e), feed: feed == .first ? nil : feed))
                 r.added += 1
                 if subject == nil { r.unmatched += 1 }
             }
         }
         return r
+    }
+}
+
+extension CalendarImporter {
+    /// The end of an exam or an appointment the same day. Moodle's deadlines end when they start.
+    static func end(of e: CalendarEvent) -> Date? {
+        guard !e.allDay, let end = e.end, (300...86_400).contains(end.timeIntervalSince(e.start)) else { return nil }
+        return end
     }
 }
 

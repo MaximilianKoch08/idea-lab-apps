@@ -52,6 +52,7 @@ struct FilePreview: View {
                         Button { isSharing = true } label: { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Teilen")
                     }
                     DeskSplitButton()
+                    DeskAssistantButton()
                 }
             }
         }

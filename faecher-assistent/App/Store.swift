@@ -93,6 +93,8 @@ final class Store {
     var openBeside: DeskItem?
     /// An open notebook should turn to this page.
     var turnTo: PageRequest?
+    /// The page on the screen of each opened notebook, from 1: what the assistant beside it is asked about.
+    var shownPages: [UUID: Int] = [:]
     private let fileURL: URL?
     var isSaved: Bool { unsavedSince == nil && !dataChanged }
     /// False for the example, a read-only file and before the file was read: then nothing goes to the disk.
@@ -319,6 +321,7 @@ final class Store {
         let used = Set(data.subjects.map(\.colorIndex))
         let color = (0..<Palette.subject.count).first { !used.contains($0) } ?? data.subjects.count % Palette.subject.count
         data.subjects.append(Subject(name: name.trimmingCharacters(in: .whitespaces), colorIndex: color, aliases: aliases))
+        data.matchLessons()
         save()
     }
 
@@ -332,6 +335,7 @@ final class Store {
             data.subjects[i].name = n
         }
         data.subjects[i].aliases = aliases
+        data.matchLessons()
         save()
     }
 
@@ -519,57 +523,72 @@ final class Store {
 
     func conversations(for subject: UUID) -> [Conversation] { Chats.conversations(of: subject, in: data.messages) }
 
-    /// The conversation on the screen.
-    func currentChat(for subject: UUID) -> UUID {
-        pickedChat[subject] ?? conversations(for: subject).first?.id ?? subject
+    /// The conversation on the screen: picked, or the latest one. Beside an open file it is the latest about that file; the
+    /// chat of the subject leaves those out.
+    func currentChat(for subject: UUID, file: UUID? = nil) -> UUID {
+        pickedChat[file ?? subject] ?? conversations(for: subject).first { $0.file == file }?.id ?? file ?? subject
     }
 
-    func openChat(_ id: UUID, for subject: UUID) { pickedChat[subject] = id }
+    func openChat(_ id: UUID, for subject: UUID, file: UUID? = nil) { pickedChat[file ?? subject] = id }
 
     /// Nothing is stored before the first question.
-    func newChat(for subject: UUID) { pickedChat[subject] = UUID() }
+    func newChat(for subject: UUID, file: UUID? = nil) { pickedChat[file ?? subject] = UUID() }
 
     func deleteConversation(_ id: UUID, for subject: UUID) {
         guard !isReadOnly else { return }
         data.removeConversation(id, of: subject)
         if askingChat == id { cancelAsking() }
-        if pickedChat[subject] == id { pickedChat[subject] = nil }
+        for (place, chat) in pickedChat where chat == id { pickedChat[place] = nil }
         save()
     }
 
     /// The messages of the conversation on the screen.
-    func messages(for subject: UUID) -> [ChatMessage] {
-        let chat = currentChat(for: subject)
+    func messages(for subject: UUID, file: UUID? = nil) -> [ChatMessage] {
+        let chat = currentChat(for: subject, file: file)
         return data.messages.filter { $0.subjectID == subject && Chats.id(of: $0) == chat }.sorted { $0.at < $1.at }
     }
 
+    /// How far the assistant beside an open file may look.
+    enum Reach: String, CaseIterable { case file, subject, everything }
+
     /// Returns false when the student cancelled: the question is taken out of the chat again and the chat puts
-    /// it back into the input field. `only`: one file, or in the chat over everything one subject.
+    /// it back into the input field. `only`: one file, or in the chat over everything one subject. `file`: the open one.
     @discardableResult
-    func ask(_ question: String, subject: Subject, only: UUID? = nil) async -> Bool {
+    func ask(_ question: String, subject: Subject, only: UUID? = nil, file: UUID? = nil, reach: Reach = .subject) async -> Bool {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !isAsking else { return true }
         let access = aiAccess
-        let history = messages(for: subject.id), previous = FollowUp.context(for: q, in: history, now: now), strong = strongModel
-        let chat = currentChat(for: subject.id)
-        pickedChat[subject.id] = chat
-        let asked = ChatMessage(subjectID: subject.id, chat: chat, role: .student, text: q, at: now)
+        let history = messages(for: subject.id, file: file), previous = FollowUp.context(for: q, in: history, now: now), strong = strongModel
+        let chat = currentChat(for: subject.id, file: file)
+        pickedChat[file ?? subject.id] = chat
+        let asked = ChatMessage(subjectID: subject.id, chat: chat, file: file, role: .student, text: q, at: now)
         data.messages.append(asked)
         askingChat = chat
         let tutor = self.tutor(previousQuestion: previous), at = now
         let task = Task { @MainActor in
             // What was just written in a notebook counts too: read it first. Dates don't need it.
-            let isDate = DateQuestion(q, after: previous, subjects: data.subjects).isAsked
+            if let lessons = LessonQuestion.answer(q, in: data, now: at) { return lessons }
+            let asksDate = DateQuestion(q, after: previous, subjects: data.subjects), isDate = asksDate.isAsked
             if !isDate { await finishReading(atMost: .seconds(6)) }
-            let all = notes(for: subject.id), dates = deadlines(for: subject.id)
+            // Beside an open file the others may be from all subjects.
+            let place = file != nil && reach == .everything ? Subject.everything : subject
+            let all = notes(for: place.id), dates = deadlines(for: place.id)
             let files = all.filter { only == nil || subject.isEverything ? $0.isReadByAssistant : $0.id == only }
+            let open = file.flatMap { id in files.contains { $0.id == id } ? OpenFile(note: id, page: shownPages[id], isAlone: reach == .file) : nil }
             if let strong, !isDate {
                 func mine(_ id: UUID?) -> Bool { !subject.isEverything || only == nil || id == only }
-                let allowed = files.filter { mine($0.subjectID) }
-                return await strongTutor(strong, history: history, isEverythingAllowed: allowed.count == all.count)
-                    .reply(to: q, subject: subject, notes: allowed, deadlines: dates.filter { mine($0.subjectID) }, now: at)
+                let allowed = files.filter { mine($0.subjectID) && (open?.isAlone != true || $0.id == file) }
+                return await strongTutor(strong, history: history, isEverythingAllowed: allowed.count == all.count, open: open,
+                                         timetable: Timetable.words(data, from: at, subject: place.isEverything ? only : subject.id))
+                    .reply(to: q, subject: place, notes: allowed, deadlines: dates.filter { mine($0.subjectID) }, now: at)
             }
-            var reply = subject.isEverything
+            if let open, !isDate {
+                var reply = await OpenFile.reply(to: q, open: open, tutor: tutor, subject: place, notes: files, now: at)
+                if reply.sources.isEmpty, asksDate.couldMean(dates) { return asksDate.answer(about: [subject], deadlines: dates, now: at) }
+                reply.explainGaps(unread: files.reduce(0) { $0 + ($1.notebook?.pagesToRead.count ?? 0) }, allSwitchedOff: false, subject: place)
+                return reply
+            }
+            var reply = place.isEverything
                 ? await EverythingChat.reply(to: q, previousQuestion: previous, only: only.map { s in data.subjects.filter { $0.id == s } },
                                              tutor: tutor, subjects: data.subjects, notes: files, deadlines: dates, now: at)
                 : await tutor.reply(to: q, subject: subject, notes: files, deadlines: dates, now: at)
@@ -593,7 +612,7 @@ final class Store {
             data.messages.removeAll { $0.id == asked.id }
             return false
         }
-        data.messages.append(ChatMessage(subjectID: subject.id, chat: chat, role: .tutor, text: reply.text, sources: reply.sources,
+        data.messages.append(ChatMessage(subjectID: subject.id, chat: chat, file: file, role: .tutor, text: reply.text, sources: reply.sources,
                                          at: fixedNow ?? Date(), origin: reply.origin,
                                          quotes: reply.quotes.isEmpty ? nil : reply.quotes, read: reply.read,
                                          refs: reply.refs.isEmpty ? nil : reply.refs, model: reply.model))
@@ -627,15 +646,28 @@ final class Store {
     /// Fetches the saved link again on app start and when the app comes back, at most every 6 hours.
     /// Runs quietly: a failure shows nothing and simply tries again later.
     func refreshCalendarIfDue() async {
-        guard fixedNow == nil, !isSample, isLoaded, !isReadOnly, !isImporting, let link = data.calendarURL,
+        guard fixedNow == nil, !isSample, isLoaded, !isReadOnly, !isImporting, data.calendarURL != nil || data.secondCalendarURL != nil,
               AutoRefresh.isDue(hasLink: true, lastSuccess: data.lastImport, lastAttempt: lastAutoRefreshAttempt, now: now)
         else { return }
         lastAutoRefreshAttempt = now
-        await importCalendar(from: link, quietly: true)
+        for feed in [CalendarFeed.first, .second] {
+            if let link = calendarLink(feed) { await importCalendar(from: link, feed: feed, quietly: true) }
+        }
+    }
+
+    func calendarLink(_ feed: CalendarFeed) -> String? { feed == .second ? data.secondCalendarURL : data.calendarURL }
+
+    /// Takes a link out again, and with it what came from it and is still to come.
+    func removeCalendar(_ feed: CalendarFeed) {
+        if feed == .second { data.secondCalendarURL = nil } else { data.calendarURL = nil }
+        data.calendarLessons.removeAll { $0.feed == feed }
+        data.deadlines.removeAll { $0.source == .calendar && !$0.done && $0.due >= now && ($0.feed ?? .first) == feed }
+        importMessage = nil
+        save()
     }
 
     /// Reads an iCal link (Moodle "Kalender exportieren", WebUntis "iCal-Link") and merges it.
-    func importCalendar(from link: String, quietly: Bool = false) async {
+    func importCalendar(from link: String, feed: CalendarFeed = .first, quietly: Bool = false) async {
         var s = link.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.hasPrefix("webcal://") { s = "https://" + s.dropFirst("webcal://".count) }
         guard let url = URL(string: s), url.scheme == "https" || url.scheme == "http" else {
@@ -650,15 +682,15 @@ final class Store {
                 if !quietly { importMessage = "Der Server antwortet mit Fehler \(http.statusCode). Ist der Link noch gültig?" }
                 return
             }
-            data.calendarURL = s
-            importText(String(decoding: body, as: UTF8.self), quietly: quietly, wholeFeed: true)
+            if feed == .second { data.secondCalendarURL = s } else { data.calendarURL = s }
+            importText(String(decoding: body, as: UTF8.self), quietly: quietly, feed: feed)
         } catch {
             if !quietly { importMessage = "Keine Verbindung zum Kalender. Bist du online?" }
         }
     }
 
-    /// `wholeFeed`: the text is the complete feed of the saved link, so deadlines missing from it were cancelled.
-    func importText(_ text: String, quietly: Bool = false, wholeFeed: Bool = false) {
+    /// A link brings its complete calendar each time, so what is missing from it was cancelled. A file adds to what is there.
+    func importText(_ text: String, quietly: Bool = false, feed: CalendarFeed = .file) {
         let events = ICSParser.parse(text)
         guard !events.isEmpty else {
             if quietly { return }
@@ -666,7 +698,9 @@ final class Store {
             return
         }
         let r = CalendarImporter().merge(events, into: &data.deadlines, subjects: data.subjects, now: now,
-                                             removeMissing: wholeFeed)
+                                         removeMissing: feed != .file, feed: feed)
+        let lessons = CalendarImporter().timetable(in: events, subjects: data.subjects, names: data.lessonNames, now: now, feed: feed)
+        if feed != .file || !lessons.isEmpty { data.calendarLessons = data.calendarLessons.filter { $0.feed != feed } + lessons }
         data.lastImport = now
         save()
         askForRemindersIfNeeded()
@@ -674,11 +708,31 @@ final class Store {
         var parts = ["\(r.added) neu", "\(r.updated) geändert"]
         if r.removed > 0 { parts.append("\(r.removed) entfernt, weil nicht mehr im Kalender") }
         if r.skippedPast > 0 { parts.append("\(r.skippedPast) vergangene übersprungen") }
-        if r.skippedLessons > 0 {
-            parts.append(r.skippedLessons == 1 ? "1 Unterrichtsstunde ausgelassen" : "\(r.skippedLessons) Unterrichtsstunden ausgelassen")
-        }
+        if !lessons.isEmpty { parts.append(lessons.count == 1 ? "1 Stunde im Stundenplan" : "\(lessons.count) Stunden im Stundenplan") }
         var msg = parts.joined(separator: ", ") + "."
         if r.unmatched > 0 { msg += " \(r.unmatched) ohne Fach: tipp sie an, um ein Fach zu wählen." }
+        let unknown = Set(lessons.filter { $0.subjectID == nil }.map(\.title)).count
+        if unknown > 0 { msg += " \(unknown == 1 ? "Ein Fach im Stundenplan ist" : "\(unknown) Fächer im Stundenplan sind") noch nicht zugeordnet: tipp dort auf eine Stunde." }
         importMessage = msg
+    }
+
+    // MARK: Timetable
+
+    func upsert(_ l: Lesson) {
+        guard !isReadOnly else { return }
+        if let i = data.lessons.firstIndex(where: { $0.id == l.id }) { data.lessons[i] = l } else { data.lessons.append(l) }
+        save()
+    }
+
+    func deleteLesson(_ id: UUID) {
+        guard !isReadOnly else { return }
+        data.lessons.removeAll { $0.id == id }
+        save()
+    }
+
+    func assignLessons(named title: String, to subject: UUID?) {
+        guard !isReadOnly else { return }
+        data.assignLessons(named: title, to: subject)
+        save()
     }
 }

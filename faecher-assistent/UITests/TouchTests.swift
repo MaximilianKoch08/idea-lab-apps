@@ -61,29 +61,29 @@ final class TouchTests: XCTestCase {
         wait("a finger draws one stroke") { strokes() == before + 1 }
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.7)).press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.7)))
         wait("and another") { strokes() == before + 2 }
-        // The palette's own arrows. (The simulator does not pass ⌘Z on to the app.)
-        app.buttons["Undo-Button"].tap()
+        // (The simulator does not pass ⌘Z on to the app.)
+        app.buttons["Rückgängig"].tap()
         wait("undo takes the last one away") { strokes() == before + 1 }
-        app.buttons["Redo-Button"].tap()
+        app.buttons["Wiederholen"].tap()
         wait("redo brings it back") { strokes() == before + 2 }
     }
 
     func testTypingOnThePage() {
         launch("heft")
         XCTAssertTrue(canvas.waitForExistence(timeout: 20))
-        app.buttons["Text und Bilder bearbeiten"].tap()
+        app.buttons["Text und Bilder"].tap()
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.78)).tap()
         app.typeText("Hallo Heft")
         let box = app.textViews.containing(NSPredicate(format: "value CONTAINS 'Hallo Heft'")).firstMatch
         wait("the text is on the page") { box.exists }
-        app.buttons["Mit dem Stift schreiben"].tap()
+        app.buttons["Stift"].tap()
         wait("and stays there when the pen is back") { app.textViews.matching(NSPredicate(format: "value CONTAINS 'Hallo Heft'")).firstMatch.exists }
     }
 
     func testPictureCanBeMoved() {
         launch("heftbild")
         XCTAssertTrue(canvas.waitForExistence(timeout: 20))
-        app.buttons["Text und Bilder bearbeiten"].tap()
+        app.buttons["Text und Bilder"].tap()
         // The example picture lies at 330/520 on an A4 page, a bit right of the middle.
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.66)).tap()
         let frame = app.descendants(matching: .any)["bildrahmen"]
@@ -99,19 +99,76 @@ final class TouchTests: XCTestCase {
         wait("and it can be deleted") { !frame.exists }
     }
 
+    func testPensOfTheBar() {
+        launch("heft", finger: 1)
+        XCTAssertTrue(canvas.waitForExistence(timeout: 20))
+        wait("the example's strokes are there") { strokes() > 10 }
+        let before = strokes()
+        func draw() {
+            canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.72)).press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.72)))
+        }
+        app.buttons["Textmarker"].tap()
+        draw()
+        wait("the marker marks") { strokes() == before + 1 }
+        app.buttons["Radierer"].tap()
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.68)).press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.76)))
+        wait("the eraser takes the stroke away") { strokes() == before }
+        app.buttons["Stift"].tap()
+        draw()
+        wait("back to the pen") { strokes() == before + 1 }
+        app.buttons["Stift"].tap()
+        wait("once more opens its options") { label("Eigene Farbe") && label("Füller") }
+    }
+
     func testTwoSideBySide() {
         launch("heft")
         XCTAssertTrue(canvas.waitForExistence(timeout: 20))
         app.buttons["Daneben öffnen"].tap()
-        let questions = app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Fragen zu'")).firstMatch
-        wait("the assistant can go beside") { questions.exists }
-        questions.tap()
-        let field = app.textFields.matching(NSPredicate(format: "placeholderValue BEGINSWITH 'Frage zu'")).firstMatch
-        let area = app.textViews.matching(NSPredicate(format: "placeholderValue BEGINSWITH 'Frage zu'")).firstMatch
-        wait("notebook and questions are both there") { canvas.exists && (field.exists || area.exists) }
+        let other = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Produktregel'")).firstMatch
+        wait("another file can go beside") { other.exists }
+        other.tap()
+        let close = app.buttons.matching(identifier: "Diese Seite schließen")
+        wait("both are there") { canvas.exists && close.count == 2 }
         let half = canvas.frame.width
-        app.buttons.matching(identifier: "Diese Seite schließen").element(boundBy: 1).tap()
+        close.element(boundBy: 1).tap()
         wait("closing one gives the other the screen") { canvas.frame.width > half * 1.4 }
+    }
+
+    func testAssistantBesideAFile() {
+        launch("heft")
+        XCTAssertTrue(canvas.waitForExistence(timeout: 20))
+        let whole = canvas.frame.width
+        app.buttons["Assistent zu dieser Datei"].tap()
+        wait("it has the open file in front of it") { label("Ich habe „Heft Analysis“ vor mir") && canvas.frame.width < whole - 200 }
+        ask("Was macht ein Enzym?")
+        wait("nothing there, nothing in the subject", seconds: 30) { label("Dazu steht nichts in „Heft Analysis“") || label("In „Heft Analysis“ steht dazu nichts") }
+        app.buttons["Neuer Chat"].tap()
+        ask("Wie lautet die Kettenregel?")
+        wait("another file of the subject helps", seconds: 30) { app.buttons.containing(NSPredicate(format: "label CONTAINS 'Kettenregel'")).firstMatch.exists }
+        app.buttons.matching(identifier: "Assistent schließen").firstMatch.tap()
+        wait("the page gets its room back") { canvas.frame.width > whole - 10 }
+    }
+
+    func testTimetable() {
+        launch("deadlines")
+        wait("the week has its lessons", seconds: 20) { label("Mathe LK, 7:45–9:15, Raum A 117") }
+        wait("and the exam is in one of the next") { label("KW 50") }
+        app.buttons["Nächste Woche"].tap()
+        wait("next week, with the exam in its lesson") { label("KW 51") && label("Klausur Analysis: Ableitungen") }
+        app.buttons["Heute"].tap()
+        wait("and back") { label("KW 50") }
+        // Wednesday afternoon is free.
+        let day = app.buttons.matching(identifier: "Freie Zeit").element(boundBy: 2)
+        day.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)).tap()
+        wait("a tap opens a new lesson") { app.staticTexts["Neue Stunde"].exists || app.navigationBars["Neue Stunde"].exists }
+        app.buttons["Physik"].tap()
+        app.buttons["Sichern"].tap()
+        let new = app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Physik, 14:'")).firstMatch
+        wait("it is in the plan") { new.exists }
+        new.tap()
+        app.swipeUp()
+        app.buttons["Stunde löschen"].tap()
+        wait("and can be deleted") { !new.exists }
     }
 
     func testChatsAndHistory() {

@@ -12,6 +12,8 @@ public struct Conversation: Identifiable, Hashable, Sendable {
     public var title: String
     public var last: Date
     public var questions: Int
+    /// The file it was begun beside.
+    public var file: UUID?
 }
 
 public enum Chats {
@@ -25,7 +27,7 @@ public enum Chats {
             let first = sorted.first { $0.role == .student }?.text ?? sorted.first?.text ?? ""
             let line = first.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             return Conversation(id: id, title: line.count > 90 ? String(line.prefix(89)) + "…" : line, last: sorted.last!.at,
-                                questions: all.filter { $0.role == .student }.count)
+                                questions: all.filter { $0.role == .student }.count, file: sorted.first?.file)
         }.sorted { ($0.last, $0.id.uuidString) > ($1.last, $1.id.uuidString) }
     }
 }

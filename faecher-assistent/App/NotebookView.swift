@@ -146,6 +146,7 @@ struct NotebookView: View {
     @State private var showSearch = false
     @State private var pictureSource: PictureSource?
     @State private var problem: String?
+    @State private var showPenOptions = UserDefaults.standard.string(forKey: "screenshotScene") == "heftstift"
 
     /// A finger scrolls, unless it was switched to writing (1). 0: never chosen, 2: chosen, or an Apple Pencil was here.
     @AppStorage("heft.finger") private var finger = 0
@@ -181,6 +182,7 @@ struct NotebookView: View {
                 if pages.indices.contains(n - 1) { go(to: pages[n - 1].id) }
             }
         }
+        .onChange(of: index, initial: true) { _, i in store.shownPages[noteID] = i + 1 }
         .task(id: pageID) {
             NotebookView.asked[noteID] = nil
             if store.canPersist, let pageID { UserDefaults.standard.set(pageID.uuidString, forKey: Self.lastPageKey(noteID)) }
@@ -203,24 +205,41 @@ struct NotebookView: View {
     @ViewBuilder
     private var content: some View {
         if let page {
-            HStack(spacing: 0) {
-                if isWide, showPages {
-                    PageStrip(noteID: noteID, pages: pages, current: page.id, actions: pageActions) { go(to: $0) }
-                    Divider()
-                }
-                VStack(spacing: 0) {
-                    if !isWide { pageLine }
-                    canvas
-                }
-                .overlay {
-                    if isExporting {
-                        ProgressView("PDF wird erstellt …").padding(20).background(Palette.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            VStack(spacing: 0) {
+                if isPad, showsPens { penBar }
+                HStack(spacing: 0) {
+                    if isWide, showPages {
+                        PageStrip(noteID: noteID, pages: pages, current: page.id, actions: pageActions) { go(to: $0) }
+                        Divider()
+                    }
+                    VStack(spacing: 0) {
+                        if !isWide { pageLine }
+                        canvas
+                    }
+                    .overlay {
+                        if isExporting {
+                            ProgressView("PDF wird erstellt …").padding(20).background(Palette.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
                     }
                 }
+                // Where the thumb is.
+                if !isPad, showsPens { penBar }
             }
         } else {
             ContentUnavailableView("Dieses Heft gibt es nicht mehr", systemImage: "book.closed")
         }
+    }
+
+    /// On the iPhone only while somebody writes: reading needs the room.
+    private var showsPens: Bool { !store.isReadOnly && (isPad || fingerWrites || isTyping) }
+
+    private var penBar: some View {
+        PenBar(isTyping: Binding(get: { isTyping }, set: { on in
+            isTyping = on
+            // Back to a pen on the iPhone means writing with the finger.
+            if !on, !isPad { finger = 1 }
+        }), showsOptions: $showPenOptions, isNarrow: !isWide, fingerWrites: Binding(get: { fingerWrites }, set: { finger = $0 ? 1 : 2 }),
+               undo: { session.undo() }, redo: { session.redo() })
     }
 
     /// Where the bar has no room for the name: iPhone, or two things side by side.
@@ -243,9 +262,9 @@ struct NotebookView: View {
 
     private var canvas: some View {
         NotebookCanvas(noteID: noteID, pages: pages, ink: store.ink, session: session, start: pageID, isTyping: isTyping,
-                       canWrite: !store.isReadOnly, fingerWrites: fingerWrites, startZoom: startZoom, events: events)
+                       canWrite: !store.isReadOnly, fingerWrites: fingerWrites, pen: Pens.shared.kit, hasRuler: Pens.shared.hasRuler, startZoom: startZoom, events: events)
             .id(noteID)
-            .ignoresSafeArea(.container, edges: .bottom)
+            .ignoresSafeArea(.container, edges: isPad || !showsPens ? .bottom : [])
             .ignoresSafeArea(.keyboard)
             .onAppear { store.openCanvases.add(session) }
             .overlay(alignment: .top) { if finger == 0, !isTyping, !store.isReadOnly { fingerHint } }
@@ -273,6 +292,7 @@ struct NotebookView: View {
             current: { pageID = $0 },
             addPage: { addPage(atEnd: true) },
             pencil: { if isPad, finger == 0 { finger = 2 } },
+            options: { showPenOptions.toggle() },
             dropped: { insert($0, page: $1, at: $2) })
     }
 
@@ -297,13 +317,6 @@ struct NotebookView: View {
             }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            // On the iPad the pen palette has its own undo and redo.
-            if isTyping || !isPad && fingerWrites {
-                Button { session.undo() } label: { Image(systemName: "arrow.uturn.backward") }.accessibilityLabel("Rückgängig")
-            }
-            if isWide, isTyping {
-                Button { session.redo() } label: { Image(systemName: "arrow.uturn.forward") }.accessibilityLabel("Wiederholen")
-            }
             if !isPad {
                 Button { finger = fingerWrites ? 2 : 1; isTyping = false } label: {
                     Image(systemName: fingerWrites && !isTyping ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle")
@@ -311,13 +324,7 @@ struct NotebookView: View {
                 .accessibilityLabel(fingerWrites ? "Finger schreibt, zum Blättern umschalten" : "Mit dem Finger schreiben")
                 .disabled(store.isReadOnly)
             }
-            Button { isTyping.toggle() } label: {
-                Image(systemName: isTyping ? (isPad ? "pencil.tip.crop.circle" : "checkmark.circle") : "character.textbox")
-            }
-            .accessibilityLabel(isTyping ? "Mit dem Stift schreiben" : "Text und Bilder bearbeiten")
-            .keyboardShortcut("t", modifiers: .command)
-            .disabled(store.isReadOnly)
-            if isPad || !fingerWrites, !isTyping || isPad { pictureMenu }
+            pictureMenu
             if isWide {
                 Button { addPage(atEnd: false) } label: { Image(systemName: "doc.badge.plus") }
                     .accessibilityLabel("Neue Seite einfügen")
@@ -325,6 +332,7 @@ struct NotebookView: View {
                     .disabled(store.isReadOnly)
             }
             DeskSplitButton()
+            DeskAssistantButton()
             moreMenu
         }
     }
@@ -378,7 +386,6 @@ struct NotebookView: View {
         Section {
             if !isWide {
                 Button { addPage(atEnd: false) } label: { Label("Neue Seite einfügen", systemImage: "doc.badge.plus") }
-                Button { session.redo() } label: { Label("Wiederholen", systemImage: "arrow.uturn.forward") }
                 Button { newTitle = note?.title ?? ""; renaming = true } label: { Label("Umbenennen", systemImage: "pencil") }
             }
             if let page, page.pdfPage == nil {
@@ -623,7 +630,7 @@ private struct ReadingSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text((note?.isReadByAssistant == false ? "Dieses Heft ist für den Assistenten gesperrt. Nur die Suche nutzt den Text." : "Daraus antwortet der Assistent, wenn du in „Fragen“ etwas fragst.")
+                    Text((note?.isReadByAssistant == false ? "Dieses Heft ist für den Assistenten gesperrt. Nur die Suche nutzt den Text." : "Daraus antwortet der Assistent, wenn du etwas fragst.")
                          + (store.cloud.readsHandwriting && note?.isReadByAssistant == true ? " Die Schrift liest \(store.cloud.model?.name ?? "dein Gerät")." : " Die Schrift wird auf deinem Gerät gelesen.") + " Undeutliches kann falsch ankommen, Formeln besonders.")
                         .font(.footnote).foregroundStyle(Palette.muted)
                     if page?.needsReading == true {

@@ -117,8 +117,10 @@ PY
     done
   elif [[ "$scene" =~ ^(heft|notiz|daneben|dateien) ]]; then
     shoot "$scene" 14 -screenshotScene "$scene" -dateien.sortierung $([ "$scene" = dateientyp ] && echo kind || echo date) -heft.finger $([ "$SHOT" = ipad ] && echo 2 || echo 1)
+  elif [[ "$scene" =~ ^(tag|woche|liste)$ ]]; then
+    shoot "$scene" 6 -screenshotScene "$scene" -termine.ansicht $(case $scene in tag) echo day;; woche) echo week;; *) echo list;; esac)
   else
-    shoot "$scene" 5 -screenshotScene "$scene"
+    shoot "$scene" 6 -screenshotScene "$scene"
   fi
   quit
 done

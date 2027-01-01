@@ -40,10 +40,8 @@ private struct NoteViewer: ViewModifier {
             content.fullScreenCover(item: $note) { DeskView(first: $0, beside: beside, startZoom: startZoom) }
         } else {
             content
-                .sheet(item: only(typed: true)) { NoteEditor(note: $0) }
-                .fullScreenCover(item: only(typed: false)) { n in
-                    if n.isNotebook { NotebookView(noteID: n.id, startZoom: startZoom) } else { FilePreview(noteID: n.id) }
-                }
+                .sheet(item: only(typed: true)) { DeskView(first: $0, beside: beside) }
+                .fullScreenCover(item: only(typed: false)) { DeskView(first: $0, beside: beside, startZoom: startZoom) }
         }
     }
 }
@@ -169,11 +167,10 @@ struct NoteEditor: View {
 
     @ToolbarContentBuilder
     private var bar: some ToolbarContent {
-        if desk.close != nil {
-            ToolbarItem(placement: .topBarLeading) { DeskCloseButton() }
-            ToolbarItem(placement: .topBarTrailing) { DeskSplitButton() }
-        } else {
-            ToolbarItem(placement: .confirmationAction) { DeskCloseButton() }
+        ToolbarItem(placement: .topBarLeading) { DeskCloseButton() }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            DeskSplitButton()
+            DeskAssistantButton()
         }
     }
 
