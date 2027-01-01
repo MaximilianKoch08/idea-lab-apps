@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A tiny stand-in for Moodle 4.5 with invented courses, for the touch tests. Answers like a real one (compared with a local
 Moodle 4.5), and sends students to a second server for the login, like universities do. Usage: ci/moodle.py [port]"""
-import json, re, secrets, sys
+import json, re, secrets, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
@@ -107,7 +107,8 @@ class Moodle(BaseHTTPRequestHandler):
             return self.go(f"{ROOT}/my/", Set_Cookie=f"MoodleSession={s}; path=/; HttpOnly")
         if path == "/login/index.php": return self.page(f'<h2>Anmeldeseite</h2><p><a href="{IDP}/idp">TUM LOGIN</a></p><p><a href="{ROOT}/">Als Gast anmelden</a></p>', user=0)
         if path == "/lib/ajax/service.php": return self.ajax(json.loads(raw)[0], q)
-        if path.startswith("/calendar/export_execute.php"): return self.send("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:1@localhost\r\nSUMMARY:Hausaufgabe 3 ist fällig\r\nDTSTART:20990107T120000Z\r\nDTEND:20990107T120000Z\r\nCATEGORIES:MA9411 W26\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", kind="text/calendar; charset=utf-8")
+        soon = time.strftime("%Y%m%dT120000Z", time.gmtime(time.time() + 6 * 86400))
+        if path.startswith("/calendar/export_execute.php"): return self.send("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:1@localhost\r\nSUMMARY:Hausaufgabe 3 ist fällig\r\nDTSTART:" + soon + "\r\nDTEND:" + soon + "\r\nCATEGORIES:MA9411 W26\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", kind="text/calendar; charset=utf-8")
         if not self.is_in: return self.go(f"{ROOT}/login/index.php")
         if path == "/my/": return self.page("<h2>Dashboard</h2>")
         if path == "/calendar/export.php": return self.page(f'<input type="text" id="calendarexporturl" value="{ROOT}/calendar/export_execute.php?userid=3&amp;authtoken=abc&amp;preset_what=courses&amp;preset_time=recentupcoming" readonly />')

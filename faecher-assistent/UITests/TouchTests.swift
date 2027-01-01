@@ -217,6 +217,13 @@ final class TouchTests: XCTestCase {
             web.secureTextFields["Passwort"].typeText("nur-ein-test")
             web.buttons["Login"].tap()
         }
+        func openFiles() {
+            let part = app.segmentedControls.buttons["Dateien"].firstMatch
+            wait("the subject's files open", seconds: 15) {
+                if part.exists, !part.isSelected { part.tap() }
+                return part.exists && part.isSelected
+            }
+        }
         func course(_ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Fach für " + name)).firstMatch }
 
         app = XCUIApplication()
@@ -249,13 +256,15 @@ final class TouchTests: XCTestCase {
         XCTAssertFalse(server("log").contains("pluginfile"), "nothing is loaded before the student says so")
         app.buttons["Dateien aus 3 Kursen laden"].tap()
         wait("everything is loaded", seconds: 60) { label("6 neue Dateien.") }
+        // With the first dates iOS asks about notifications.
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.element(boundBy: 1)
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
         picture("geladen")
         let log = server("log").components(separatedBy: "\n")
         XCTAssertFalse(log.contains { $0.hasPrefix("GET") && $0.hasSuffix(".mp4") }, "the film stays where it is")
         app.buttons["Fertig"].tap()
 
-        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Mathe'")).firstMatch.tap()
-        app.buttons["Dateien"].firstMatch.tap()
+        openFiles()
         wait("its files are in the subject", seconds: 15) { label("Vorlesung 1") && label("Blatt01") && label("Hinweise zur Abgabe") }
         XCTAssertFalse(label("CAD Einführung"))
         picture("dateien")
@@ -283,8 +292,7 @@ final class TouchTests: XCTestCase {
         app.buttons["Jetzt nach Neuem schauen"].tap()
         wait("the login was kept", seconds: 30) { label("Alles ist auf dem neuesten Stand.") }
         app.buttons["Fertig"].tap()
-        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Mathe'")).firstMatch.tap()
-        app.buttons["Dateien"].firstMatch.tap()
+        openFiles()
 
         // The login ends, and there is news: a new sheet, and new versions of the two others.
         _ = server("end")
