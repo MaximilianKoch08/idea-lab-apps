@@ -49,6 +49,7 @@ struct PlanView: View {
     /// Which way the last step went, for the movement.
     @State private var goesForward = true
     @AppStorage("planHinweisZu") private var hintClosed = false
+    private var showsHint: Bool { !store.hasTimetable && !hintClosed && !store.isReadOnly }
     @ScaledMetric(relativeTo: .caption) private var leastHour: CGFloat = 58
     /// Room for the hours: on a big screen they share all of it.
     @State private var room: CGFloat = 0
@@ -76,7 +77,7 @@ struct PlanView: View {
                     HStack(alignment: .top, spacing: 0) {
                         hourNames(hours, hour)
                         ForEach(days) { d in
-                            DayColumn(plan: d, hours: hours, hour: hour, isWide: mode == .day || width == .regular, isOnly: mode == .day, now: store.now, calendar: cal, open: open, openDue: { sheet = .deadline($0) }) { minute in
+                            DayColumn(plan: d, hours: hours, hour: hour, isWide: mode == .day || width == .regular, isOnly: mode == .day, saysEmpty: !showsHint, now: store.now, calendar: cal, open: open, openDue: { sheet = .deadline($0) }) { minute in
                                 guard !store.isReadOnly else { return }
                                 sheet = .new(day: d.date, minute: Timetable.start(forTap: minute, in: d))
                             }
@@ -100,7 +101,7 @@ struct PlanView: View {
                     if UserDefaults.standard.string(forKey: "screenshotScene") == "stunde" { sheet = .new(day: date, minute: 14 * 60) }
                 }
             }
-            if !store.hasTimetable, !hintClosed, !store.isReadOnly { hint }
+            if showsHint { hint }
         }
         .sheet(item: $sheet) { s in
             switch s {
@@ -402,6 +403,8 @@ private struct DayColumn: View {
     let hour: CGFloat
     let isWide: Bool
     let isOnly: Bool
+    /// Not when the hint about a missing timetable says the same below.
+    let saysEmpty: Bool
     let now: Date
     let calendar: Calendar
     let open: (PlanBlock, Date) -> Void
@@ -449,7 +452,7 @@ private struct DayColumn: View {
                     .offset(x: 2 + CGFloat(b.column) * one, y: top + 1)
                 }
                 if calendar.isDate(plan.date, inSameDayAs: now) { nowLine }
-                if isOnly, plan.blocks.isEmpty {
+                if isOnly, saysEmpty, plan.blocks.isEmpty {
                     VStack(spacing: 4) {
                         Text("Hier steht noch nichts").font(.headline).foregroundStyle(Palette.ink)
                         Text("Tipp auf eine Uhrzeit, um eine Stunde oder einen Termin einzutragen.").font(.subheadline).foregroundStyle(Palette.muted)

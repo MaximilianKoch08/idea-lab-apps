@@ -456,10 +456,14 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
   - `schemaVersion` 8.
   - Fresh critic, 20 findings; all taken up except those under Next.
 
-- 1 Jan 2027 (run 18): Max saw no difference between "Tag" and "Woche". The switch worked, but with an empty timetable both showed Mo–So
-  above an empty grid. Now a day has its week on a card to choose from, a title with what it holds, and a word when it is empty; a week has
-  visible columns from the names down. New touch test `testDayAndWeekDiffer` taps the switch, with and without a timetable: before,
-  only launch arguments had switched it.
+- 1 Jan 2027 (run 18): Max saw no difference between "Tag" and "Woche". **The switch did nothing when tapped.** Cause: the names of kept
+  settings had a dot (`@AppStorage("termine.ansicht")`); the value was written, but SwiftUI never heard of the change. Nine settings had
+  one: the plan's view, finger or Pencil, how files are sorted, what the assistant may look at, its width and whether it stays open, closing
+  the timetable hint, kind and length of a new entry. All renamed without a dot, choices made before are taken over once (`Settings`), and
+  core-tests in CI refuses a dot. It went unseen because tests and pictures had set these by launch arguments, never by tapping.
+  New touch tests `testDayAndWeekDiffer` and `testKeptChoicesTakeEffect` tap them. **Rule: what a launch argument sets is not tested.**
+  Also: day and week looked nearly alike with an empty timetable. A day now has its week on a card to choose from, a title with what it
+  holds and a word when it is empty; a week has visible columns. The hint about finger and Pencil has buttons big enough to hit.
 
 ## Critic verdict (run 17, before fixes)
 "Not to testers yet: it shows wrong or missing exams and lessons, which is what a student trusts this tab for. The week view reads like

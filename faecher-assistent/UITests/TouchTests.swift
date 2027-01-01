@@ -208,23 +208,27 @@ final class TouchTests: XCTestCase {
         func draw() {
             canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.7)).press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.7)))
         }
-        func finger() {
-            app.buttons["Stift"].tap()
-            app.buttons["Stift"].tap()
-            let writes = app.switches["Mit dem Finger schreiben"].firstMatch
-            wait("the pen's options are open") { writes.exists }
-            writes.switches.firstMatch.exists ? writes.switches.firstMatch.tap() : writes.tap()
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
-            wait("and closed") { !writes.exists }
-        }
-        finger()
-        draw()
-        wait("now the finger writes") { strokes() == before + 1 }
-        app.buttons["Rückgängig"].tap()
-        finger()
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        (shot.name, shot.lifetime) = ("hinweis", .keepAlways)
+        add(shot)
         draw()
         sleep(1)
-        XCTAssertEqual(strokes(), before, "and now it scrolls again")
+        XCTAssertEqual(strokes(), before, "at first the finger scrolls")
+        app.buttons["Mit dem Finger schreiben"].tap()
+        wait("the hint is answered") { !label("Der Finger blättert, der Apple Pencil schreibt") }
+        draw()
+        wait("now the finger writes") { strokes() == before + 1 }
+        // The pen is chosen already, so one tap opens its options.
+        app.buttons["Stift"].tap()
+        let writes = app.switches["Mit dem Finger schreiben"].firstMatch
+        wait("the pen's options are open") { writes.exists }
+        if writes.switches.firstMatch.exists { writes.switches.firstMatch.tap() } else { writes.tap() }
+        wait("the switch is off") { (writes.value as? String) == "0" }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
+        wait("and the options closed") { !writes.exists }
+        draw()
+        sleep(1)
+        XCTAssertEqual(strokes(), before + 1, "and now it scrolls again")
     }
 
     /// The switch above the plan: one day is one column, a week has five, with and without a timetable.

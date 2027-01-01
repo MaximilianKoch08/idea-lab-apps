@@ -278,11 +278,12 @@ struct NotebookView: View {
     private var fingerHint: some View {
         HStack(spacing: 14) {
             Text(isPad ? "Der Finger blättert, der Apple Pencil schreibt." : "Der Finger blättert.")
-            Button("Mit dem Finger schreiben") { finger = 1 }.fontWeight(.semibold)
-            Button { finger = 2 } label: { Image(systemName: "xmark") }.accessibilityLabel("Hinweis schließen")
+            Button { finger = 1 } label: { Text("Mit dem Finger schreiben").fontWeight(.semibold).touchHeight() }
+            Button { finger = 2 } label: { Image(systemName: "xmark").frame(width: 44).touchHeight() }.accessibilityLabel("Hinweis schließen")
+                .padding(.leading, -14)
         }
         .font(.footnote)
-        .padding(.horizontal, 16).padding(.vertical, 10)
+        .padding(.leading, 16)
         .background(Palette.card, in: Capsule())
         .overlay(Capsule().stroke(Palette.rule))
         .padding(.top, 10)
