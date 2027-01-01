@@ -231,28 +231,31 @@ final class TouchTests: XCTestCase {
             wait("login.tum.de", seconds: 60) { web.secureTextFields.firstMatch.exists }
         }
         func passkey() { web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'passkey'")).firstMatch.tap() }
-        passkey()
-        state("a-passkey")
-        sleep(8)
-        state("a2-passkey-spaeter")
-        fresh()
+        func server(_ path: String) -> String {
+            let done = expectation(description: path)
+            var text = ""
+            URLSession.shared.dataTask(with: URL(string: "http://localhost:8099/test/" + path)!) { d, _, _ in text = d.map { String(decoding: $0, as: UTF8.self) } ?? ""; done.fulfill() }.resume()
+            wait(for: [done], timeout: 10)
+            return text
+        }
         XCUIDevice.shared.press(.home)
-        sleep(60)
+        sleep(5)
+        NSLog("TUMSTATE killed %@", server("kill"))
+        sleep(3)
         app.activate()
-        sleep(2)
+        sleep(3)
+        state("a-prozess-weg")
         passkey()
-        state("b-passkey-nach-pause")
+        state("a2-prozess-weg-passkey")
         fresh()
-        app.buttons["Neu laden"].tap()
-        state("c-neu-geladen")
+        web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'passkey'")).firstMatch.doubleTap()
+        state("b-doppelt")
         fresh()
-        web.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: 0.6)).press(forDuration: 0.05, thenDragTo: web.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)))
-        state("d-zurueckgewischt")
-        fresh()
-        app.buttons["Cookies weg"].tap()
-        sleep(2)
+        NSLog("TUMSTATE killed %@", server("kill"))
+        sleep(3)
+        state("c-vorn")
         passkey()
-        state("e-ohne-cookies")
+        state("c2-vorn-passkey")
     }
 
     /// From the login page of a university to a file in the right subject, and what happens when the login ends. Needs ci/moodle.py.

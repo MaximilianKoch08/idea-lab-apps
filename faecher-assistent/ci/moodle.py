@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A tiny stand-in for Moodle 4.5 with invented courses, for the touch tests. Answers like a real one (compared with a local
 Moodle 4.5), and sends students to a second server for the login, like universities do. Usage: ci/moodle.py [port]"""
-import json, re, secrets, sys, time
+import json, re, secrets, subprocess, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
@@ -86,6 +86,8 @@ class Moodle(BaseHTTPRequestHandler):
         if not path.startswith("/test/"): log.append(f"{self.command} {path}" + (f"?id={q['id']}" if "id" in q else ""))
         # For the tests.
         if path == "/test/log": return self.send("\n".join(log))
+        # What iOS does to an app in the background when memory is short: WebKit's network process is gone, and with it every session cookie.
+        if path == "/test/kill": return self.send(str(subprocess.run(["pkill", "-9", "-f", "com.apple.WebKit.Networking"]).returncode))
         if path == "/test/end": sessions.clear(); return self.send("ok")
         if path == "/test/news":
             FILES["15/mod_folder/content/1/Blatt03.pdf"] = ("b3", pdf("Mathematik 1, Blatt 3"))
