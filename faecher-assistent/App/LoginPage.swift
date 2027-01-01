@@ -16,10 +16,12 @@ struct MoodleLoginView: View {
             .onAppear {
                 guard browser == nil else { return }
                 let b = LoginBrowser(root: root)
-                b.onLogin = { done($0) }
+                // Only the closure: with the view it would hold the browser, and the browser it.
+                b.onLogin = { [done] in done($0) }
                 b.open()
                 browser = b
             }
+            .onDisappear { browser?.close(); browser = nil }
     }
 }
 
@@ -31,6 +33,7 @@ private struct LoginScreen: View {
         NavigationStack {
             WebPage(browser: page)
                 .ignoresSafeArea(edges: .bottom)
+                .accessibilityHidden(page.isSending || page.problem != nil)
                 .overlay(alignment: .top) { if page.progress < 1 { ProgressView(value: page.progress).progressViewStyle(.linear).accessibilityHidden(true) } }
                 // Something was sent: nobody has to wonder whether the tap arrived, and tap again.
                 .overlay {
@@ -40,6 +43,9 @@ private struct LoginScreen: View {
                     }
                 }
                 .overlay { if let p = page.problem { sorry(p).background(Palette.paper) } }
+                .onChange(of: page.problem) { _, p in
+                    if let p { AccessibilityNotification.Announcement(p == .cutOff ? "Die Anmeldung wurde unterbrochen" : "Das hat nicht geklappt").post() }
+                }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { done(nil) } }
@@ -66,9 +72,10 @@ private struct LoginScreen: View {
                     Text(why).font(.subheadline).foregroundStyle(Palette.muted)
                     Button("Noch einmal") { page.open() }.buttonStyle(.borderedProminent).padding(.top, 6)
                 case .cutOff:
-                    Text("Die Anmeldung ist abgerissen").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                    Text("An deinem Passwort liegt es nicht: Die Anmeldeseite hat den Anfang der Anmeldung vergessen. Fang noch einmal von vorn an.").font(.subheadline).foregroundStyle(Palette.muted)
+                    Text("Die Anmeldung wurde unterbrochen").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    Text("An deinem Passwort lag es nicht. Starte die Anmeldung neu, und wenn deine Uni einen Code verlangt, nimm einen neuen.").font(.subheadline).foregroundStyle(Palette.muted)
                     Button("Von vorn anfangen") { page.restart() }.buttonStyle(.borderedProminent).padding(.top, 6)
+                    Button("Seite trotzdem zeigen") { page.showAnyway() }.font(.subheadline)
                     DisclosureGroup("Ablauf für die Fehlersuche") {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(page.trace.text).font(.caption.monospaced()).textSelection(.enabled)
@@ -96,7 +103,7 @@ private struct LoginScreen: View {
 /// A login runs over several pages and two servers, and each step counts once. Both servers know the student only by cookies that live
 /// in the memory of WebKit's network process. iOS may end that process as soon as the app is in the background, and that is where a
 /// student goes for the code of the second factor. Then the login server answers "Ungültige Anfrage" to a correct password. So the
-/// browser remembers these cookies for as long as the window is open, and puts back what is missing.
+/// browser remembers these cookies for as long as the window is open, and puts them back when the process has died.
 @MainActor
 @Observable
 final class LoginBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
@@ -107,10 +114,15 @@ final class LoginBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     @ObservationIgnored private let root: String
     @ObservationIgnored private var watching: NSKeyValueObservation?
     @ObservationIgnored private var kept: [HTTPCookie] = []
+    /// Counts the beginnings. What still runs from an earlier one must not bring its cookies into the new one.
+    @ObservationIgnored private var round = 0
+    /// A page with something to fill in, and not one of Moodle's.
+    @ObservationIgnored private var isLoginForm = false
     /// The page that is on the screen.
     @ObservationIgnored private var shown: URL?
     /// Where something was sent that has not been answered yet.
     private var sending: URL?
+    @ObservationIgnored private var sentAt = Date.distantPast
     private(set) var host = ""
     private(set) var isSecure = true
     private(set) var progress = 0.0
@@ -142,18 +154,38 @@ final class LoginBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// "/my/" leads to the login, and back there when it is done.
     func open() {
         problem = nil
-        if let u = URL(string: root + "/my/") { view.load(URLRequest(url: u)) }
+        let round = round
+        Task {
+            await putBackInTime()
+            if round == self.round, let u = URL(string: root + "/my/") { view.load(URLRequest(url: u)) }
+        }
     }
 
     /// Everything the pages have left here goes, otherwise the same dead end could come again.
     func restart() {
         trace.note("von vorn")
-        view.stopLoading()
-        (problem, sending, kept, shown) = (nil, nil, [], nil)
+        forget()
+        let round = round
         Task {
             await view.configuration.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
-            open()
+            if round == self.round { open() }
         }
+    }
+
+    /// The window is gone: nothing of this login may live on in here, or it would come back into the next one.
+    func close() {
+        NotificationCenter.default.removeObserver(self)
+        onLogin = nil
+        forget()
+        if let guardian { Task { [cookieStore] in await cookieStore.deleteCookie(guardian) } }
+    }
+
+    func showAnyway() { problem = nil }
+
+    private func forget() {
+        round += 1
+        view.stopLoading()
+        (problem, sending, kept, shown, isLoginForm) = (nil, nil, [], nil, false)
     }
 
     // MARK: Cookies that outlive the network process
@@ -161,24 +193,34 @@ final class LoginBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     private var cookieStore: WKHTTPCookieStore { view.configuration.websiteDataStore.httpCookieStore }
     private static func key(_ c: HTTPCookie) -> String { [c.name, c.domain, c.path].joined(separator: "|") }
 
-    /// What a page has just left is the truth. On leaving the app it is only added to: should the process be gone already, nothing would be there.
-    private func keep(adding: Bool = false) async {
+    /// A cookie of our own for a server that does not exist. It lives exactly as long as the process: where it is missing, all others were
+    /// lost too, and where it is there, a missing one was taken away by its server and stays away.
+    @ObservationIgnored private let guardian = HTTPCookie(properties: [.name: "faecher", .value: "1", .domain: "waechter.invalid", .path: "/"])
+    private func isAlive(_ cookies: [HTTPCookie]) -> Bool { cookies.contains { $0.domain.hasSuffix("waechter.invalid") } }
+
+    /// What the pages have left so far.
+    private func keep() async {
+        let round = round
         let now = await cookieStore.allCookies()
-        let names = Set(now.map(Self.key))
-        kept = now + (adding ? kept.filter { !names.contains(Self.key($0)) } : [])
+        guard round == self.round else { return }
+        guard isAlive(now) else { return await putBack() }
+        kept = now
     }
 
     private func putBack() async {
-        guard !kept.isEmpty else { return }
-        let t0 = Date.now // NUR DIESER ZWEIG
-        let there = Set(await cookieStore.allCookies().map(Self.key))
-        NSLog("MOODLELOG allCookies %.3f", Date.now.timeIntervalSince(t0)) // NUR DIESER ZWEIG
-        let missing = kept.filter { !there.contains(Self.key($0)) && ($0.expiresDate ?? .distantFuture) > .now }
-        for c in missing {
+        let round = round
+        let now = await cookieStore.allCookies()
+        guard round == self.round, !isAlive(now), let guardian else { return }
+        let there = Set(now.map(Self.key))
+        // Also over one that is there: a page that asks its server again and again may have got a new, empty session meanwhile.
+        // Those with a date are on the disk and have survived.
+        let lost = kept.filter { !isAlive([$0]) && ($0.isSessionOnly || !there.contains(Self.key($0))) && ($0.expiresDate ?? .distantFuture) > .now }
+        for c in lost {
             await cookieStore.setCookie(c)
-            NSLog("MOODLELOG set %@ %.3f", String(c.name.prefix(20)), Date.now.timeIntervalSince(t0)) // NUR DIESER ZWEIG
+            guard round == self.round else { return }
         }
-        if !missing.isEmpty { trace.note("\(missing.count) Cookies fehlten, zurückgelegt") }
+        await cookieStore.setCookie(guardian)
+        if !lost.isEmpty { trace.note("\(lost.count) Cookies waren weg, zurückgelegt") }
     }
 
     /// Whatever WebKit does: nobody's login waits longer than this.
@@ -192,7 +234,7 @@ final class LoginBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
-    @objc private func willLeave() { Task { await keep(adding: true) } }
+    @objc private func willLeave() { Task { await keep() } }
     @objc private func hasLeft() { trace.note("App verlassen") }
     @objc private func isBack() { trace.note("zurück in der App"); Task { await putBack() } }
 
@@ -207,14 +249,27 @@ final class LoginBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard ["https", "http", "about"].contains(action.request.url?.scheme?.lowercased() ?? "") else { return .cancel }
         guard action.targetFrame?.isMainFrame == true else { return .allow }
         let sends = action.request.httpMethod?.uppercased() == "POST"
-        // A second tap, or the return key and a tap. The server would take the second one for a used step.
-        if sends, sending != nil, sending == action.request.url { trace.note("doppelt, nicht gesendet"); return .cancel }
+        // A second tap, or the return key and a tap. The server would take the second one for a used step. Later it can be a server that
+        // sends the same once more to itself.
+        if sends, sending != nil, sending == action.request.url, sentAt.timeIntervalSinceNow > -1.5 { trace.note("doppelt, nicht gesendet"); return .cancel }
         trace.note(LoginTrace.place(action.request.url, method: action.request.httpMethod))
         if sends {
-            sending = action.request.url
+            let now = Date.now
+            (sending, sentAt) = (action.request.url, now)
+            // Otherwise the return key would still send.
+            v.endEditing(true)
             await putBackInTime()
+            letGoIfNothingHappens(now)
         }
         return .allow
+    }
+
+    /// Should WebKit drop what was sent, the page must not stay covered.
+    private func letGoIfNothingHappens(_ sent: Date) {
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            if sent == sentAt, sending != nil, !view.isLoading { sending = nil; trace.note("nichts gesendet") }
+        }
     }
 
     func webView(_ v: WKWebView, decidePolicyFor answer: WKNavigationResponse) async -> WKNavigationResponsePolicy {
@@ -223,7 +278,7 @@ final class LoginBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ v: WKWebView, didCommit navigation: WKNavigation!) {
-        sending = nil
+        (sending, isLoginForm) = (nil, false)
         shown = v.url
         showAddress()
     }
@@ -242,8 +297,8 @@ final class LoginBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ v: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
 
     private func failed(_ error: Error) {
-        // A second submission that was held back also ends here, while the first is still under way.
-        if !view.isLoading { (progress, sending) = (1, nil) }
+        // A second submission that was held back also ends here, while the first is under way or about to be.
+        if !view.isLoading, sentAt.timeIntervalSinceNow < -5 || sending == nil { (progress, sending) = (1, nil) }
         // Replaced by the next page, or a file instead of a page: nothing went wrong.
         let e = error as NSError
         if e.code == NSURLErrorCancelled || e.domain == "WebKitErrorDomain" { return }
@@ -262,17 +317,28 @@ final class LoginBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
-    /// A link that wants a new window: on the login server it is help or an imprint and must not replace the login. In Moodle it can be the way to the login.
+    /// A link that wants a new window: beside a login form it is help or an imprint, and must not replace what is filled in. Elsewhere it can be the way to the login.
     func webView(_ v: WKWebView, createWebViewWith c: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard action.targetFrame == nil, let url = action.request.url else { return nil }
-        if action.navigationType == .linkActivated, v.url?.host?.lowercased() != URL(string: root)?.host?.lowercased(), ["https", "http"].contains(url.scheme?.lowercased() ?? "") { UIApplication.shared.open(url) } else { v.load(action.request) }
+        if isLoginForm, action.navigationType == .linkActivated, ["https", "http"].contains(url.scheme?.lowercased() ?? "") { UIApplication.shared.open(url) } else { v.load(action.request) }
         return nil
     }
 
+    /// Looks at the headings and at whether there is something to fill in, not at what is filled in.
     private func lookForDeadEnd() async {
-        let script = "(function () { var t = [document.title]; document.querySelectorAll('h1,h2,h3,h4,strong,b').forEach(function (e) { t.push(e.textContent) }); return [t.join(' ').slice(0, 2000), document.querySelector('input[type=password]') || (window.M && M.cfg) ? 'goes on' : ''] })()"
-        guard let said = try? await view.evaluateJavaScript(script) as? [String], said.count == 2, said[1].isEmpty, LoginTrace.isDeadEnd(said[0]) else { return }
-        trace.note("abgerissen")
+        let script = """
+        (function () {
+          var seen = function (e) { return e.getClientRects().length > 0 }, t = [document.title];
+          document.querySelectorAll('h1,h2,h3,h4').forEach(function (e) { if (seen(e)) t.push(e.textContent) });
+          var form = Array.from(document.querySelectorAll('input:not([type=hidden]),select')).some(seen);
+          return [t.join(' ').slice(0, 2000), window.M && M.cfg ? 'moodle' : form ? 'form' : ''];
+        })()
+        """
+        let round = round
+        guard let said = try? await view.evaluateJavaScript(script) as? [String], said.count == 2, round == self.round else { return }
+        isLoginForm = said[1] == "form"
+        guard said[1].isEmpty, LoginTrace.isDeadEnd(said[0]) else { return }
+        trace.note("unterbrochen")
         problem = .cutOff
     }
 

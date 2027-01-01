@@ -16,7 +16,6 @@ public struct LoginTrace: Sendable {
     public var text: String { lines.joined(separator: "\n") }
 
     public mutating func note(_ what: String, at now: Date = .now) {
-        NSLog("%@", ("MOODLELOG trace " + what) as NSString) // NUR DIESER ZWEIG
         lines.append(clock.string(from: now) + " " + what)
         if lines.count > 24 { lines.removeFirst(lines.count - 24) }
     }
@@ -24,7 +23,9 @@ public struct LoginTrace: Sendable {
     /// "POST login.tum.de …/SSO e1s2"
     public static func place(_ url: URL?, method: String? = nil) -> String {
         guard let url else { return "?" }
-        let path = url.path.split(separator: "/").last.map { "/" + $0.prefix(24) } ?? "/"
+        // "SSO;jsessionid=…", and some servers put whole keys into the path.
+        let last = url.path.split(separator: "/").last.map { String($0.prefix { $0 != ";" }) } ?? ""
+        let path = "/" + (last.count > 24 || last.count > 12 && last.contains(where: \.isNumber) ? "…" : last)
         let step = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "execution" }?.value
         // A step is called "e1s2". Anything longer could be a secret of another kind of server.
         let short = step.flatMap { $0.range(of: "^e[0-9]{1,4}s[0-9]{1,4}$", options: .regularExpression) == nil ? nil : " " + $0 } ?? ""
