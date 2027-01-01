@@ -97,9 +97,9 @@ struct DeskView: View {
     @State private var draggedPanel: CGFloat?
     @State private var isPicking = false
     @State private var detent = PresentationDetent.medium
-    @AppStorage("assistent.breite") private var panelWidth = 360.0
+    @AppStorage("assistentBreite") private var panelWidth = 360.0
     /// Who works with the assistant beside the file finds it there in the next one too (iPad).
-    @AppStorage("assistent.offen") private var staysOpen = false
+    @AppStorage("assistentOffen") private var staysOpen = false
 
     private static let leastFile: CGFloat = 330, leastPanel: CGFloat = 310, mostPanel: CGFloat = 560
 
@@ -111,7 +111,7 @@ struct DeskView: View {
         case .questions(let id): panel = .subject(id)
         case .assistant: panel = .file(first.id)
         case nil:
-            if UIDevice.current.userInterfaceIdiom == .pad, UserDefaults.standard.bool(forKey: "assistent.offen") { panel = .file(first.id) }
+            if UIDevice.current.userInterfaceIdiom == .pad, UserDefaults.standard.bool(forKey: "assistentOffen") { panel = .file(first.id) }
         }
         _files = State(initialValue: files)
         _panel = State(initialValue: panel)

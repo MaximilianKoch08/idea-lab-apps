@@ -15,7 +15,7 @@ struct FilesView: View {
     @State private var isTarget = false
     @State private var showTrash = false
     /// The same for every subject, and kept.
-    @AppStorage("dateien.sortierung") private var sort = FileSort.date
+    @AppStorage("dateienSortierung") private var sort = FileSort.date
 
     private var deleted: [TrashedNote] { store.data.trash.filter { $0.note.subjectID == subject.id } }
 

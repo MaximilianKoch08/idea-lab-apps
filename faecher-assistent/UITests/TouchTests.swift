@@ -6,10 +6,11 @@ final class TouchTests: XCTestCase {
 
     override func setUp() { continueAfterFailure = false }
 
-    private func launch(_ scene: String, finger: Int = 2, _ more: [String] = []) {
+    private func launch(_ scene: String, finger: Int? = 2, _ more: [String] = []) {
         app = XCUIApplication()
-        // 1: finger and Pencil write, 2: only the Pencil, a finger scrolls.
-        app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-screenshotScene", scene, "-heft.finger", "\(finger)", "-assistent.offen", "NO"] + more
+        // 1: finger and Pencil write, 2: only the Pencil, a finger scrolls. What is given here can't be changed by tapping.
+        app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-screenshotScene", scene, "-assistentOffen", "NO"] + more
+        if let finger { app.launchArguments += ["-heftFinger", "\(finger)"] }
         app.launch()
     }
 
@@ -145,13 +146,19 @@ final class TouchTests: XCTestCase {
         app.buttons["Neuer Chat"].tap()
         ask("Wie lautet die Kettenregel?")
         wait("another file of the subject helps", seconds: 30) { app.buttons.containing(NSPredicate(format: "label CONTAINS 'Kettenregel'")).firstMatch.exists }
+        app.buttons["Weitere Dateien: Mathe LK"].tap()
+        app.buttons["Nur diese Datei"].tap()
+        wait("only this file") { app.buttons["Weitere Dateien: keine"].exists }
+        app.buttons["Weitere Dateien: keine"].tap()
+        app.buttons["Auch andere Dateien zu Mathe LK"].tap()
+        wait("and the others again") { app.buttons["Weitere Dateien: Mathe LK"].exists }
         app.buttons.matching(identifier: "Assistent schließen").firstMatch.tap()
         wait("the page gets its room back") { canvas.frame.width > whole - 10 }
     }
 
     /// Out of sight for the assistant and back: what was typed meanwhile is still there.
     func testTypedTextStaysWhenTheAssistantNeedsTheRoom() {
-        launch("notizdaneben", ["-assistent.breite", "500"])
+        launch("notizdaneben", ["-assistentBreite", "500"])
         let text = app.textViews.containing(NSPredicate(format: "value CONTAINS 'Hauptfiguren'")).firstMatch
         XCTAssertTrue(text.waitForExistence(timeout: 20))
         text.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.95)).tap()
@@ -184,6 +191,42 @@ final class TouchTests: XCTestCase {
         }
     }
 
+    /// Choices that are kept change the screen at once, not only after the next start.
+    func testKeptChoicesTakeEffect() {
+        launch("dateien")
+        let sort = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sortiert nach'")).firstMatch
+        wait("the files are there", seconds: 20) { sort.exists }
+        for name in ["Name", "Typ", "Datum"] {
+            sort.tap()
+            app.buttons[name].firstMatch.tap()
+            wait("sorted by \(name)") { sort.label == "Sortiert nach \(name)" }
+        }
+        launch("heft", finger: nil)
+        XCTAssertTrue(canvas.waitForExistence(timeout: 20))
+        wait("the example's strokes are there") { strokes() > 10 }
+        let before = strokes()
+        func draw() {
+            canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.7)).press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.7)))
+        }
+        func finger() {
+            app.buttons["Stift"].tap()
+            app.buttons["Stift"].tap()
+            let writes = app.switches["Mit dem Finger schreiben"].firstMatch
+            wait("the pen's options are open") { writes.exists }
+            writes.switches.firstMatch.exists ? writes.switches.firstMatch.tap() : writes.tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
+            wait("and closed") { !writes.exists }
+        }
+        finger()
+        draw()
+        wait("now the finger writes") { strokes() == before + 1 }
+        app.buttons["Rückgängig"].tap()
+        finger()
+        draw()
+        sleep(1)
+        XCTAssertEqual(strokes(), before, "and now it scrolls again")
+    }
+
     /// The switch above the plan: one day is one column, a week has five, with and without a timetable.
     func testDayAndWeekDiffer() {
         for scene in ["deadlines", "leerwoche"] {
@@ -196,6 +239,15 @@ final class TouchTests: XCTestCase {
             wait("the next day (\(scene))") { free.count == 1 && label("Freitag, 11. Dezember, Morgen") }
             app.buttons["Woche"].tap()
             wait("and back to the week (\(scene))") { free.count == 5 && label("KW 50") }
+            app.buttons["Liste"].tap()
+            wait("the list has no hours (\(scene))") { free.count == 0 }
+            app.buttons["Woche"].tap()
+            wait("the week again (\(scene))") { free.count == 5 }
+            if scene == "leerwoche" {
+                wait("it says how to begin") { label("Noch kein Stundenplan") }
+                app.buttons["Hinweis schließen"].tap()
+                wait("until that is closed") { !label("Noch kein Stundenplan") }
+            }
         }
     }
 

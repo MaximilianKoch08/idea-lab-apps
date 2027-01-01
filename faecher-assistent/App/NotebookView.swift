@@ -151,7 +151,7 @@ struct NotebookView: View {
     @State private var showPenOptions = UserDefaults.standard.string(forKey: "screenshotScene") == "heftstift"
 
     /// A finger scrolls, unless it was switched to writing (1). 0: never chosen, 2: chosen, or an Apple Pencil was here.
-    @AppStorage("heft.finger") private var finger = 0
+    @AppStorage("heftFinger") private var finger = 0
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     private var fingerWrites: Bool { finger == 1 }
 

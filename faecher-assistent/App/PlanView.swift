@@ -48,7 +48,7 @@ struct PlanView: View {
     @State private var sheet: PlanSheet?
     /// Which way the last step went, for the movement.
     @State private var goesForward = true
-    @AppStorage("plan.hinweis.zu") private var hintClosed = false
+    @AppStorage("planHinweisZu") private var hintClosed = false
     @ScaledMetric(relativeTo: .caption) private var leastHour: CGFloat = 58
     /// Room for the hours: on a big screen they share all of it.
     @State private var room: CGFloat = 0
@@ -203,22 +203,25 @@ struct PlanView: View {
 
     /// "Donnerstag, 10. Dezember", and what it holds.
     private func dayTitle(_ d: DayPlan) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 ViewThatFits(in: .horizontal) {
                     Text(title([d]))
                     Text(title([d], short: true))
                     Text(title([d], short: true)).minimumScaleFactor(0.6)
                 }
                 .font(.system(.title2, design: .serif).weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
-                Text(summary(d)).font(.subheadline).foregroundStyle(Palette.muted)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(title([d]) + ", " + summary(d)).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                reminders
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(title([d]) + ", " + summary(d)).accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 4)
-            reminders
+            Text(summary(d)).font(.subheadline).foregroundStyle(Palette.muted)
+                .lineLimit(textSize.isAccessibilitySize ? 3 : 1).minimumScaleFactor(0.8)
+                .padding(.trailing, 16)
+                .accessibilityHidden(true)
         }
-        .padding(.leading, 16).padding(.top, 10).padding(.bottom, 8)
+        .padding(.leading, 16).padding(.top, 8).padding(.bottom, 8)
     }
 
     /// "Heute · 4 Stunden, 7:45–15:30 · 1 fällig"
@@ -593,14 +596,14 @@ struct NewEntryView: View {
     @State private var lesson: Lesson
     @State private var deadline: Deadline
     /// The next one is probably of the same kind, and a lesson as long as the last one.
-    @AppStorage("plan.art") private var lastKind = Kind.lesson
-    @AppStorage("plan.dauer") private var length = 90
+    @AppStorage("planArt") private var lastKind = Kind.lesson
+    @AppStorage("planDauer") private var length = 90
 
     /// `only`: from the list, where lessons don't show.
     init(day: Date, minute: Int, only: Kind? = nil) {
         self.day = day
-        let cal = Schedule.germanCalendar(), length = UserDefaults.standard.object(forKey: "plan.dauer") as? Int ?? 90
-        _kind = State(initialValue: only ?? UserDefaults.standard.string(forKey: "plan.art").flatMap(Kind.init) ?? .lesson)
+        let cal = Schedule.germanCalendar(), length = UserDefaults.standard.object(forKey: "planDauer") as? Int ?? 90
+        _kind = State(initialValue: only ?? UserDefaults.standard.string(forKey: "planArt").flatMap(Kind.init) ?? .lesson)
         _lesson = State(initialValue: Lesson(subjectID: nil, weekday: Timetable.weekday(day, cal), start: minute, end: min(minute + length, 24 * 60 - 1)))
         let at = cal.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: day) ?? day
         _deadline = State(initialValue: Deadline(subjectID: nil, title: "", kind: only == nil ? .sonstiges : .abgabe, due: at, end: only == nil ? at.addingTimeInterval(3600) : nil))

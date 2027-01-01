@@ -27,6 +27,8 @@ jobs:
     container: swift:6.0-noble
     steps:
       - uses: actions/checkout@v4
+      - name: No dots in the names of kept settings (the screen would not hear of changes)
+        run: "! grep -rnE '@(App|Scene)Storage\\(\"[^\"]*\\.' App Widget"
       - name: Core tests (Swift, Linux)
         run: cd Core && swift test
 

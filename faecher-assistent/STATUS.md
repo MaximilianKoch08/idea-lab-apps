@@ -456,6 +456,11 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
   - `schemaVersion` 8.
   - Fresh critic, 20 findings; all taken up except those under Next.
 
+- 1 Jan 2027 (run 18): Max saw no difference between "Tag" and "Woche". The switch worked, but with an empty timetable both showed Mo–So
+  above an empty grid. Now a day has its week on a card to choose from, a title with what it holds, and a word when it is empty; a week has
+  visible columns from the names down. New touch test `testDayAndWeekDiffer` taps the switch, with and without a timetable: before,
+  only launch arguments had switched it.
+
 ## Critic verdict (run 17, before fixes)
 "Not to testers yet: it shows wrong or missing exams and lessons, which is what a student trusts this tab for. The week view reads like
 Untis but calmer, and the panel says honestly what it has in front of it."
