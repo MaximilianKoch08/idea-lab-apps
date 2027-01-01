@@ -55,6 +55,8 @@ public struct AppData: Codable, Equatable, Sendable {
     public var secondCalendarURL: String?
     /// When the second link was last loaded. `lastImport` is the first one's.
     public var secondImport: Date?
+    /// The student's Moodle, once connected.
+    public var moodle: MoodleLink?
 
     /// Version of the file format, written into every save. Files from before it existed count as 1. Raise it
     /// whenever an older build would lose the student's data on save (a new enum case, a field holding data it
@@ -62,13 +64,14 @@ public struct AppData: Codable, Equatable, Sendable {
     /// `bundesland` (run 8): an older build only drops the choice, so the Halbjahre show generic names again and
     /// every grade keeps its slot; a read-only app would be worse.
     /// 3: `ReplyOrigin.notesAfterModelError` (26 Dec); an older build would drop those answers.
+    /// 9: Moodle: courses, and which files came from there (1 Jan).
     /// 8: the timetable, ends of exams, the file a question was asked beside (1 Jan).
     /// 7: answers of a strong model (`ReplyOrigin.cloud`), other readings of handwriting (`NotebookPage.guesses`) (31 Dec).
     /// 6: several conversations per subject (`ChatMessage.chat`) and a chat over all subjects (31 Dec).
     /// 5: pictures on pages, "Zuletzt gelöscht", other files (`NoteSource.file`), what the assistant may read (30 Dec).
     /// 4: notebooks and text formatting (`Note.notebook`, `Note.format`, `NoteSource.notebook`, 29 Dec); an older
     /// build would drop the pages and the formatting.
-    public static let schemaVersion = 8
+    public static let schemaVersion = 9
 
     public init(subjects: [Subject] = [], deadlines: [Deadline] = [], notes: [Note] = [], messages: [ChatMessage] = [],
                 calendarURL: String? = nil, lastImport: Date? = nil, lastSeenFeed: Date? = nil,
@@ -92,7 +95,7 @@ public struct AppData: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion, subjects, deadlines, notes, messages, calendarURL, lastImport, lastSeenFeed, allowance, grades
-        case answersWithAppleModel, bundesland, trash, lessons, calendarLessons, lessonNames, secondCalendarURL, secondImport
+        case answersWithAppleModel, bundesland, trash, lessons, calendarLessons, lessonNames, secondCalendarURL, secondImport, moodle
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -108,6 +111,7 @@ public struct AppData: Codable, Equatable, Sendable {
         if !lessonNames.isEmpty { try c.encode(lessonNames, forKey: .lessonNames) }
         try c.encodeIfPresent(secondCalendarURL, forKey: .secondCalendarURL)
         try c.encodeIfPresent(secondImport, forKey: .secondImport)
+        try c.encodeIfPresent(moodle, forKey: .moodle)
         try c.encodeIfPresent(calendarURL, forKey: .calendarURL)
         try c.encodeIfPresent(lastImport, forKey: .lastImport)
         try c.encodeIfPresent(lastSeenFeed, forKey: .lastSeenFeed)
@@ -146,6 +150,7 @@ public struct AppData: Codable, Equatable, Sendable {
         calendarURL = try? c.decodeIfPresent(String.self, forKey: .calendarURL)
         lastImport = try? c.decodeIfPresent(Date.self, forKey: .lastImport)
         secondImport = try? c.decodeIfPresent(Date.self, forKey: .secondImport)
+        moodle = try? c.decodeIfPresent(MoodleLink.self, forKey: .moodle)
         // Until version 7 there was one link. A timetable belongs into the second, where its lessons count.
         if let link = calendarURL?.lowercased(), secondCalendarURL == nil, ((try? c.decodeIfPresent(Int.self, forKey: .schemaVersion)) ?? 1) < 8,
            ["webuntis", "untis.at", "campus.tum", "tumonline", "campusonline"].contains(where: link.contains) {
@@ -179,6 +184,18 @@ public struct AppData: Codable, Equatable, Sendable {
         messages.removeAll { $0.subjectID == id }
         grades.removeAll { $0.subjectID == id }
         for i in deadlines.indices where deadlines[i].subjectID == id { deadlines[i].subjectID = nil }
+        forgetMoodleFiles(of: id)
+    }
+
+    /// The subject is gone with its files: its courses are no longer loaded, and if they are chosen again the files come back.
+    private mutating func forgetMoodleFiles(of subject: UUID) {
+        guard var link = moodle else { return }
+        let courses = Set(link.courses.filter { $0.subjectID == subject }.map(\.id)), left = Set(notes.map(\.id) + trash.map(\.note.id))
+        for i in link.courses.indices where courses.contains(link.courses[i].id) { (link.courses[i].subjectID, link.courses[i].hint) = (nil, nil) }
+        for i in link.courses.indices where link.courses[i].lastSubject == subject { link.courses[i].lastSubject = nil }
+        link.remembered = link.remembered.filter { $0.value != subject }
+        link.files.removeAll { courses.contains($0.course) && $0.note.map { !left.contains($0) } ?? true }
+        moodle = link
     }
 
     /// Deletes one conversation from the history.
@@ -285,7 +302,14 @@ public enum FeedBuilder {
                                   detail: "\(name(d.subjectID)) · \(d.kind.label) · \(schedule.shortDate(d))",
                                   date: d.addedAt, deadlineID: d.id))
         }
-        for n in data.notes where n.addedAt > since {
+        // A course brings many files at once: one row for each subject, not one for each file.
+        var fromMoodle: [UUID: [Note]] = [:]
+        for n in data.notes where n.addedAt > since && n.moodleCourse != nil { fromMoodle[n.subjectID, default: []].append(n) }
+        for (subject, notes) in fromMoodle where notes.count > 2 {
+            fresh.append(FeedItem(id: "m-\(subject)", kind: .noteAdded, subjectID: subject, title: "\(notes.count) neue Dateien aus Moodle",
+                                  detail: name(subject), date: notes.map(\.addedAt).max()!))
+        }
+        for n in data.notes where n.addedAt > since && (n.moodleCourse == nil || fromMoodle[n.subjectID]!.count <= 2) {
             fresh.append(FeedItem(id: "n-\(n.id)", kind: .noteAdded, subjectID: n.subjectID, title: n.title,
                                   detail: "\(name(n.subjectID)) · neu", date: n.addedAt, noteID: n.id))
         }

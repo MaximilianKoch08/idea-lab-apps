@@ -12,6 +12,15 @@ struct ImportView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if store.moodle == nil {
+                    Section {
+                        Button {
+                            dismiss()
+                            Task { try? await Task.sleep(for: .milliseconds(600)); store.showsMoodle = true }
+                        } label: { Label("Bei Moodle anmelden", systemImage: "person.badge.key").fontWeight(.semibold) }
+                            .disabled(store.isReadOnly || store.isSample)
+                    } footer: { Text("Am einfachsten: Einmal anmelden, dann kommen Abgaben und Dateien von selbst. Oder füge unten nur den Link des Kalenders ein.") }
+                }
                 CalendarLinkSection(feed: .first, title: "Moodle", hint: "Abgaben, Tests und Klausuren.")
                 CalendarLinkSection(feed: .second, title: "Stundenplan", hint: "Aus WebUntis oder vom Kalender deiner Uni, zum Beispiel TUMonline. Stunden erscheinen in „Termine“ zu ihrer Uhrzeit, auch Ausfälle und andere Räume.")
                 if let msg = store.importMessage {

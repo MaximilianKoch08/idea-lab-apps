@@ -21,8 +21,11 @@ final class InkStore {
     private(set) var revisions: [UUID: Int] = [:]
     @ObservationIgnored private var drawings: [UUID: PKDrawing] = [:]
     @ObservationIgnored private var unsaved: [UUID: UUID] = [:]   // page → note
+    /// PDFs that are not on the disk (the example).
     @ObservationIgnored private var documents: [UUID: PDFDocument] = [:]
-    @ObservationIgnored private var printers: [UUID: PDFPrinter] = [:]
+    /// The last few that were used. Two hundred scripts at once would not fit into the memory.
+    @ObservationIgnored private let recent: NSCache<NSUUID, PDFDocument> = { let c = NSCache<NSUUID, PDFDocument>(); c.countLimit = 6; return c }()
+    @ObservationIgnored private let printers: NSCache<NSUUID, PDFPrinter> = { let c = NSCache<NSUUID, PDFPrinter>(); c.countLimit = 16; return c }()
     /// Files of the example, "<note>/<name>".
     @ObservationIgnored private var memory: [String: Data] = [:]
     /// Which pages have an ink file, and how big. Read once per notebook.
@@ -175,7 +178,8 @@ final class InkStore {
     func removeFolder(_ note: UUID, persist: Bool) {
         for (page, n) in unsaved where n == note { unsaved[page] = nil }
         documents[note] = nil
-        printers[note] = nil
+        recent.removeObject(forKey: note as NSUUID)
+        printers.removeObject(forKey: note as NSUUID)
         inkFiles[note] = nil
         memory = memory.filter { !$0.key.hasPrefix(note.uuidString) }
         if persist, let f = folder(note) { disk.remove(f, turn: disk.turn()) }
@@ -186,7 +190,8 @@ final class InkStore {
         drawings = [:]
         unsaved = [:]
         documents = [:]
-        printers = [:]
+        recent.removeAllObjects()
+        printers.removeAllObjects()
         inkFiles = [:]
         memory = [:]
         prints.removeAllObjects()
@@ -252,15 +257,15 @@ final class InkStore {
     func setPDF(_ data: Data, document: PDFDocument, note: UUID, persist: Bool) throws {
         if persist, let folder = folder(note) {
             try disk.write(data, to: folder.appendingPathComponent("vorlage.pdf"), turn: disk.turn())
-        }
-        documents[note] = document
+            recent.setObject(document, forKey: note as NSUUID)
+        } else { documents[note] = document }
     }
 
     func pdf(note: UUID) -> PDFDocument? {
-        if let d = documents[note] { return d }
-        guard let url = folder(note)?.appendingPathComponent("vorlage.pdf"), let raw = try? Data(contentsOf: url),
+        if let d = documents[note] ?? recent.object(forKey: note as NSUUID) { return d }
+        guard let url = folder(note)?.appendingPathComponent("vorlage.pdf"), let raw = try? Data(contentsOf: url, options: .mappedIfSafe),
               let d = PDFDocument(data: raw) else { return nil }
-        documents[note] = d
+        recent.setObject(d, forKey: note as NSUUID)
         return d
     }
 
@@ -280,9 +285,13 @@ final class InkStore {
     func print(_ page: NotebookPage, note: UUID, scale: CGFloat, area: CGRect? = nil) async -> UIImage? {
         guard let index = page.pdfPage else { return nil }
         if area == nil, let ready = cachedPrint(page, scale: scale) { return ready }
-        if printers[note] == nil, let data = pdfData(note: note) { printers[note] = PDFPrinter(data) }
+        var printer = printers.object(forKey: note as NSUUID)
+        if printer == nil, let data = pdfData(note: note) {
+            printer = PDFPrinter(data)
+            printers.setObject(printer!, forKey: note as NSUUID)
+        }
         let size = CGSize(width: page.width, height: page.height)
-        let image = await printers[note]?.image(index, size: size, area: area, scale: scale)
+        let image = await printer?.image(index, size: size, area: area, scale: scale)
         if area == nil, let image {
             prints.setObject(image, forKey: key(page, scale), cost: Int(size.width * scale * size.height * scale * 4))
         }

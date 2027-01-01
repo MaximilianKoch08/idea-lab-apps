@@ -26,9 +26,12 @@ struct SubjectsView: View {
                 SearchHits(query: query, notes: store.data.notes, showsSubject: true) { n, page in store.open(n, page: page) }
                 FoundDeadlines(query: query)
               } else {
+                if !store.isSample || store.moodle != nil { Section { MoodleRow().listRowBackground(Palette.card) } }
                 if store.data.subjects.isEmpty {
                     ContentUnavailableView {
                         Label("Noch keine Fächer", systemImage: "books.vertical")
+                    } description: {
+                        Text("Leg sie selbst an, oder verbinde Moodle: Dann werden deine Kurse zu Fächern.")
                     } actions: {
                         Button("Fach anlegen") { showAdd = true }
                     }
@@ -48,9 +51,10 @@ struct SubjectsView: View {
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(selected == s.id && width == .regular ? .isSelected : [])
                         .listRowBackground(selected == s.id && width == .regular ? Palette.rule : Palette.card)
-                }
-                .onDelete { idx in
-                    pendingDelete = idx.first.map { store.data.subjects[$0] }
+                        // Asks first, so the row must stay until then (see `FilesView.row`).
+                        .swipeActions(edge: .trailing) {
+                            if !store.isReadOnly { Button { pendingDelete = s } label: { Label("Löschen", systemImage: "trash") }.tint(Palette.alert) }
+                        }
                 }
               }
             }
@@ -81,6 +85,9 @@ struct SubjectsView: View {
             .onAppear { selectFirst() }
             .onChange(of: width) { selectFirst() }
             .onChange(of: store.data.subjects.map(\.id)) { selectFirst() }
+            .onChange(of: store.requestedFiles, initial: true) { _, id in
+                if let id, store.data.subject(id) != nil { (query, selected, column) = ("", id, .detail) }
+            }
         } detail: {
             NavigationStack { detail }
         }
@@ -303,6 +310,9 @@ struct SubjectDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbarContent }
             .modifier(FileImport(subject: subject, request: $importRequest, incoming: $incoming))
+            .onChange(of: store.requestedFiles, initial: true) { _, id in
+                if id == subject.id { part = .dateien; store.requestedFiles = nil }
+            }
             .modifier(sheets)
     }
 

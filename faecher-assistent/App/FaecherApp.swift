@@ -18,6 +18,10 @@ struct FaecherApp: App {
             let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 16, minute: 20))!
             _store = State(initialValue: Store(sample: true, fixedNow: now))
         } else {
+            #if DEBUG
+            // Touch tests with the real store: nothing but these subjects.
+            if let i = args.firstIndex(of: "-nurFaecher"), i + 1 < args.count { ScreenshotScenes.startOver(args[i + 1]) }
+            #endif
             let store = Store()
             _store = State(initialValue: store)
             BackgroundRefresh.store = store
@@ -72,7 +76,7 @@ struct RootView: View {
         switch scene {
         case "chat", "ask", "heftfrage", "ki", "kieinstellungen": return .fragen
         case "grades": return .noten
-        case nil, "subjects", "suche": return nil
+        case nil, "subjects", "suche", "moodle", "moodlefertig": return nil
         default: return .dateien
         }
     }
@@ -89,13 +93,14 @@ struct RootView: View {
             store.deleteForGood()
             store.readPendingPages()
             await store.refreshCalendarIfDue()
+            store.refreshMoodleIfDue()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { store.savePending() }
             if phase == .background, store.fixedNow == nil { BackgroundRefresh.schedule() }
             guard phase == .active else { return }
             store.reloadIfNeeded()
-            Task { await store.refreshCalendarIfDue() }
+            Task { await store.refreshCalendarIfDue(); store.refreshMoodleIfDue() }
             store.publishWidgetSnapshot()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
@@ -108,6 +113,8 @@ struct RootView: View {
         }
         .noteViewer(Binding(get: { store.openNote }, set: { store.openNote = $0 }), beside: store.openBeside,
                     startZoom: noteScene == "heftzoom" ? 2.6 : noteScene == "heftpdf" ? 2.2 : nil)
+        .sheet(isPresented: Binding(get: { store.showsMoodle }, set: { store.showsMoodle = $0 })) { MoodleView() }
+        .onChange(of: store.requestedFiles) { _, id in if id != nil { selection = .subjects } }
         .sheet(item: $incoming) { file in
             SubjectPicker(file: file) { subject in
                 incoming = nil

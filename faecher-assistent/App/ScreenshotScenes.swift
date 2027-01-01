@@ -7,6 +7,42 @@ import FaecherCore
 /// What the screenshots on CI show, set up with the example's data. Debug builds only.
 @MainActor
 enum ScreenshotScenes {
+    /// Simulator only: throws away what the app has saved and begins with these subjects.
+    static func startOver(_ subjects: String) {
+        #if targetEnvironment(simulator)
+        let dir = URL.applicationSupportDirectory
+        for name in ["faecher.json", "Hefte"] { try? FileManager.default.removeItem(at: dir.appending(path: name)) }
+        MoodleLogin.remove()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let names = subjects.split(separator: ",").map(String.init)
+        try? AppData(subjects: names.enumerated().map { Subject(name: $1, colorIndex: $0) }, lastSeenFeed: Date()).encoded().write(to: dir.appending(path: "faecher.json"))
+        #endif
+    }
+
+    private static func moodle(_ store: Store, done: Bool) {
+        store.data.subjects = ["Mathe", "Physik", "Chemie", "Technische Mechanik", "Elektro Technik", "CAX"].enumerated().map { Subject(name: $1, colorIndex: $0) }
+        store.data.moodle = MoodleLink(root: "https://www.moodle.tum.de")
+        store.data.takeCourses([
+            MoodleCourse(id: 1, name: "Mathematik 1 (MSE) [MA9411] (WiSe 2026/27)", short: "MA9411 W26"), MoodleCourse(id: 2, name: "Technische Mechanik I: Statik", short: "TM1 W26"),
+            MoodleCourse(id: 3, name: "Grundlagen der Elektrotechnik & Elektronik", short: "EI-GET"), MoodleCourse(id: 4, name: "Computer Aided Design and Production", short: "CAD W26"),
+            MoodleCourse(id: 5, name: "Fachschaft MSE: Infos für Erstis", short: "FS-MSE"), MoodleCourse(id: 6, name: "Vorkurs Mathematik (SoSe 2026)", short: "VK S26", isRunning: false),
+        ], now: store.now)
+        store.data.assignCourse(4, to: store.data.subjects[5].id, hint: .model)
+        if done {
+            store.data.moodle?.isSetUp = true
+            store.data.moodle?.lastSync = store.now.addingTimeInterval(-7200)
+            for (i, name) in ["Blatt 1", "Blatt 2", "Blatt 3", "Vorlesung 1", "Vorlesung 2"].enumerated() {
+                guard let n = store.addNotebook(subject: store.data.subjects[0].id, pdf: SelfTest.worksheet(pages: 1), title: name, course: 1) else { continue }
+                store.data.settle(MoodleFile(id: "m\(i)", course: 1, name: name + ".pdf", title: name, url: "u", state: .taken, checked: store.now, note: n.id))
+            }
+            for (i, name) in ["Aufzeichnung_01.mp4", "Matlab.zip"].enumerated() { store.data.settle(MoodleFile(id: "x\(i)", course: 1, name: name, title: name, url: "u", state: .otherKind, checked: store.now)) }
+            store.moodleMessage = "5 neue Dateien."
+            store.data.settle(MoodleFile(id: "l1", course: 1, name: "Forum auf Sync+Share", title: "Forum", url: "https://www.moodle.tum.de/mod/url/view.php?id=1", state: .link, checked: store.now))
+            store.data.takeCourses((store.data.moodle?.courses ?? []) + [MoodleCourse(id: 9, name: "Experimentalphysik für MSE", short: "PH W26")], now: store.now)
+        }
+        store.showsMoodle = true
+    }
+
     static func run(_ scene: String, _ store: Store) async {
         guard let first = store.data.subjects.first else { return }
         let heft = store.data.notes.first { $0.isNotebook }
@@ -19,6 +55,8 @@ enum ScreenshotScenes {
         case "wordseiten":
             await word(store, first.id)
             if let n = store.data.notes.last(where: { $0.source == .file }), let url = store.ink.temporaryCopy(of: n.fileName!, note: n.id, title: n.title), let made = await store.addPages(from: n.id, at: url) { store.open(made) }
+        case "moodle": moodle(store, done: false)
+        case "moodlefertig": moodle(store, done: true)
         case "suche": _ = store.addNotebook(subject: first.id, pdf: SelfTest.worksheet(pages: 4), title: "Übungsblatt Tangenten")
         case "ohneplan": store.data.lessons = []
         case "leertag", "leerwoche": (store.data.lessons, store.data.deadlines) = ([], [])

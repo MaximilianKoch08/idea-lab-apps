@@ -164,7 +164,7 @@ struct StrongModelSection: View {
         guard let picked else {
             return "Antwortet viel besser als Apple Intelligence und versteht auch Zeichnungen und Handschrift. Du brauchst einen eigenen API-Schlüssel mit Guthaben, jede Antwort kostet etwas."
         }
-        var s = "An \(picked.company) gehen: deine Frage, der Chat davor, die Namen der freigegebenen Dateien, die Seiten, die das Modell davon öffnet, neben einer offenen Datei deren Text, deine offenen Termine und der Stundenplan der nächsten Tage. Gesperrte Dateien nicht, auch keine Antworten daraus. Der Schlüssel bleibt im Schlüsselbund dieses Geräts."
+        var s = "An \(picked.company) gehen: deine Frage, der Chat davor, die Namen der freigegebenen Dateien, die Seiten, die das Modell davon öffnet, neben einer offenen Datei deren Text, deine offenen Termine und der Stundenplan der nächsten Tage. Verbindest du Moodle, auch die Namen deiner Kurse. Gesperrte Dateien nicht, auch keine Antworten daraus. Der Schlüssel bleibt im Schlüsselbund dieses Geräts."
         if !isOn, let now = store.cloud.model { s += " Bis dahin antwortet weiter \(now.name)." }
         return s
     }

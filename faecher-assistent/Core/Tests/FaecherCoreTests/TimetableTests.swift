@@ -162,7 +162,7 @@ final class TimetableTests: XCTestCase {
     func testAnOldTimetableLinkMoves() throws {
         var a = AppData(subjects: [ma], calendarURL: "https://nessa.webuntis.com/WebUntis/Ical.do?school=x")
         a.deadlines = [Deadline(subjectID: nil, title: "Klausur", kind: .klausur, due: date(20), source: .calendar, externalID: "1")]
-        let old = String(decoding: a.encoded(), as: UTF8.self).replacingOccurrences(of: "\"schemaVersion\":8", with: "\"schemaVersion\":7")
+        let old = String(decoding: a.encoded(), as: UTF8.self).replacingOccurrences(of: "\"schemaVersion\":\(AppData.schemaVersion)", with: "\"schemaVersion\":7")
         let new = try AppData.decode(Data(old.utf8))
         XCTAssertNil(new.calendarURL)
         XCTAssertEqual(new.secondCalendarURL, a.calendarURL)

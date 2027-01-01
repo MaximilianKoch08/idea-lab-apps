@@ -29,6 +29,19 @@ enum AppleModel {
         #endif
         return nil
     }
+
+    /// Which Moodle course is which subject, for names the app itself does not recognise. Empty when the model can't say.
+    static func matchCourses(_ courses: [MoodleCourse], _ subjects: [Subject]) async -> [Int: UUID] {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *), OnDeviceGenerator.availability == .available {
+            let session = LanguageModelSession(instructions: CourseMatcher.instructions)
+            let some = Array(courses.prefix(20))
+            guard let r = try? await session.respond(to: CourseMatcher.prompt(some, subjects), generating: OnDeviceGenerator.Kurse.self, options: GenerationOptions(temperature: 0, maximumResponseTokens: 600)) else { return [:] }
+            return CourseMatcher.read(r.content.paare.map { "\($0.kurs)=\($0.fach)" }.joined(separator: "\n"), some, subjects)
+        }
+        #endif
+        return [:]
+    }
 }
 
 #if canImport(FoundationModels)
@@ -72,6 +85,20 @@ struct OnDeviceGenerator: TextGenerator {
     struct Suchwoerter {
         @Guide(description: "Ein bis fünf einzelne Suchwörter, die nicht in der Frage stehen")
         var woerter: [String]
+    }
+
+    @Generable
+    struct Kurse {
+        @Guide(description: "Ein Eintrag für jeden Kurs")
+        var paare: [Paar]
+    }
+
+    @Generable
+    struct Paar {
+        @Guide(description: "Nummer des Kurses")
+        var kurs: Int
+        @Guide(description: "Nummer des Fachs, 0 wenn keines passt")
+        var fach: Int
     }
 
     func searchWords(instructions: String, prompt: String) async throws -> [String] {

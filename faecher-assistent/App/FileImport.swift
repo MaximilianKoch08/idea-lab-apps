@@ -280,8 +280,9 @@ extension Store {
 
     /// PDFs and pictures become pages to write on, plain text a note to edit, everything else is kept as it is with
     /// the text the app can read out of it.
-    func addFile(_ url: URL, subject: UUID) async -> Added {
-        let name = url.lastPathComponent, title = url.deletingPathExtension().lastPathComponent
+    /// From Moodle (`course`) a PDF with a password is kept as it is: it can be opened with it.
+    func addFile(_ url: URL, subject: UUID, title given: String? = nil, course: Int? = nil) async -> Added {
+        let name = given ?? url.lastPathComponent, title = given ?? url.deletingPathExtension().lastPathComponent
         let type = UTType(filenameExtension: url.pathExtension) ?? .data
         let raw: Data? = await Task.detached(priority: .userInitiated) {
             let ok = url.startAccessingSecurityScopedResource()
@@ -292,15 +293,16 @@ extension Store {
         guard let raw else { return .problem("„\(name)“ ließ sich nicht laden oder ist größer als 300 MB.") }
         guard data.subject(subject) != nil, !isReadOnly else { return .problem("Das Fach gibt es nicht mehr.") }
         if type.conforms(to: .pdf) {
-            if let n = addNotebook(subject: subject, pdf: raw, title: title) { return .added(n) }
-            return .problem("„\(name)“ ließ sich nicht öffnen. Ist es mit einem Passwort geschützt?")
+            if let n = addNotebook(subject: subject, pdf: raw, title: title, course: course) { return .added(n) }
+            if course == nil { return .problem("„\(name)“ ließ sich nicht öffnen. Ist es mit einem Passwort geschützt?") }
         }
         if type.conforms(to: .image) {
-            if let n = await addPhotos([raw], subject: subject, title: title, source: .photo) { return .added(n) }
+            if let n = await addPhotos([raw], subject: subject, title: title, source: .photo, course: course) { return .added(n) }
             return .problem("„\(name)“ ist kein Bild, das die App kennt.")
         }
         if type.conforms(to: .plainText), raw.count < 2_000_000, let text = String(data: raw, encoding: .utf8) ?? String(data: raw, encoding: .isoLatin1) {
-            let n = Note(subjectID: subject, title: title, body: text.replacingOccurrences(of: "\r\n", with: "\n"), addedAt: now, source: .typed)
+            var n = Note(subjectID: subject, title: title, body: text.replacingOccurrences(of: "\r\n", with: "\n"), addedAt: now, source: .typed)
+            n.moodleCourse = course
             upsert(n)
             return .added(n)
         }
@@ -308,6 +310,7 @@ extension Store {
         let read = TextCleanup.clean(pages: pages, headers: false)
         var n = Note(subjectID: subject, title: title, body: read.text, addedAt: now, source: .file,
                      pageCount: pages.count > 1 ? pages.count : nil, pageStarts: pages.count > 1 ? read.pageStarts : nil)
+        n.moodleCourse = course
         n.fileName = "original." + (url.pathExtension.isEmpty ? "dat" : url.pathExtension.lowercased())
         do { try ink.setFile(raw, name: n.fileName!, note: n.id, persist: canPersist) } catch { return .problem("„\(name)“ ließ sich nicht speichern. Ist genug Speicher frei?") }
         upsert(n)
@@ -315,7 +318,7 @@ extension Store {
     }
 
     /// Photos and scans as a PDF with a page each: to write on, and the text in them is read like in any scanned PDF.
-    func addPhotos(_ photos: [Data], subject: UUID, title: String, source: NoteSource) async -> Note? {
+    func addPhotos(_ photos: [Data], subject: UUID, title: String, source: NoteSource, course: Int? = nil) async -> Note? {
         let pdf: Data? = await Task.detached(priority: .userInitiated) {
             var sizes: [CGSize] = [], images: [Data] = []
             for p in photos {
@@ -336,7 +339,7 @@ extension Store {
                 }
             }
         }.value
-        return pdf.flatMap { addNotebook(subject: subject, pdf: $0, title: title, source: source) }
+        return pdf.flatMap { addNotebook(subject: subject, pdf: $0, title: title, source: source, course: course) }
     }
 }
 

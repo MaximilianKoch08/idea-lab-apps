@@ -160,6 +160,8 @@ struct DeskView: View {
             }
         }
         .background(Palette.paper.ignoresSafeArea())
+        .onChange(of: files.map(\.id), initial: true) { _, ids in store.filesOnDesk = Set(ids) }
+        .onDisappear { store.filesOnDesk = [] }
         // The same alert sits on the root view, which this covers.
         .alert("Speichern", isPresented: Binding(get: { store.loadProblem != nil }, set: { if !$0 { store.loadProblem = nil } })) {
             Button("OK", role: .cancel) {}
