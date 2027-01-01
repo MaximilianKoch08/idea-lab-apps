@@ -45,6 +45,16 @@ public struct AppData: Codable, Equatable, Sendable {
     public var bundesland: Bundesland?
     /// "Zuletzt gelöscht": files stay here for 30 days and can be brought back.
     public var trash: [TrashedNote] = []
+    /// The timetable entered by hand, every week anew.
+    public var lessons: [Lesson] = []
+    /// The timetable from a calendar (WebUntis, university): each lesson with its date. Replaced with every import.
+    public var calendarLessons: [CalendarLesson] = []
+    /// Which subject the name of a lesson in the calendar means, where the student had to say it.
+    public var lessonNames: [String: UUID] = [:]
+    /// The second calendar link (`CalendarFeed.second`).
+    public var secondCalendarURL: String?
+    /// When the second link was last loaded. `lastImport` is the first one's.
+    public var secondImport: Date?
 
     /// Version of the file format, written into every save. Files from before it existed count as 1. Raise it
     /// whenever an older build would lose the student's data on save (a new enum case, a field holding data it
@@ -52,12 +62,13 @@ public struct AppData: Codable, Equatable, Sendable {
     /// `bundesland` (run 8): an older build only drops the choice, so the Halbjahre show generic names again and
     /// every grade keeps its slot; a read-only app would be worse.
     /// 3: `ReplyOrigin.notesAfterModelError` (26 Dec); an older build would drop those answers.
+    /// 8: the timetable, ends of exams, the file a question was asked beside (1 Jan).
     /// 7: answers of a strong model (`ReplyOrigin.cloud`), other readings of handwriting (`NotebookPage.guesses`) (31 Dec).
     /// 6: several conversations per subject (`ChatMessage.chat`) and a chat over all subjects (31 Dec).
     /// 5: pictures on pages, "Zuletzt gelöscht", other files (`NoteSource.file`), what the assistant may read (30 Dec).
     /// 4: notebooks and text formatting (`Note.notebook`, `Note.format`, `NoteSource.notebook`, 29 Dec); an older
     /// build would drop the pages and the formatting.
-    public static let schemaVersion = 7
+    public static let schemaVersion = 8
 
     public init(subjects: [Subject] = [], deadlines: [Deadline] = [], notes: [Note] = [], messages: [ChatMessage] = [],
                 calendarURL: String? = nil, lastImport: Date? = nil, lastSeenFeed: Date? = nil,
@@ -81,7 +92,7 @@ public struct AppData: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion, subjects, deadlines, notes, messages, calendarURL, lastImport, lastSeenFeed, allowance, grades
-        case answersWithAppleModel, bundesland, trash
+        case answersWithAppleModel, bundesland, trash, lessons, calendarLessons, lessonNames, secondCalendarURL, secondImport
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -92,6 +103,11 @@ public struct AppData: Codable, Equatable, Sendable {
         try c.encode(notes, forKey: .notes)
         try c.encode(messages, forKey: .messages)
         if !trash.isEmpty { try c.encode(trash, forKey: .trash) }
+        if !lessons.isEmpty { try c.encode(lessons, forKey: .lessons) }
+        if !calendarLessons.isEmpty { try c.encode(calendarLessons, forKey: .calendarLessons) }
+        if !lessonNames.isEmpty { try c.encode(lessonNames, forKey: .lessonNames) }
+        try c.encodeIfPresent(secondCalendarURL, forKey: .secondCalendarURL)
+        try c.encodeIfPresent(secondImport, forKey: .secondImport)
         try c.encodeIfPresent(calendarURL, forKey: .calendarURL)
         try c.encodeIfPresent(lastImport, forKey: .lastImport)
         try c.encodeIfPresent(lastSeenFeed, forKey: .lastSeenFeed)
@@ -114,6 +130,10 @@ public struct AppData: Codable, Equatable, Sendable {
         notes = try lossy(.notes)
         messages = try lossy(.messages)
         trash = try lossy(.trash)
+        lessons = try lossy(.lessons)
+        calendarLessons = try lossy(.calendarLessons)
+        lessonNames = (try? c.decodeIfPresent([String: UUID].self, forKey: .lessonNames)) ?? [:]
+        secondCalendarURL = try? c.decodeIfPresent(String.self, forKey: .secondCalendarURL)
         // Until version 6 only one reading of the handwriting was kept: read it once more, now with what it could also say.
         if ((try? c.decodeIfPresent(Int.self, forKey: .schemaVersion)) ?? 1) < 7 {
             for i in notes.indices {
@@ -125,6 +145,13 @@ public struct AppData: Codable, Equatable, Sendable {
         grades = try lossy(.grades)
         calendarURL = try? c.decodeIfPresent(String.self, forKey: .calendarURL)
         lastImport = try? c.decodeIfPresent(Date.self, forKey: .lastImport)
+        secondImport = try? c.decodeIfPresent(Date.self, forKey: .secondImport)
+        // Until version 7 there was one link. A timetable belongs into the second, where its lessons count.
+        if let link = calendarURL?.lowercased(), secondCalendarURL == nil, ((try? c.decodeIfPresent(Int.self, forKey: .schemaVersion)) ?? 1) < 8,
+           ["webuntis", "untis.at", "campus.tum", "tumonline", "campusonline"].contains(where: link.contains) {
+            (secondCalendarURL, calendarURL) = (calendarURL, nil)
+            for i in deadlines.indices where deadlines[i].source == .calendar { deadlines[i].feed = .second }
+        }
         lastSeenFeed = try? c.decodeIfPresent(Date.self, forKey: .lastSeenFeed)
         allowance = (try? c.decodeIfPresent(DailyAllowance.self, forKey: .allowance)) ?? DailyAllowance()
         answersWithAppleModel = (try? c.decodeIfPresent(Bool.self, forKey: .answersWithAppleModel)) ?? true
@@ -137,8 +164,15 @@ public struct AppData: Codable, Equatable, Sendable {
         return subjects.first { $0.id == id }
     }
 
-    /// Removes a subject and everything that belongs only to it. Its deadlines stay, without a subject.
+    /// Removes a subject and everything that belongs only to it. Its deadlines and lessons stay, without a subject.
     public mutating func removeSubject(_ id: UUID) {
+        let name = subject(id)?.name ?? ""
+        for i in lessons.indices where lessons[i].subjectID == id {
+            lessons[i].subjectID = nil
+            lessons[i].title = [name, lessons[i].title].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+        for i in calendarLessons.indices where calendarLessons[i].subjectID == id { calendarLessons[i].subjectID = nil }
+        lessonNames = lessonNames.filter { $0.value != id }
         subjects.removeAll { $0.id == id }
         notes.removeAll { $0.subjectID == id }
         trash.removeAll { $0.note.subjectID == id }

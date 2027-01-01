@@ -40,10 +40,8 @@ private struct NoteViewer: ViewModifier {
             content.fullScreenCover(item: $note) { DeskView(first: $0, beside: beside, startZoom: startZoom) }
         } else {
             content
-                .sheet(item: only(typed: true)) { NoteEditor(note: $0) }
-                .fullScreenCover(item: only(typed: false)) { n in
-                    if n.isNotebook { NotebookView(noteID: n.id, startZoom: startZoom) } else { FilePreview(noteID: n.id) }
-                }
+                .sheet(item: only(typed: true)) { DeskView(first: $0, beside: beside) }
+                .fullScreenCover(item: only(typed: false)) { DeskView(first: $0, beside: beside, startZoom: startZoom) }
         }
     }
 }
@@ -117,12 +115,13 @@ struct NoteEditor: View {
     @State private var controller = RichTextController()
     @State private var pendingSave: Task<Void, Never>?
     @State private var changed = false
-    private let original: Note
+    /// As it was when this editor came on the screen: what is typed since is in `note`.
+    @State private var original: Note
     @Environment(\.desk) private var desk
 
     init(note: Note) {
         _note = State(initialValue: note)
-        original = note
+        _original = State(initialValue: note)
     }
 
     private var isStored: Bool { store.data.notes.contains { $0.id == note.id } }
@@ -169,11 +168,10 @@ struct NoteEditor: View {
 
     @ToolbarContentBuilder
     private var bar: some ToolbarContent {
-        if desk.close != nil {
-            ToolbarItem(placement: .topBarLeading) { DeskCloseButton() }
-            ToolbarItem(placement: .topBarTrailing) { DeskSplitButton() }
-        } else {
-            ToolbarItem(placement: .confirmationAction) { DeskCloseButton() }
+        ToolbarItem(placement: .topBarLeading) { DeskCloseButton() }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            DeskSplitButton()
+            DeskAssistantButton()
         }
     }
 
@@ -197,6 +195,8 @@ struct NoteEditor: View {
 
     private func keep() {
         var saved = note
+        // What was changed beside the editor meanwhile: unlocked for the assistant, moved to another subject.
+        if let now = store.note(note.id) { (saved.readByAssistant, saved.subjectID) = (now.readByAssistant, now.subjectID) }
         saved.keepPageMapIfLinesUnchanged(from: original.body)
         store.upsert(saved, edited: true)
         changed = false

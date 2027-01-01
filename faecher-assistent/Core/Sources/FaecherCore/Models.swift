@@ -45,20 +45,28 @@ public enum DeadlineKind: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// Guesses the kind from a calendar title ("Klausur Analysis", "Abgabe Blatt 5").
+    /// Guesses the kind from a calendar title ("Klausur Analysis", "Abgabe Blatt 5"). By whole words and their ends:
+    /// "Softwaretesten" is no test, "Individuelle Betreuung" is not due.
     public static func guess(from text: String) -> DeadlineKind {
-        let t = text.lowercased()
-        if t.contains("klausur") || t.contains("prüfung") || t.contains("exam") { return .klausur }
-        if t.contains("test") || t.contains("lzk") || t.contains("quiz") { return .test }
-        if t.contains("referat") || t.contains("präsentation") || t.contains("vortrag") { return .referat }
-        if t.contains("abgabe") || t.contains("fällig") || t.contains("due") || t.contains("assignment") || t.contains("blatt") { return .abgabe }
-        if t.contains("hausaufgabe") || t.contains("ha ") || t.hasPrefix("ha:") { return .hausaufgabe }
+        let words = text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+        func ends(_ tails: [String]) -> Bool { words.contains { w in tails.contains { w.hasSuffix($0) } } }
+        func has(_ whole: [String]) -> Bool { words.contains(where: whole.contains) }
+        if ends(["klausur", "klausuren", "prüfung", "prüfungen", "klausurtermin", "prüfungstermin"]) || has(["exam", "exams", "midterm", "schulaufgabe", "klassenarbeit", "kursarbeit"]) { return .klausur }
+        if words.contains(where: { ($0.hasSuffix("test") || $0.hasSuffix("tests")) && !["protest", "latest", "attest", "contest"].contains($0) }) || has(["lzk", "quiz", "testat"]) { return .test }
+        if ends(["referat", "referate", "präsentation", "präsentationen", "vortrag", "vorträge"]) { return .referat }
+        if ends(["abgabe", "abgaben", "abgabetermin", "abgabefrist", "blatt"]) || has(["fällig", "due", "assignment", "deadline"]) { return .abgabe }
+        if ends(["hausaufgabe", "hausaufgaben"]) || has(["ha"]) { return .hausaufgabe }
         return .sonstiges
     }
 }
 
 public enum DeadlineSource: String, Codable, Sendable {
     case manual, calendar
+}
+
+/// Moodle and the timetable are two links; a file is opened once.
+public enum CalendarFeed: String, Codable, Sendable {
+    case first, second, file
 }
 
 public struct Deadline: Codable, Hashable, Identifiable, Sendable {
@@ -82,10 +90,16 @@ public struct Deadline: Codable, Hashable, Identifiable, Sendable {
     public var learnedAlias: String?
     /// Set on deadlines that were assigned together with another one (its id) through a remembered course.
     public var assignedAlongWith: UUID?
+    /// When an exam or an appointment is over, the same day. nil: only the moment counts. Since version 8.
+    public var end: Date?
+    /// Which calendar it came from. nil: the first link, or entered by hand.
+    public var feed: CalendarFeed?
 
     public init(id: UUID = UUID(), subjectID: UUID?, title: String, kind: DeadlineKind, due: Date,
                 allDay: Bool = false, done: Bool = false, source: DeadlineSource = .manual,
-                externalID: String? = nil, addedAt: Date = Date(), course: String? = nil) {
+                externalID: String? = nil, addedAt: Date = Date(), course: String? = nil, end: Date? = nil, feed: CalendarFeed? = nil) {
+        self.end = end
+        self.feed = feed
         self.id = id
         self.subjectID = subjectID
         self.title = title
@@ -188,10 +202,13 @@ public struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
     public var chat: UUID?
     /// The strong model that wrote an answer (`ReplyOrigin.cloud`).
     public var model: String?
+    /// Asked beside this open file. Since version 8.
+    public var file: UUID?
 
-    public init(id: UUID = UUID(), subjectID: UUID, chat: UUID? = nil, role: Role, text: String, sources: [String] = [], at: Date = Date(),
+    public init(id: UUID = UUID(), subjectID: UUID, chat: UUID? = nil, file: UUID? = nil, role: Role, text: String, sources: [String] = [], at: Date = Date(),
                 origin: ReplyOrigin? = nil, quotes: [String]? = nil, read: ReadReport? = nil, refs: [SourceRef]? = nil, model: String? = nil) {
         self.model = model
+        self.file = file
         self.id = id
         self.subjectID = subjectID
         self.role = role

@@ -14,6 +14,10 @@ public struct CloudTutor: SubjectTutor {
     public var isEverythingAllowed: Bool
     /// Whose a file is, for the chat over all subjects.
     public var subjects: [Subject]
+    /// The file the question is asked beside.
+    public var open: OpenFile?
+    /// The lessons of the next days, one line each.
+    public var timetable: [String] = []
     public var onStep: @Sendable (String) -> Void
     public var onCost: @Sendable (Double) -> Void
 
@@ -22,7 +26,7 @@ public struct CloudTutor: SubjectTutor {
     public static let mostPerQuestion = 0.20
 
     public init(model: CloudModel, key: String, transport: any CloudTransport, history: [ChatMessage] = [], isEverythingAllowed: Bool = true, subjects: [Subject] = [],
-                picture: @escaping @Sendable (UUID, Int) async -> PageImage? = { _, _ in nil }, onStep: @escaping @Sendable (String) -> Void = { _ in },
+                open: OpenFile? = nil, timetable: [String] = [], picture: @escaping @Sendable (UUID, Int) async -> PageImage? = { _, _ in nil }, onStep: @escaping @Sendable (String) -> Void = { _ in },
                 onCost: @escaping @Sendable (Double) -> Void = { _ in }) {
         self.model = model
         self.key = key
@@ -30,6 +34,8 @@ public struct CloudTutor: SubjectTutor {
         self.history = history
         self.isEverythingAllowed = isEverythingAllowed
         self.subjects = subjects
+        self.open = open
+        self.timetable = timetable
         self.picture = picture
         self.onStep = onStep
         self.onCost = onCost
@@ -43,7 +49,7 @@ public struct CloudTutor: SubjectTutor {
             if Task.isCancelled { return TutorReply(text: "", sources: []) }
             let problem = error as? CloudProblem ?? .other("\(error)")
             var r = dates.isAsked ? dates.answer(about: subject.isEverything ? [] : [subject], names: subjects, deadlines: deadlines, now: now)
-                : await NotesSearchTutor().reply(to: question, subject: subject, notes: notes, deadlines: [], now: now)
+                : await OpenFile.reply(to: question, open: open, tutor: NotesSearchTutor(), subject: subject, notes: notes, now: now)
             r.refs = r.sources.isEmpty ? [] : r.refs
             r.text = "\(model.name) konnte nicht antworten. \(problem.text)\n\nDie Suche ohne KI: \(r.text)"
             return r
@@ -51,10 +57,15 @@ public struct CloudTutor: SubjectTutor {
     }
 
     private func ask(_ question: String, _ subject: Subject, _ notes: [Note], _ deadlines: [Deadline], _ now: Date) async throws -> TutorReply {
-        let shelf = Shelf(notes: notes, subjects: subject.isEverything ? subjects : [])
-        var talk = CloudConversation(model: model, key: key, transport: transport, system: Self.instructions(subject, shelf, deadlines, subjects, now),
+        let shelf = Shelf(notes: notes, subjects: subject.isEverything ? subjects : [], first: open?.note)
+        let beside = open.flatMap { Self.beside($0, shelf) }
+        var talk = CloudConversation(model: model, key: key, transport: transport, system: Self.instructions(subject, shelf, deadlines, subjects, now, beside: beside?.text, timetable: timetable),
                                      tools: notes.isEmpty ? [] : Self.tools, history: Self.turns(history, allowed: Set(notes.map(\.id)), isEverythingAllowed: isEverythingAllowed), question: question)
         var seen = Seen(), picturesLeft = Self.pictures, text = ""
+        if let beside {
+            seen.pages.formUnion(beside.pages)
+            seen.words += beside.words
+        }
         defer { onCost(talk.dollars) }
         var isLast = false
         for round in 1...Self.rounds {
@@ -94,7 +105,31 @@ public struct CloudTutor: SubjectTutor {
                                            "bild": ["type": "boolean"]], "required": ["datei", "seiten"]]),
     ]
 
-    static func instructions(_ subject: Subject, _ shelf: Shelf, _ deadlines: [Deadline], _ subjects: [Subject], _ now: Date) -> String {
+    /// The open file goes along: all of a short one, otherwise the page on the screen. The rest it can open itself.
+    static func beside(_ open: OpenFile, _ shelf: Shelf, most: Int = 9000) -> (text: String, pages: Set<Page>, words: Int)? {
+        guard let key = shelf.key(of: open.note), let note = shelf.note(key) else { return nil }
+        let count = max(note.pageCount ?? 1, 1), texts = FileSearch.pages(of: note)
+        func words(_ p: Int) -> String { texts.first { $0.page == p }?.lines.joined(separator: "\n") ?? "" }
+        let page = open.page.map { min(max($0, 1), count) }, all = (1...count).map(words)
+        // Without a page on the screen (a long typed note) it begins at the beginning.
+        let shown = all.reduce(0) { $0 + $1.count } <= most ? Array(1...count) : [page ?? 1]
+        let parts = shown.map { p in
+            let text = words(p)
+            return "[\(key) S. \(p)]\n" + (text.isEmpty ? "(kein lesbarer Text: Sieh sie dir als Bild an.)" : String(text.prefix(most)))
+        }
+        let place = count > 1 && !shelf.inParts.contains(note.id) ? page.map { ", aufgeschlagen ist S. \($0)" } ?? "" : ""
+        let text = """
+        Geöffnet ist gerade \(key)\(place). „hier“, „diese Seite“, „Aufgabe 2“ und Fragen ohne andere Angabe meinen diese Datei: Fang dort an. \
+        \(open.isAlone ? "Andere Dateien sollst du für diese Frage nicht benutzen." : "Andere Dateien nimmst du dazu, wenn die Antwort dort nicht steht oder erst mit ihnen verständlich wird. Sag dann in einem Halbsatz, aus welcher.") \
+        Bei Handschrift, Zeichnungen und Formeln sieh dir die Seite als Bild an, bevor du antwortest.
+        \(shown.count == count ? "Ihr Text:" : "Text der aufgeschlagenen Seite, die anderen liest du selbst:")
+        \(parts.joined(separator: "\n\n"))
+        """
+        // A page without readable text was not seen yet.
+        return (text, Set(shown.filter { !words($0).isEmpty }.map { Page(note: note.id, page: $0) }), shown.reduce(0) { $0 + ReadReport.words(words($1)) })
+    }
+
+    static func instructions(_ subject: Subject, _ shelf: Shelf, _ deadlines: [Deadline], _ subjects: [Subject], _ now: Date, beside: String? = nil, timetable: [String] = []) -> String {
         let schedule = Schedule(), day = Date.FormatStyle(date: .complete, time: .omitted, locale: Locale(identifier: "de_DE"), timeZone: Schedule.germanCalendar().timeZone)
         let open = deadlines.filter { !$0.done }.sorted { $0.due < $1.due }.prefix(25).map { d in
             "- \(schedule.shortDate(d)) (\(schedule.isOverdue(d, now: now) ? "überfällig" : schedule.relativeLabel(for: d.due, now: now))): \(d.kind.label) \(GroundedPrompt.oneLine(d.title, max: 100))"
@@ -122,7 +157,8 @@ public struct CloudTutor: SubjectTutor {
 
         Offene Termine:
         \(open.isEmpty ? "(keine)" : open.joined(separator: "\n"))
-        """
+        """ + (timetable.isEmpty ? "" : "\n\nStundenplan der nächsten Tage:\n" + timetable.joined(separator: "\n"))
+            + (beside.map { "\n\n" + $0 } ?? "")
     }
 
     /// The last few turns, starting with a question and taking turns, as both services want it.
@@ -198,9 +234,10 @@ public struct CloudTutor: SubjectTutor {
         /// Files without pages of their own, cut into parts so that all of a long one can be read.
         private(set) var inParts: Set<UUID> = []
 
-        init(notes: [Note], subjects: [Subject]) {
+        /// `first`: the open file, so that it is always there.
+        init(notes: [Note], subjects: [Subject], first: UUID? = nil) {
             var parts: Set<UUID> = []
-            self.notes = notes.sorted { $0.lastTouched > $1.lastTouched }.prefix(300).map { n in
+            self.notes = notes.sorted { ($0.id == first ? 1 : 0, $0.lastTouched) > ($1.id == first ? 1 : 0, $1.lastTouched) }.prefix(300).map { n in
                 guard n.notebook == nil, (n.pageStarts?.count ?? 0) < 2 else { return n }
                 parts.insert(n.id)
                 return Shelf.cut(n)

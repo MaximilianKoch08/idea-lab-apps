@@ -139,6 +139,36 @@ public struct GroundedPrompt: Equatable, Sendable {
         return GroundedPrompt(instructions: instructions, prompt: prompt, passages: passages, question: q, read: read)
     }
 
+    /// "Worum geht es auf dieser Seite?": nothing to search for, the page itself goes in, as much of it as fits.
+    public static func about(page: Int?, of note: Note, question: String, subjectName: String, budget: ContextBudget = ContextBudget()) -> GroundedPrompt? {
+        let q = sanitize(question.trimmingCharacters(in: .whitespacesAndNewlines)), name = oneLine(subjectName, max: 60)
+        guard !q.isEmpty, q.count <= budget.maxQuestionCharacters else { return nil }
+        let many = (note.pageCount ?? 1) > 1
+        let segs = segments(of: note, noteIndex: 0).filter { !many || page == nil || $0.page == page }
+        let instructions = makeInstructions(subjectName: name), header = "Was auf der Seite steht:", asked = "Frage: " + q
+        var used = TokenEstimate.tokens(instructions) + TokenEstimate.tokens(header) + TokenEstimate.tokens(asked)
+        var passages: [GroundedPassage] = [], text = "", line = 0
+        func close() {
+            guard !text.isEmpty else { return }
+            passages.append(GroundedPassage(number: passages.count + 1, text: text, citation: NotesSearchTutor.citation(note: note, line: line),
+                                            ref: SourceRef(note: note.id, page: NotesSearchTutor.page(note: note, line: line))))
+            text = ""
+        }
+        for s in segs {
+            let piece = sanitize(s.text), cost = TokenEstimate.tokens(piece) + 20
+            guard used + cost <= budget.promptTokens else { break }
+            used += cost
+            if !text.isEmpty, text.count + piece.count > budget.maxPassageCharacters || passages.count + 1 < budget.maxPassages && text.count > 250 { close() }
+            if text.isEmpty { line = s.line }
+            text += (text.isEmpty ? "" : "\n") + piece
+        }
+        close()
+        guard !passages.isEmpty else { return nil }
+        let blocks = passages.map { "[\($0.number)] \(oneLine(sanitize($0.citation), max: 80))\n\($0.text)" }
+        return GroundedPrompt(instructions: instructions, prompt: ([header] + blocks + [asked]).joined(separator: "\n\n"), passages: passages, question: q,
+                              read: ReadReport(files: 1, allFiles: 1, words: passages.reduce(0) { $0 + ReadReport.words($1.text) }, allWords: ReadReport.words(note.body)))
+    }
+
     static func makeInstructions(subjectName: String) -> String {
         """
         Du bist ein Lernhelfer\(subjectName.isEmpty ? "" : " im Fach „\(subjectName)“") für Schülerinnen und Schüler der Oberstufe. Du duzt und \

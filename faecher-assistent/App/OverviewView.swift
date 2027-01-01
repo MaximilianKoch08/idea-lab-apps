@@ -79,7 +79,7 @@ struct OverviewView: View {
                         // Not a Label: iOS 26 toolbars drop its title and leave a bare icon.
                         HStack(spacing: 6) {
                             Image(systemName: "calendar.badge.plus")
-                            Text(store.data.calendarURL == nil ? "Kalender verbinden" : "Kalender")
+                            Text(store.data.calendarURL == nil && store.data.secondCalendarURL == nil ? "Kalender verbinden" : "Kalender")
                         }
                         .font(.subheadline.weight(.medium))
                     }
@@ -123,6 +123,7 @@ struct OverviewView: View {
             SectionHeader(title: "Überfällig", tint: Palette.alert)
             FeedCard(items: overdue, open: open)
         }
+        NextLessons()
         SectionHeader(title: "Die nächsten 3 Tage")
         if soon.isEmpty {
             Text("Nichts fällig in den nächsten 3 Tagen.")
@@ -144,6 +145,48 @@ struct OverviewView: View {
         f.locale = Locale(identifier: "de_DE")
         f.dateFormat = Calendar.current.isDate(d, inSameDayAs: store.now) ? "'heute' HH:mm" : "dd.MM. HH:mm"
         return f.string(from: d)
+    }
+}
+
+/// "Jetzt Physik bis 11:10 · Ph 2", "Morgen ab 7:45: …": what comes next in the timetable. Not there without one.
+private struct NextLessons: View {
+    @Environment(Store.self) private var store
+
+    private var next: (title: String, lessons: [PlanBlock])? {
+        guard store.hasTimetable else { return nil }
+        let cal = store.schedule.calendar, minute = Timetable.minutes(store.now, cal)
+        for n in 0..<4 {
+            guard let day = cal.date(byAdding: .day, value: n, to: store.now) else { continue }
+            let all = Timetable.day(day, in: store.data, calendar: cal).blocks.filter { $0.isLesson && (n > 0 || $0.end > minute) }.sorted { $0.start < $1.start }
+            guard !all.isEmpty else { continue }
+            let name = day.formatted(.dateTime.weekday(.wide).locale(Locale(identifier: "de_DE")))
+            return (n == 0 ? "Heute noch" : n == 1 ? "Morgen" : name, all)
+        }
+        return nil
+    }
+
+    var body: some View {
+        if let next {
+            VStack(alignment: .leading, spacing: 0) {
+                SectionHeader(title: next.title, trailing: next.lessons.first { !$0.isCancelled }.map { "ab \(Timetable.clock($0.start))" })
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(next.lessons) { b in
+                        HStack(spacing: 10) {
+                            RoundedRectangle(cornerRadius: 2).fill(Palette.color(store.data.subject(b.subjectID))).frame(width: 4, height: 22)
+                            Text(b.time).monospacedDigit().foregroundStyle(Palette.muted)
+                            Text(b.title).fontWeight(.medium).strikethrough(b.isCancelled).foregroundStyle(b.isCancelled ? Palette.muted : Palette.ink).lineLimit(1)
+                            Spacer(minLength: 4)
+                            Text(b.isCancelled ? "entfällt" : b.room).foregroundStyle(b.isCancelled ? Palette.alert : Palette.muted).lineLimit(1)
+                        }
+                        .font(.subheadline)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(.vertical, 5)
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        }
     }
 }
 
@@ -456,7 +499,7 @@ private struct StartCard: View {
                     Image(systemName: "calendar.badge.plus").foregroundStyle(Palette.accent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Moodle oder WebUntis verbinden").font(.headline).foregroundStyle(Palette.ink)
-                        Text("Mit dem iCal-Link kommen Abgaben und Klausuren von allein, alle 6 Stunden neu.")
+                        Text("Mit dem iCal-Link kommen Abgaben, Klausuren und dein Stundenplan von allein.")
                             .font(.subheadline).foregroundStyle(Palette.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }

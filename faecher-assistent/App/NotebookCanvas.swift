@@ -5,29 +5,6 @@ import UIKit.UIGestureRecognizerSubclass
 import UniformTypeIdentifiers
 import FaecherCore
 
-/// Apple's tool palette (pens, marker, eraser, lasso, ruler), one for the whole app: two notebooks side by side write
-/// with the same pen, and pen, colour and width are there again the next time.
-@MainActor
-enum PenPalette {
-    static let picker: PKToolPicker = {
-        let p = PKToolPicker()
-        p.stateAutosaveName = "heft"
-        p.showsDrawingPolicyControls = false
-        // The paper stays light at night, so the ink must not flip its colours either.
-        p.colorUserInterfaceStyle = .light
-        p.overrideUserInterfaceStyle = .light
-        return p
-    }()
-}
-
-/// Whether the palette is on the screen, for things that would lie under it.
-@MainActor
-@Observable
-final class PaletteState {
-    static let shared = PaletteState()
-    var isVisible = false
-}
-
 /// The way from the buttons around an open notebook to its canvas.
 @MainActor
 final class NotebookSession {
@@ -49,6 +26,10 @@ struct NotebookEvents {
     var current: (UUID) -> Void = { _ in }
     var addPage: () -> Void = {}
     var pencil: () -> Void = {}
+    /// Squeezed or double-tapped for the colours.
+    var options: () -> Void = {}
+    /// Whether there is something to take back, and to bring back.
+    var history: (Bool, Bool) -> Void = { _, _ in }
     var dropped: (Data, _ page: UUID, _ at: CGPoint) -> Void = { _, _, _ in }
 }
 
@@ -62,6 +43,8 @@ struct NotebookCanvas: UIViewRepresentable {
     var canWrite: Bool
     /// A finger writes (iPhone, iPad without a Pencil) or scrolls.
     var fingerWrites: Bool
+    let pen: PenCase
+    let hasRuler: Bool
     /// Screenshot scene: opens zoomed in, to see that ink, paper and typed text stay together.
     var startZoom: CGFloat?
     let events: NotebookEvents
@@ -80,6 +63,7 @@ struct NotebookCanvas: UIViewRepresentable {
         v.events = events
         v.setPages(pages)
         v.setFingerWrites(fingerWrites)
+        v.setPen(pen, ruler: hasRuler)
         v.setTyping(isTyping)
     }
 
@@ -89,7 +73,7 @@ struct NotebookCanvas: UIViewRepresentable {
 /// A whole notebook as one long sheet: one PencilKit canvas, which is also what scrolls and zooms. Below its ink lie
 /// the pages (`SheetView`), above it typed text and picture frames (`ObjectLayerView`); both exist only around the
 /// visible part. The strokes go to the store page by page.
-final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGestureRecognizerDelegate, UIDropInteractionDelegate {
+final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegate, UIGestureRecognizerDelegate, UIDropInteractionDelegate {
     let canvas = PKCanvasView()
     var events = NotebookEvents()
     var startZoom: CGFloat?
@@ -162,9 +146,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         fillCanvas()
         canvas.delegate = self
         if canWrite {
-            PenPalette.picker.addObserver(canvas)
-            PenPalette.picker.addObserver(self)
-            canvas.tool = PenPalette.picker.selectedTool
+            let pencil = UIPencilInteraction()
+            pencil.delegate = self
+            addInteraction(pencil)
             addInteraction(UIDropInteraction(delegate: self))
         }
         var look = UIButton.Configuration.tinted()
@@ -182,6 +166,17 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         touch.delegate = self
         canvas.addGestureRecognizer(touch)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardMoves(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        for name in [Notification.Name.NSUndoManagerDidCloseUndoGroup, .NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+            NotificationCenter.default.addObserver(self, selector: #selector(historyChanged), name: name, object: ownUndo)
+        }
+    }
+
+    /// A moment later: the undo manager is still busy when it says so.
+    @objc private func historyChanged() {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            events.history(ownUndo.canUndo, ownUndo.canRedo)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -213,26 +208,55 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil { showTools() }
+        if window != nil { takeKeys() }
     }
 
-    /// iPhone: without the finger nobody writes there, so no palette either and more room to read.
+    /// iPhone: without the finger nobody writes there.
     private var isReading: Bool { !fingerWrites && UIDevice.current.userInterfaceIdiom == .phone }
 
-    private func showTools() {
+    /// The canvas hears ⌘Z and shows "Einsetzen" for the lasso.
+    private func takeKeys() {
         guard canWrite, !isTyping, window != nil else { return }
-        guard !isReading else {
-            PenPalette.picker.setVisible(false, forFirstResponder: canvas)
-            canvas.resignFirstResponder()
-            return
+        if isReading { canvas.resignFirstResponder() } else { canvas.becomeFirstResponder() }
+    }
+
+    private var pen: PenCase?
+
+    func setPen(_ p: PenCase, ruler: Bool) {
+        if canvas.isRulerActive != ruler { canvas.isRulerActive = ruler }
+        guard p != pen else { return }
+        pen = p
+        canvas.tool = p.pencilKitTool
+    }
+
+    // MARK: Apple Pencil: double tap and squeeze, as chosen in the system's settings
+
+    private static var lastGesture = Date.distantPast
+
+    private func act(_ action: UIPencilPreferredAction) {
+        // Two notebooks side by side both hear of it, but it is one pen.
+        guard canWrite, !isTyping, Date().timeIntervalSince(Self.lastGesture) > 0.25 else { return }
+        Self.lastGesture = Date()
+        switch action {
+        case .switchEraser: Pens.shared.kit.switchEraser()
+        case .switchPrevious: Pens.shared.kit.switchPrevious()
+        case .ignore: break
+        default:
+            if #available(iOS 17.5, *), action == .runSystemShortcut { return }
+            events.options()
         }
-        PenPalette.picker.setVisible(true, forFirstResponder: canvas)
-        canvas.becomeFirstResponder()
+    }
+
+    func pencilInteractionDidTap(_ interaction: UIPencilInteraction) { act(UIPencilInteraction.preferredTapAction) }
+
+    @available(iOS 17.5, *)
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+        if squeeze.phase == .ended { act(UIPencilInteraction.preferredSqueezeAction) }
     }
 
     private func touched(withPencil pencil: Bool) {
         if pencil { events.pencil() }
-        // Two notebooks side by side: the one touched last has the palette and its undo.
+        // Two notebooks side by side: the one touched last has the keys. A keyboard for the assistant goes away.
         if canWrite, !isTyping, !isReading, !canvas.isFirstResponder { canvas.becomeFirstResponder() }
     }
 
@@ -248,7 +272,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
             becomeFirstResponder()
         } else {
             over.endEditing(true)
-            showTools()
+            takeKeys()
         }
         if laidOut != .zero { follow() }
     }
@@ -257,7 +281,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         guard on != fingerWrites else { return }
         fingerWrites = on
         applyPolicy()
-        showTools()
+        takeKeys()
         if laidOut != .zero { follow() }
     }
 
@@ -284,10 +308,6 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
             for (page, t) in texts { send.texts(t, page) }
             ink.release(user)
         }
-        PenPalette.picker.setVisible(false, forFirstResponder: canvas)
-        PenPalette.picker.removeObserver(canvas)
-        PenPalette.picker.removeObserver(self)
-        Task { @MainActor in PaletteState.shared.isVisible = PenPalette.picker.isVisible }
         ownUndo.removeAllActions()
         canvas.delegate = nil
         sheets.values.forEach { $0.discard() }
@@ -446,7 +466,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
             v.layer.position = .zero
         }
         let side = max((bounds.width - content.width) / 2, 0)
-        let below = max(paletteHeight, keyboard) + (canWrite ? 84 : 24)
+        let below = keyboard + (canWrite ? 84 : 24)
         let insets = UIEdgeInsets(top: 12, left: side, bottom: below, right: side)
         if canvas.contentInset != insets { canvas.contentInset = insets }
         placeButton()
@@ -456,21 +476,6 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
         let size = addButton.intrinsicContentSize
         addButton.frame = CGRect(x: (bounds.width - size.width) / 2, y: canvas.contentSize.height - canvas.contentOffset.y + 20, width: size.width, height: max(size.height, 40))
     }
-
-    /// Room below the last page, so it can be scrolled out from under the pen palette. The floating palette of the
-    /// iPad covers no fixed frame and reports none: then about its height.
-    private var paletteHeight: CGFloat {
-        guard canWrite, !isTyping, !isReading else { return 0 }
-        let f = PenPalette.picker.frameObscured(in: self)
-        return f.isNull || f.isEmpty ? 120 : max(bounds.maxY - f.minY, 0)
-    }
-
-    func toolPickerVisibilityDidChange(_ toolPicker: PKToolPicker) {
-        let on = toolPicker.isVisible
-        Task { @MainActor in if PaletteState.shared.isVisible != on { PaletteState.shared.isVisible = on } }
-    }
-
-    func toolPickerFramesObscuredDidChange(_ toolPicker: PKToolPicker) { if laidOut != .zero { follow() } }
 
     /// Pages appear a screen before they are reached and go when they are two away.
     private func showSheets() {
@@ -566,7 +571,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, PKToolPickerObserv
     private func tellCurrent() {
         guard target == nil, !pages.isEmpty else { return }
         var area = visible
-        area.size.height -= (max(paletteHeight, keyboard) / 2) / canvas.zoomScale
+        area.size.height -= (keyboard / 2) / canvas.zoomScale
         let id = pages[min(stack.mostVisible(in: area), pages.count - 1)].id
         guard id != current else { return }
         current = id

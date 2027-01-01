@@ -4,6 +4,10 @@ import Foundation
 public enum AutoRefresh {
     /// At most every 6 hours: school calendars rarely change faster, and it saves the student's data plan.
     public static let interval: TimeInterval = 6 * 3600
+    /// A timetable on a school day from six in the morning to four: lessons are cancelled at short notice.
+    public static func interval(timetable: Bool, now: Date, calendar: Calendar = Schedule.germanCalendar()) -> TimeInterval {
+        timetable && Timetable.weekday(now, calendar) <= 5 && (6..<16).contains(calendar.component(.hour, from: now)) ? 3600 : interval
+    }
     /// After a failed attempt (offline, server down), wait this long before trying again.
     public static let retryAfterFailure: TimeInterval = 30 * 60
 

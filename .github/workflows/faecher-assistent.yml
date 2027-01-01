@@ -88,8 +88,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { shot: iphone, device: "iPhone 17", fallback: "iPhone 1", scenes: "overview ticked deadlines subjects suche chat alles verlauf ki kieinstellungen ask grades dateien dateientyp heft heftbild notiz heftfrage" }
-          - { shot: ipad, device: "iPad Pro 13", fallback: "iPad", scenes: "selftest overview deadlines subjects suche chat alles verlauf ki kieinstellungen grades dateien wordseiten heft heftzoom heftbild heftpdf daneben danebenfragen notiz heftfrage" }
+          - { shot: iphone, device: "iPhone 17", fallback: "iPhone 1", scenes: "overview ticked deadlines woche liste stunde uni subjects suche chat alles verlauf ki kieinstellungen ask grades dateien dateientyp heft heftstift heftassistent heftbild notiz notizassistent heftfrage deadlines_dunkel deadlines_gross heft_dunkel stunde_gross" }
+          - { shot: ipad, device: "iPad Pro 13", fallback: "iPad", scenes: "selftest overview deadlines tag ohneplan stunde uni subjects suche chat alles verlauf ki kieinstellungen grades dateien wordseiten heft heftzoom heftstift heftassistent heftbild heftpdf daneben danebenfragen notiz notizassistent heftfrage deadlines_dunkel deadlines_gross heftassistent_dunkel" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -134,11 +134,11 @@ jobs:
             -derivedDataPath build -resultBundlePath touch.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee touch.log \
             | grep -E "error:|Test Case .*(passed|failed)|Executed|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" touch.log
-      - name: Pictures of failures
-        if: failure()
+      - name: Pictures of failures, and of the iPad on its side
+        if: always()
         run: xcrun xcresulttool export attachments --path touch.xcresult --output-path touch-pictures || true
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()
         with:
           name: faecher-touch
           path: |

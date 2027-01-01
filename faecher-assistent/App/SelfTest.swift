@@ -25,6 +25,7 @@ enum SelfTest {
         await disk()
         await handwriting()
         await pdf()
+        pens()
         await canvas()
         await thick()
         await pictures()
@@ -82,8 +83,10 @@ enum SelfTest {
         b.inkChanged(strokes(31), page: first, note: n.id)
         // A slow runner needs longer; on the iPad it is done after two seconds.
         var d = Store()
-        for _ in 0..<20 where !(count(d, first) == 31 && b.isSaved) { try? await Task.sleep(for: .seconds(1)); d = Store() }
-        check("saves by itself", count(d, first) == 31 && d.note(n.id)?.notebook?.pages[0].texts.first?.text == "Von selbst gesichert", "\(count(d, first))")
+        // Everything is looked at in the same `d`: it reads the file when it is made, but the strokes only when asked.
+        func hasAll(_ d: Store) -> Bool { b.isSaved && count(d, first) == 31 && d.note(n.id)?.body.contains("Von selbst gesichert") == true }
+        for _ in 0..<20 where !hasAll(d) { try? await Task.sleep(for: .seconds(1)); d = Store() }
+        check("saves by itself", count(d, first) == 31 && d.note(n.id)?.notebook?.pages[0].texts.first?.text == "Von selbst gesichert", "\(count(d, first)), saved: \(b.isSaved)")
         check("with the text for the search", d.note(n.id)?.body.contains("Von selbst gesichert") == true && b.isSaved, d.note(n.id)?.body ?? "nil")
 
         // A damaged file is reported and never written over.
@@ -215,6 +218,28 @@ enum SelfTest {
     private static func draw(_ v: NotebookCanvasView, _ s: PKStroke) async {
         v.canvas.tool = PKInkingTool(.pen)
         await change(v, PKDrawing(strokes: v.canvas.drawing.strokes + [s]))
+    }
+
+    /// The bar's pens as PencilKit's tools.
+    private static func pens() {
+        var kit = PenCase()
+        for nib in PenCase.Nib.allCases {
+            kit.nib = nib
+            let t = kit.pencilKitTool as? PKInkingTool, r = nib.ink.validWidthRange
+            log.append("info \(nib.rawValue): \(r.lowerBound)–\(r.upperBound), default \(nib.ink.defaultWidth), now \(t?.width ?? -1)")
+            check("the \(nib.rawValue) writes in its colour and width", t?.inkType == nib.ink && t.map { abs($0.width - min(max(1.5 * nib.breadth, r.lowerBound), r.upperBound)) < 0.01 } == true && t?.color.rgb == kit.pen.currentColor, "\(String(describing: t))")
+        }
+        kit.pick(.marker)
+        let m = PKInkingTool.InkType.marker
+        log.append("info marker: \(m.validWidthRange), default \(m.defaultWidth)")
+        check("the marker marks", (kit.pencilKitTool as? PKInkingTool)?.inkType == .marker)
+        kit.pick(.eraser)
+        check("the eraser takes whole strokes", (kit.pencilKitTool as? PKEraserTool)?.eraserType == .vector)
+        kit.erasesStrokes = false
+        check("or what it touches", (kit.pencilKitTool as? PKEraserTool)?.eraserType == .fixedWidthBitmap)
+        kit.pick(.lasso)
+        check("the lasso selects", kit.pencilKitTool is PKLassoTool)
+        check("a colour survives being kept", UIColor(rgb: 0x1D4FB8).rgb == 0x1D4FB8)
     }
 
     private static func canvas() async {

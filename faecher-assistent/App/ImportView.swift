@@ -6,39 +6,16 @@ import FaecherCore
 struct ImportView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var link = ""
     @State private var pickFile = false
+    @State private var isRemovingFiles = false
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("https://… oder webcal://…", text: $link, axis: .vertical)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    Button {
-                        Task { await store.importCalendar(from: link) }
-                    } label: {
-                        HStack {
-                            Text(store.data.calendarURL == link.trimmingCharacters(in: .whitespaces) ? "Jetzt aktualisieren" : "Termine holen")
-                            if store.isImporting { Spacer(); ProgressView() }
-                        }
-                    }
-                    .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty || store.isImporting)
-                } header: {
-                    Text("Kalender-Link")
-                } footer: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        if let msg = store.importMessage {
-                            Text(msg).foregroundStyle(Palette.ink)
-                        }
-                        if store.data.calendarURL != nil, let last = store.data.lastImport {
-                            TimelineView(.periodic(from: .now, by: 60)) { _ in
-                                Text("Zuletzt aktualisiert \(AutoRefresh.agoLabel(last, now: store.now, schedule: store.schedule)). Die App holt neue Termine von selbst, höchstens alle 6 Stunden.")
-                            }
-                        }
-                    }
+                CalendarLinkSection(feed: .first, title: "Moodle", hint: "Abgaben, Tests und Klausuren.")
+                CalendarLinkSection(feed: .second, title: "Stundenplan", hint: "Aus WebUntis oder vom Kalender deiner Uni, zum Beispiel TUMonline. Stunden erscheinen in „Termine“ zu ihrer Uhrzeit, auch Ausfälle und andere Räume.")
+                if let msg = store.importMessage {
+                    Section { Text(msg).font(.subheadline).foregroundStyle(Palette.ink) }
                 }
 
                 Section("So findest du den Link") {
@@ -50,25 +27,36 @@ struct ImportView: View {
                     HowTo(title: "WebUntis", steps: [
                         "Im Browser anmelden, oben rechts auf deinen Namen, dann „Freigaben“.",
                         "Den iCal-Link anlegen, kopieren und hier einfügen.",
-                        "Der Link enthält vor allem deinen Stundenplan. Die Stunden lässt die App weg. Klausuren und Hausaufgaben kommen nur mit, wenn deine Schule sie in WebUntis einträgt.",
+                        "Der Link enthält vor allem deinen Stundenplan. Klausuren und Hausaufgaben kommen nur mit, wenn deine Schule sie in WebUntis einträgt.",
+                    ])
+                    HowTo(title: "Uni", steps: [
+                        "Im Campus-System deinen Terminkalender oder Stundenplan öffnen.",
+                        "Nach „Kalender abonnieren“, „Veröffentlichen“ oder „iCal“ suchen und den Link kopieren.",
+                        "Gibt es nur eine Datei (.ics), öffne sie unten. Sie wird dann nicht von selbst aktualisiert.",
                     ])
                 }
 
                 Section {
                     Button("Stattdessen .ics-Datei öffnen") { pickFile = true }
+                    if store.data.calendarLessons.contains(where: { $0.feed == .file }) {
+                        Button("Stunden aus Dateien entfernen", role: .destructive) { isRemovingFiles = true }
+                            .disabled(store.isReadOnly)
+                            .confirmationDialog("Stunden aus Dateien entfernen?", isPresented: $isRemovingFiles, titleVisibility: .visible) {
+                                Button("Entfernen", role: .destructive) { store.removeCalendar(.file) }
+                                Button("Abbrechen", role: .cancel) {}
+                            } message: { Text("Alle Stunden und kommenden Termine, die aus .ics-Dateien kamen, verschwinden. Was aus den Links kommt oder von dir ist, bleibt.") }
+                    }
                 } footer: {
-                    Text("Termine werden Fächern anhand ihres Namens zugeordnet. Beim nächsten Import werden geänderte Termine angepasst, nicht doppelt angelegt. Der Link bleibt auf deinem Gerät.")
+                    Text("Termine werden Fächern anhand ihres Namens zugeordnet. Beim nächsten Import werden geänderte Termine angepasst, nicht doppelt angelegt. Die Links bleiben auf deinem Gerät.")
                 }
             }
+            .paperForm()
             .navigationTitle("Kalender verbinden")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
             }
-            .onAppear {
-                link = store.data.calendarURL ?? ""
-                store.importMessage = nil
-            }
+            .onAppear { store.importMessage = nil }
             .fileImporter(isPresented: $pickFile, allowedContentTypes: [UTType(filenameExtension: "ics") ?? .data, .calendarEvent, .text]) { result in
                 guard case .success(let url) = result else { return }
                 let ok = url.startAccessingSecurityScopedResource()
@@ -80,6 +68,56 @@ struct ImportView: View {
                 }
             }
         }
+    }
+}
+
+/// One calendar link: paste it, load it, take it out again.
+private struct CalendarLinkSection: View {
+    @Environment(Store.self) private var store
+    let feed: CalendarFeed
+    let title: String
+    let hint: String
+    @State private var link = ""
+    @State private var isRemoving = false
+
+    private var saved: String? { store.calendarLink(feed) }
+    private var typed: String { link.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        Section {
+            TextField("https://… oder webcal://…", text: $link, axis: .vertical)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button { Task { await store.importCalendar(from: link, feed: feed) } } label: {
+                HStack {
+                    Text(saved != nil && saved == typed ? "Jetzt aktualisieren" : "Laden")
+                    if store.isImporting { Spacer(); ProgressView() }
+                }
+            }
+            .disabled(typed.isEmpty || store.isImporting || store.isReadOnly)
+            if saved != nil {
+                Button("Link entfernen", role: .destructive) { isRemoving = true }
+                    .disabled(store.isImporting || store.isReadOnly)
+                    .confirmationDialog("Link entfernen?", isPresented: $isRemoving, titleVisibility: .visible) {
+                        Button("Entfernen", role: .destructive) { store.removeCalendar(feed); link = "" }
+                        Button("Abbrechen", role: .cancel) {}
+                    } message: { Text("Die Stunden und die kommenden Termine aus diesem Kalender verschwinden. Erledigtes bleibt.") }
+            }
+        } header: {
+            Text(title)
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(hint)
+                if saved != nil, let last = store.lastImport(feed) {
+                    TimelineView(.periodic(from: .now, by: 60)) { _ in
+                        Text("Zuletzt aktualisiert \(AutoRefresh.agoLabel(last, now: store.now, schedule: store.schedule)). Neues holt die App von selbst, \(feed == .second ? "an Schultagen etwa jede Stunde" : "etwa alle 6 Stunden").")
+                    }
+                }
+                if store.failedImports.contains(feed) { Text("Der letzte Versuch hat nicht geklappt. Bis dahin gilt der alte Stand.").foregroundStyle(Palette.alert) }
+            }
+        }
+        .onAppear { link = saved ?? "" }
     }
 }
 

@@ -6,6 +6,11 @@ import FaecherCore
 struct ChatView: View {
     @Environment(Store.self) private var store
     let subject: Subject
+    /// Beside this open file: the answer comes from it, and from others where it does not help.
+    var file: UUID?
+    /// In the column beside a file, which has a bar of its own.
+    var isPanel = false
+    var closePanel: () -> Void = {}
     @State private var draft = ""
     @State private var showSettings = UserDefaults.standard.string(forKey: "screenshotScene") == "kieinstellungen"
     @State private var isGone = false
@@ -14,6 +19,8 @@ struct ChatView: View {
     @Environment(\.horizontalSizeClass) private var width
     /// Asked about one file only, in the chat over everything about one subject. nil: all files.
     @State private var scope: UUID?
+    /// How far it may look beside an open file. Kept: who wants only the file wants it the next time too.
+    @AppStorage("assistent.reichweite") private var reach = Store.Reach.subject
     /// The launch argument is only set for screenshots.
     @State private var showHistory = UserDefaults.standard.string(forKey: "screenshotScene") == "verlauf"
 
@@ -29,23 +36,32 @@ struct ChatView: View {
     private var allScopes: String { subject.isEverything ? "Alle Fächer" : "Alle \(readable.count) Dateien" }
     private var tint: Color { subject.isEverything ? Palette.accent : Palette.color(subject) }
 
+    private var openFile: Note? { file.flatMap(store.note) }
+    private var page: Int? { openFile.flatMap { n in (n.notebook?.pages.count ?? 1) > 1 ? store.shownPages[n.id] : nil } }
+
     private var suggestions: [String] {
+        if let openFile {
+            let here = openFile.isNotebook ? "diese Seite" : openFile.source == .file ? "diese Datei" : "diese Notiz"
+            guard store.usesModel else { return ["Worum geht es hier?", "Wann ist die nächste Klausur?"] }
+            return ["Fass \(here) kurz zusammen", "Erklär mir \(here) Schritt für Schritt"] + (store.strongModel == nil ? [] : ["Stell mir drei Fragen zu \(here == "diese Seite" ? "dieser Seite" : here == "diese Datei" ? "dieser Datei" : "dieser Notiz")"])
+        }
         let titles = readable.filter { !$0.title.isEmpty }.prefix(2).map { "Was ist wichtig bei \($0.title)?" }
         return [subject.isEverything ? "Was steht als Nächstes an?" : "Wann ist die nächste Klausur?"] + titles
     }
 
     var body: some View {
-        let messages = store.messages(for: subject.id), chat = store.currentChat(for: subject.id)
+        let messages = store.messages(for: subject.id, file: file), chat = store.currentChat(for: subject.id, file: file)
+        let hasHistory = !store.conversations(for: subject.id).isEmpty
         VStack(spacing: 0) {
-            let hasHistory = !store.conversations(for: subject.id).isEmpty
-            if hasHistory || showsTitle { chatBar(hasHistory, isNew: messages.isEmpty) }
+            if !isPanel, hasHistory || showsTitle { chatBar(hasHistory, isNew: messages.isEmpty) }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
+                        if file != nil, messages.isEmpty { aboutThisFile }
                         PreviewNotice(notesCount: readable.count, switchedOff: store.notes(for: subject.id).count - readable.count,
                                       everything: subject.isEverything, showSettings: $showSettings)
                         ForEach(messages) { m in
-                            MessageView(message: m, tint: tint, subjects: subject.isEverything ? subjects(of: m) : []) { open(m, $0) }.id(m.id)
+                            MessageView(message: m, tint: tint, subjects: subject.isEverything || file != nil && reach == .everything ? subjects(of: m) : []) { open(m, $0) }.id(m.id)
                         }
                         if store.askingChat == chat {
                             AnsweringRow(slow: store.usesModel, step: store.answerStep) { store.cancelAsking() }.id("antwort")
@@ -77,7 +93,19 @@ struct ChatView: View {
             inputBar
         }
         .sheet(isPresented: $showSettings) { AnswerSettingsView() }
-        .sheet(isPresented: $showHistory) { HistoryView(subject: subject) }
+        .sheet(isPresented: $showHistory) { HistoryView(subject: subject, file: file) }
+        .toolbar {
+            if isPanel {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showHistory = true } label: { Image(systemName: "clock.arrow.circlepath") }.accessibilityLabel("Verlauf").disabled(!hasHistory)
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { store.newChat(for: subject.id, file: file); focused = true } label: { Image(systemName: "square.and.pencil") }
+                        .accessibilityLabel("Neuer Chat").disabled(messages.isEmpty)
+                    Button(action: closePanel) { Image(systemName: "xmark") }.accessibilityLabel("Assistent schließen")
+                }
+            }
+        }
         .alert("Diese Datei gibt es nicht mehr", isPresented: $isGone) { Button("OK", role: .cancel) {} } message: {
             Text("Vielleicht liegt sie noch unter „Dateien“ in „Zuletzt gelöscht“.")
         }
@@ -120,15 +148,15 @@ struct ChatView: View {
     private var inputBar: some View {
         VStack(spacing: 4) {
             Divider().overlay(Palette.rule)
-            if store.isAsking, store.askingChat != store.currentChat(for: subject.id) {
+            if store.isAsking, store.askingChat != store.currentChat(for: subject.id, file: file) {
                 Text("In einem anderen Chat wird noch geantwortet. Danach kannst du hier fragen.")
                     .font(.footnote).foregroundStyle(Palette.muted)
                     .padding(.horizontal, 24).padding(.top, 6)
                     .frame(maxWidth: 680, alignment: .leading)
             }
-            if scopes.count > 1 { scopeMenu }
+            if file != nil { contextBar } else if scopes.count > 1 { scopeMenu }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("Frage zu \(picked?.name ?? subject.name)", text: $draft, axis: .vertical)
+                TextField(file == nil ? "Frage zu \(picked?.name ?? subject.name)" : "Frage zu dieser Datei", text: $draft, axis: .vertical)
                     .lineLimit(1...4)
                     .focused($focused)
                     .padding(.horizontal, 12).padding(.vertical, 9)
@@ -147,6 +175,61 @@ struct ChatView: View {
             Color.clear.frame(height: 6)
         }
         .background(Palette.paper)
+    }
+
+    // MARK: Beside an open file
+
+    /// What it has in front of it, said once before the first question.
+    private var aboutThisFile: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let openFile, !openFile.isReadByAssistant {
+                Text("Diese Datei ist für den Assistenten gesperrt. Er antwortet nur aus den anderen.").foregroundStyle(Palette.ink)
+                Button("Für den Assistenten freigeben") { store.setReadByAssistant(openFile.id, true) }.font(.footnote.weight(.semibold)).disabled(store.isReadOnly)
+            } else {
+                Text(openFile == nil ? "Schreib erst etwas in die neue Datei, dann hat sie der Assistent vor sich." : "Ich habe „\(name(of: openFile))“ vor mir\(page.map { ", gerade Seite \($0)" } ?? "").")
+                    .foregroundStyle(Palette.ink)
+                Text(reach == .file ? "Ich antworte nur daraus." : "Steht die Antwort dort nicht, sehe ich in \(reach == .everything ? "allen anderen Dateien" : "deinen anderen Dateien zu \(subject.name)") nach.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func name(of n: Note?) -> String { n.map { $0.title.isEmpty ? "Ohne Titel" : $0.title } ?? "Neue Notiz" }
+
+    /// The open file, and how far to look besides.
+    private var contextBar: some View {
+        HStack(spacing: 8) {
+            Button { if let file { desk.show?(file, page) } } label: {
+                Label(name(of: openFile) + (page.map { " · S. \($0)" } ?? ""), systemImage: openFile?.isReadByAssistant == false ? "lock" : openFile?.symbol ?? "doc.text")
+                    .lineLimit(1).truncationMode(.middle)
+                    .touchHeight(36)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Palette.ink)
+            .accessibilityLabel("Offene Datei: \(name(of: openFile))\(page.map { ", Seite \($0)" } ?? "")")
+            .accessibilityHint("Zeigt sie wieder")
+            Spacer(minLength: 0)
+            Menu {
+                Picker("Wenn die Antwort dort nicht steht", selection: $reach) {
+                    Text("Nur diese Datei").tag(Store.Reach.file)
+                    Text("Auch andere Dateien zu \(subject.name)").tag(Store.Reach.subject)
+                    Text("Auch Dateien aus allen Fächern").tag(Store.Reach.everything)
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(reach == .file ? "nur diese" : reach == .subject ? "+ \(subject.name)" : "+ alle Fächer").lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                }
+                .foregroundStyle(Palette.accent)
+                .touchHeight(36)
+            }
+            .layoutPriority(1)
+            .accessibilityLabel("Weitere Dateien: \(reach == .file ? "keine" : reach == .subject ? subject.name : "alle Fächer")")
+        }
+        .font(.footnote.weight(.medium))
+        .padding(.horizontal, 20)
+        .frame(maxWidth: 680)
     }
 
     private var picked: (id: UUID, name: String, symbol: String)? { scopes.first { $0.id == scope } }
@@ -194,7 +277,7 @@ struct ChatView: View {
         draft = ""
         Task {
             // Cancelled: the question comes back into the field (unless something new was typed meanwhile).
-            if !(await store.ask(q, subject: subject, only: picked?.id)), draft.isEmpty { draft = q }
+            if !(await store.ask(q, subject: subject, only: file == nil ? picked?.id : nil, file: file, reach: reach)), draft.isEmpty { draft = q }
         }
     }
 }
@@ -346,17 +429,19 @@ private struct HistoryView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     let subject: Subject
+    let file: UUID?
     @State private var deleting: Conversation?
 
     var body: some View {
-        let current = store.currentChat(for: subject.id)
+        let current = store.currentChat(for: subject.id, file: file)
         NavigationStack {
             List(store.conversations(for: subject.id)) { c in
-                Button { store.openChat(c.id, for: subject.id); dismiss() } label: {
+                Button { store.openChat(c.id, for: subject.id, file: file); dismiss() } label: {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(c.title).foregroundStyle(Palette.ink).lineLimit(2).multilineTextAlignment(.leading)
-                            Text("\(when(c.last)) · \(c.questions == 1 ? "1 Frage" : "\(c.questions) Fragen")").font(.caption).foregroundStyle(Palette.muted)
+                            Text("\(when(c.last)) · \(c.questions == 1 ? "1 Frage" : "\(c.questions) Fragen")" + (c.file.flatMap(store.note).map { " · zu \($0.title.isEmpty ? "Ohne Titel" : $0.title)" } ?? ""))
+                                .font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
                         }
                         Spacer(minLength: 8)
                         if c.id == current { Image(systemName: "checkmark").foregroundStyle(Palette.accent).accessibilityLabel("geöffnet") }

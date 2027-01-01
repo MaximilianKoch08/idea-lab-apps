@@ -55,7 +55,7 @@ public struct DateQuestion: Sendable {
     public var isAsked: Bool { kind == .dates }
 
     /// "Wann ist Effi Briest dran?": nothing in the files, but everything asked for is in the title of a deadline.
-    func couldMean(_ deadlines: [Deadline]) -> Bool {
+    public func couldMean(_ deadlines: [Deadline]) -> Bool {
         kind == .maybeDates && !rest.isEmpty && deadlines.contains { d in rest.allSatisfy { Self.matches(d, $0.word) } }
     }
 

@@ -91,6 +91,13 @@ public struct GroundedTutor: SubjectTutor {
         }
     }
 
+    /// "Fass diese Seite zusammen." nil: that did not work.
+    func reply(aboutPage page: Int?, of note: Note, question: String, subject: Subject) async -> TutorReply? {
+        guard let prompt = GroundedPrompt.about(page: page, of: note, question: question, subjectName: subject.isEverything ? "" : subject.name, budget: budget) else { return nil }
+        if case let .answered(r) = await attempt(prompt, question: question) { return r }
+        return nil
+    }
+
     enum Attempt {
         case answered(TutorReply), notCovered, rejected, failed, nothingFound
         var isWorthASecondLook: Bool {
