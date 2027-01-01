@@ -503,7 +503,8 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
   - On TestFlight as build 111. Its run on main had five red touch tests, none of them the app: `testMoodle` ended on "Liste", which stays chosen, the next test
     waited for the week, failed on its side and left the iPad there for the four after it. Now each test starts without kept choices (`-ohneGemerktes YES`)
     and upright; all 17 pass.
-  - **Still not tested**: a whole login with real TUM data, and a passkey (an app's own browser window can't use one; the start page says so).
+  - **2 Jan: works for Max** with his real TUM login (build 111, "jetzt funktioniert es"). Not asked yet: whether every file of a course is there.
+  - **Still not tested**: a passkey (an app's own browser window can't use one; the start page says so).
     TUM has Moodle's app interface off (`enablemobilewebservice: 0`), so the safer way through Safari does not exist there.
 
 ## Critic verdict (run 20, before fixes)
