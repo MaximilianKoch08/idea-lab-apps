@@ -191,6 +191,103 @@ final class TouchTests: XCTestCase {
         }
     }
 
+    /// From the login page of a university to a file in the right subject, and what happens when the login ends. Needs ci/moodle.py.
+    func testMoodle() throws {
+        func server(_ path: String) -> String {
+            let done = expectation(description: path)
+            var text = ""
+            URLSession.shared.dataTask(with: URL(string: "http://localhost:8099/test/" + path)!) { d, _, _ in text = d.map { String(decoding: $0, as: UTF8.self) } ?? ""; done.fulfill() }.resume()
+            wait(for: [done], timeout: 10)
+            return text
+        }
+        func picture(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            (shot.name, shot.lifetime) = ("moodle-" + name, .keepAlways)
+            add(shot)
+        }
+        func logIn() {
+            let web = app.webViews.firstMatch
+            wait("the university's page", seconds: 30) { web.links["TUM LOGIN"].exists }
+            picture("anmelden")
+            web.links["TUM LOGIN"].tap()
+            wait("the second server", seconds: 20) { web.textFields["Kennung"].exists }
+            web.textFields["Kennung"].tap()
+            web.textFields["Kennung"].typeText("ge12abc")
+            web.secureTextFields["Passwort"].tap()
+            web.secureTextFields["Passwort"].typeText("nur-ein-test")
+            web.buttons["Login"].tap()
+        }
+        func course(_ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Fach für " + name)).firstMatch }
+
+        app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-nurFaecher", "Mathe,Elektro Technik,CAX", "-dateienSortierung", "name"]
+        app.launch()
+        app.buttons["Fächer"].firstMatch.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Moodle'")).firstMatch
+        wait("Moodle stands above the subjects", seconds: 20) { row.exists }
+        picture("faecher")
+        row.tap()
+        let address = app.textFields["moodleadresse"]
+        wait("asks for the address") { address.exists }
+        picture("start")
+        address.tap()
+        address.typeText("http://localhost:8099")
+        app.buttons["Anmelden"].tap()
+        logIn()
+        wait("the courses are there", seconds: 30) { course("Mathematik 1").exists }
+        XCTAssertTrue(course("Mathematik 1").label.hasSuffix(": Mathe"))
+        XCTAssertTrue(course("Grundlagen").label.hasSuffix(": Elektro Technik"))
+        XCTAssertTrue(course("Fachschaft").label.hasSuffix(": nicht laden"))
+        // One is chosen by hand.
+        course("Computer Aided").tap()
+        app.buttons["CAX"].firstMatch.tap()
+        wait("the choice shows") { course("Computer Aided").label.hasSuffix(": CAX") }
+        picture("kurse")
+        XCTAssertFalse(server("log").contains("pluginfile"), "nothing is loaded before the student says so")
+        app.buttons["Dateien aus 3 Kursen laden"].tap()
+        wait("everything is loaded", seconds: 60) { label("6 neue Dateien.") }
+        picture("geladen")
+        let log = server("log").components(separatedBy: "\n")
+        XCTAssertFalse(log.contains { $0.hasPrefix("GET") && $0.hasSuffix(".mp4") }, "the film stays where it is")
+        app.buttons["Fertig"].tap()
+
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Mathe'")).firstMatch.tap()
+        app.buttons["Dateien"].firstMatch.tap()
+        wait("its files are in the subject", seconds: 15) { label("Vorlesung 1") && label("Blatt01") && label("Hinweise zur Abgabe") }
+        XCTAssertFalse(label("CAD Einführung"))
+        picture("dateien")
+        // One is thrown away, one is written on.
+        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Blatt01'")).firstMatch
+        first.swipeLeft()
+        app.buttons["Löschen"].firstMatch.tap()
+        app.buttons["Löschen"].firstMatch.tap()
+        wait("it is gone") { !label("Blatt01") }
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Blatt02'")).firstMatch.tap()
+        XCTAssertTrue(canvas.waitForExistence(timeout: 20))
+        if app.buttons["Mit dem Finger schreiben"].waitForExistence(timeout: 5) { app.buttons["Mit dem Finger schreiben"].tap() }
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.6)).press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.65)))
+        wait("written on") { strokes() == 1 }
+        app.buttons["Fertig"].firstMatch.tap()
+
+        // The login ends, and there is news: a new sheet, and new versions of the two others.
+        _ = server("end")
+        _ = server("news")
+        row.tap()
+        app.buttons["Jetzt nach Neuem schauen"].tap()
+        wait("says that the login has ended", seconds: 20) { label("Moodle hat dich abgemeldet") }
+        picture("abgemeldet")
+        app.buttons["Neu anmelden"].tap()
+        logIn()
+        wait("goes on by itself", seconds: 60) { label("1 neue Datei, 1 geändert.") }
+        app.buttons["Fertig"].tap()
+        wait("the new sheet, and the new version beside the one with writing on it", seconds: 15) { label("Blatt03") && label("Blatt02 (neu vom") }
+        XCTAssertFalse(label("Blatt01"), "what was thrown away does not come back")
+        picture("danach")
+        app.buttons["Termine"].firstMatch.tap()
+        app.buttons["Liste"].tap()
+        wait("the date came along", seconds: 10) { label("Hausaufgabe 3 ist fällig") }
+    }
+
     /// Choices that are kept change the screen at once, not only after the next start.
     func testKeptChoicesTakeEffect() {
         launch("dateien")

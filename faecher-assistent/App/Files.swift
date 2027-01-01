@@ -83,6 +83,10 @@ struct FilesView: View {
             Text("Noch keine Dateien").font(.headline)
             Text("Hier liegt alles zu \(subject.name): Hefte, PDFs zum Hineinschreiben, Fotos, Word und PowerPoint. Füge sie über + hinzu oder zieh sie hierher. Unter „Fragen“ sucht der Assistent in genau diesen Dateien.")
                 .font(.subheadline).foregroundStyle(Palette.muted)
+            if store.moodle == nil, !store.isSample, !store.isReadOnly {
+                Button { store.showsMoodle = true } label: { Label("Dateien aus Moodle holen", systemImage: "arrow.down.doc").font(.subheadline.weight(.semibold)).touchHeight() }
+                    .buttonStyle(.borderless)
+            }
         }
         .padding(.vertical, 6)
         .listRowBackground(Palette.card)

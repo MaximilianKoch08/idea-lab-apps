@@ -96,6 +96,7 @@ struct OverviewView: View {
     private func open(_ item: FeedItem) {
         if let id = item.deadlineID { editingDeadline = store.data.deadlines.first { $0.id == id } }
         if let id = item.noteID, let n = store.note(id) { store.open(n) }
+        else if item.kind == .noteAdded { store.requestedFiles = item.subjectID }
     }
 
     /// iPad: feed on the left, the coming two weeks on the right, instead of one narrow centred column.
@@ -499,7 +500,7 @@ private struct StartCard: View {
                     Image(systemName: "calendar.badge.plus").foregroundStyle(Palette.accent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Moodle oder WebUntis verbinden").font(.headline).foregroundStyle(Palette.ink)
-                        Text("Mit dem iCal-Link kommen Abgaben, Klausuren und dein Stundenplan von allein.")
+                        Text("Dateien, Abgaben, Klausuren und dein Stundenplan kommen dann von allein.")
                             .font(.subheadline).foregroundStyle(Palette.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }

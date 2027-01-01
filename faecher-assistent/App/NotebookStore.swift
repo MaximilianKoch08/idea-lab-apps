@@ -25,7 +25,7 @@ extension Store {
 
     /// A PDF to write on: every page of it becomes a page of a new notebook. nil when it is not a readable PDF or
     /// can't be stored.
-    func addNotebook(subject: UUID, pdf raw: Data, title: String, source: NoteSource = .notebook) -> Note? {
+    func addNotebook(subject: UUID, pdf raw: Data, title: String, source: NoteSource = .notebook, course: Int? = nil) -> Note? {
         guard let doc = PDFDocument(data: raw), doc.pageCount > 0, !doc.isLocked else { return nil }
         var pages: [NotebookPage] = []
         for i in 0..<doc.pageCount {
@@ -41,6 +41,7 @@ extension Store {
         }
         guard !pages.isEmpty else { return nil }
         var n = Note(subjectID: subject, title: title, body: "", addedAt: now, source: source)
+        n.moodleCourse = course
         n.notebook = Notebook(pages: pages)
         n.syncNotebookText()
         do { try ink.setPDF(raw, document: doc, note: n.id, persist: canPersist) } catch { return nil }

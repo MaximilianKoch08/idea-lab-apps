@@ -25,6 +25,7 @@ enum BackgroundRefresh {
         // From a newer app version: read-only, leave everything as it is.
         guard store.isLoaded, !store.isReadOnly else { return }
         await store.refreshCalendarIfDue()
+        await store.refreshMoodleInBackground()
         store.publishWidgetSnapshot()
         await Reminders.reschedule(store.data, now: Date())
     }

@@ -1,0 +1,325 @@
+import Foundation
+import Security
+import SwiftUI
+import UIKit
+import WebKit
+import FaecherCore
+
+/// What keeps the student logged in to Moodle: the cookies of the login page, never a password. Only in this device's keychain.
+struct MoodleLogin: Codable {
+    struct Cookie: Codable {
+        var name, value, domain, path: String
+        var expires: Date?
+        var isSecure: Bool
+
+        init(_ c: HTTPCookie) { (name, value, domain, path, expires, isSecure) = (c.name, c.value, c.domain, c.path, c.expiresDate, c.isSecure) }
+
+        var cookie: HTTPCookie? {
+            var p: [HTTPCookiePropertyKey: Any] = [.name: name, .value: value, .domain: domain, .path: path]
+            if let expires { p[.expires] = expires }
+            if isSecure { p[.secure] = "TRUE" }
+            return HTTPCookie(properties: p)
+        }
+    }
+
+    var root: String
+    var cookies: [Cookie]
+    /// Moodle sees the same app as on the login page.
+    var agent: String?
+
+    private static let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "de.maxkoch.faecher.moodle", kSecAttrAccount as String: "anmeldung"]
+
+    static func load() -> MoodleLogin? {
+        var q = query, out: CFTypeRef?
+        q[kSecReturnData as String] = true
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        return try? JSONDecoder().decode(MoodleLogin.self, from: d)
+    }
+
+    func save() {
+        guard let d = try? JSONEncoder().encode(self) else { return }
+        Self.remove()
+        var q = Self.query
+        q[kSecValueData as String] = d
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(q as CFDictionary, nil)
+    }
+
+    static func remove() { SecItemDelete(query as CFDictionary) }
+}
+
+/// Requests with the student's login. Nothing of it is written to the disk but the files themselves.
+final class MoodleNetwork: NSObject, MoodleTransport, URLSessionTaskDelegate, @unchecked Sendable {
+    private let login: MoodleLogin
+    private let storage: HTTPCookieStorage?
+    private var session: URLSession!
+
+    /// `quietly`: the automatic round waits for Wi-Fi.
+    init(_ login: MoodleLogin, quietly: Bool = false) {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil
+        c.timeoutIntervalForRequest = 60
+        c.timeoutIntervalForResource = 900
+        c.allowsExpensiveNetworkAccess = !quietly
+        c.allowsConstrainedNetworkAccess = !quietly
+        if let agent = login.agent { c.httpAdditionalHeaders = ["User-Agent": agent] }
+        self.login = login
+        storage = c.httpCookieStorage
+        for k in login.cookies { k.cookie.map { c.httpCookieStorage?.setCookie($0) } }
+        super.init()
+        session = URLSession(configuration: c, delegate: self, delegateQueue: nil)
+    }
+
+    func close() { session.finishTasksAndInvalidate() }
+
+    /// Moodle may hand out a new cookie on the way.
+    var current: MoodleLogin {
+        var l = login
+        if let now = storage?.cookies, !now.isEmpty { l.cookies = now.map(MoodleLogin.Cookie.init) }
+        return l
+    }
+
+    func send(_ r: MoodleRequest) async throws -> MoodleResponse {
+        var q = URLRequest(url: r.url)
+        q.httpMethod = r.method.rawValue
+        q.httpBody = r.body
+        if let t = r.contentType { q.setValue(t, forHTTPHeaderField: "Content-Type") }
+        func made(_ a: URLResponse, _ data: Data = Data(), _ file: URL? = nil) -> MoodleResponse {
+            let h = a as? HTTPURLResponse
+            return MoodleResponse(url: a.url ?? r.url, status: h?.statusCode ?? 0, headers: Dictionary((h?.allHeaderFields ?? [:]).map { ("\($0)", "\($1)") }) { a, _ in a }, data: data, file: file)
+        }
+        do {
+            guard r.toFile else {
+                let (data, a) = try await session.data(for: q)
+                return made(a, data)
+            }
+            let (file, a) = try await session.download(for: q)
+            let mine = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.moveItem(at: file, to: mine)
+            return made(a, Data(), mine)
+        } catch let e as URLError where e.code == .cancelled { throw CancellationError() }
+    }
+
+    /// A question about a file stays a question when Moodle leads on to it: otherwise the whole film would come.
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? {
+        var q = request
+        if task.originalRequest?.httpMethod == "HEAD" { q.httpMethod = "HEAD" }
+        return q
+    }
+}
+
+// MARK: In the store
+
+extension Store {
+    /// Connected: the courses are known.
+    var moodle: MoodleLink? { data.moodle.flatMap { $0.courses.isEmpty ? nil : $0 } }
+
+    /// The login page is done. Reads the courses and suggests a subject for each. Returns what went wrong.
+    func moodleLoggedIn(_ login: MoodleLogin) async -> String? {
+        guard !isReadOnly, !isSample else { return nil }
+        isFindingCourses = true
+        defer { isFindingCourses = false }
+        let net = MoodleNetwork(login)
+        defer { net.close() }
+        do {
+            let fresh = try await MoodleClient(root: login.root, transport: net).courses()
+            guard !fresh.isEmpty else { return "In diesem Moodle bist du noch in keinem Kurs." }
+            net.current.save()
+            // What is known about the files of this Moodle stays, so nothing comes twice.
+            if data.moodle?.root != login.root { data.moodle = MoodleLink(root: login.root) }
+            data.takeCourses(fresh)
+            data.moodle?.needsLogin = false
+            save()
+            if data.moodle?.isSetUp == true { loadMoodle() } else { await suggestSubjects() }
+            return nil
+        } catch {
+            return (error as? MoodleProblem ?? .offline).text
+        }
+    }
+
+    /// For courses whose name says nothing to the app a model is asked, if there is one. It gets the names, nothing else.
+    private func suggestSubjects() async {
+        let subjects = data.subjects, open = (data.moodle?.courses ?? []).filter { $0.isRunning && $0.subjectID == nil }
+        guard !open.isEmpty else { return }
+        // Nothing set up yet: the courses are the subjects.
+        guard !subjects.isEmpty else {
+            for c in open where c.plainName.count <= 60 { newSubject(for: c.id) }
+            return
+        }
+        var found: [Int: UUID] = [:]
+        if fixedNow == nil {
+            if let m = strongModel {
+                let r = await CourseMatcher.ask(m.model, key: m.key, transport: NetworkTransport(), courses: open, subjects: subjects)
+                spent(r.dollars)
+                found = r.found
+            } else if answerMode.usesModel { found = await AppleModel.matchCourses(open, subjects) }
+        }
+        // The student may have chosen meanwhile.
+        for (c, s) in found where data.moodle?.course(c)?.subjectID == nil && data.subject(s) != nil { data.assignCourse(c, to: s, hint: .model) }
+        save()
+    }
+
+    func assignCourse(_ id: Int, to subject: UUID?) {
+        guard !isReadOnly else { return }
+        data.assignCourse(id, to: subject)
+        save()
+        guard data.moodle?.isSetUp == true, subject != nil else { return }
+        if moodleTask == nil { loadMoodle() } else { moodleAgain = true }
+    }
+
+    /// The course becomes a subject of its own.
+    func newSubject(for course: Int) {
+        guard !isReadOnly, let c = data.moodle?.course(course) else { return }
+        let name = c.plainName
+        if !data.subjects.contains(where: { $0.name == name }) { addSubject(name: name, aliases: []) }
+        if let s = data.subjects.first(where: { $0.name == name }) { assignCourse(course, to: s.id) }
+    }
+
+    func setUpMoodle() {
+        guard data.moodle != nil, !isReadOnly else { return }
+        for i in data.moodle!.courses.indices { data.moodle!.courses[i].hint = nil }
+        data.moodle?.isSetUp = true
+        save()
+        loadMoodle()
+    }
+
+    /// Goes through the chosen courses. Quietly: on its own, in Wi-Fi only, and without a word when it does not work.
+    func loadMoodle(quietly: Bool = false) {
+        guard moodleTask == nil, !isSample, isLoaded, !isReadOnly, let link = moodle, link.isSetUp, !link.needsLogin || !quietly else { return }
+        guard let login = MoodleLogin.load(), login.root == link.root else {
+            data.moodle?.needsLogin = true
+            save()
+            return
+        }
+        moodleMessage = nil
+        moodleProgress = MoodleSync.Progress(course: "", done: 0, total: 0)
+        moodleTask = Task { @MainActor in
+            repeat {
+                moodleAgain = false
+                await moodleRound(login, quietly: quietly)
+            } while moodleAgain && !Task.isCancelled && data.moodle?.needsLogin != true
+            moodleProgress = nil
+            moodleTask = nil
+        }
+    }
+
+    func stopMoodle() { moodleTask?.cancel() }
+
+    private func moodleRound(_ login: MoodleLogin, quietly: Bool) async {
+        let net = MoodleNetwork(login, quietly: quietly), client = MoodleClient(root: login.root, transport: net)
+        // Leaving the app for a moment does not stop it at once.
+        let background = UIApplication.shared.beginBackgroundTask { [weak self] in self?.stopMoodle() }
+        defer {
+            net.close()
+            if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
+        }
+        do {
+            let fresh = try await client.courses()
+            if !fresh.isEmpty { data.takeCourses(fresh) }
+            if data.moodle?.hasAskedForDates == false {
+                data.moodle?.hasAskedForDates = true
+                if data.calendarURL == nil, let link = try? await client.calendarLink() { await importCalendar(from: link, feed: .first, quietly: true) }
+            }
+            let sync = MoodleSync(client: client, now: Date(), isThorough: !quietly,
+                                  keep: { [weak self] f, old, url in await self?.keepMoodleFile(f, old: old, at: url) ?? .failed },
+                                  settle: { [weak self] f in await self?.settleMoodleFile(f) },
+                                  onProgress: { [weak self] p in await self?.showMoodle(p) })
+            let r = try await sync.run(data.moodle?.loaded ?? [], known: data.moodle?.files ?? [])
+            data.moodle?.lastSync = Date()
+            data.moodle?.needsLogin = false
+            net.current.save()
+            if !quietly || r.new + r.changed > 0 { moodleMessage = Self.summary(r) }
+            saveNow()
+        } catch {
+            if let p = error as? MoodleProblem {
+                if p == .loggedOut { data.moodle?.needsLogin = true }
+                if !quietly { moodleMessage = p.text }
+            }
+            dataChanged = true
+            saveNow()
+        }
+    }
+
+    private func showMoodle(_ p: MoodleSync.Progress) { if moodleTask != nil { moodleProgress = p } }
+
+    private func settleMoodleFile(_ f: MoodleFile) {
+        data.settle(f)
+        dataChanged = true
+        saveSoon()
+    }
+
+    static func summary(_ r: MoodleSync.Result) -> String {
+        func files(_ n: Int) -> String { n == 1 ? "1 Datei" : "\(n) Dateien" }
+        var s = r.new == 0 && r.changed == 0 ? (r.failed == 0 ? "Alles ist auf dem neuesten Stand." : "") : [r.new > 0 ? (r.new == 1 ? "1 neue Datei" : "\(r.new) neue Dateien") : nil, r.changed > 0 ? "\(r.changed) geändert" : nil].compactMap { $0 }.joined(separator: ", ") + "."
+        if r.failed > 0 { s += " \(files(r.failed)) \(r.failed == 1 ? "ließ" : "ließen") sich nicht laden. Die App versucht es beim nächsten Mal wieder." }
+        if !r.unread.isEmpty { s += " Nicht lesbar: \(r.unread.joined(separator: ", "))." }
+        return s.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// A loaded file goes into the course's subject. A new version never replaces pages the student has written on.
+    private func keepMoodleFile(_ f: MoodleFile, old: MoodleFile?, at url: URL) async -> MoodleSync.Kept {
+        guard let subject = data.moodle?.course(f.course)?.subjectID, data.subject(subject) != nil else { return .failed }
+        let before = old?.note.flatMap { note($0) }
+        // Deleted by the student: a new version is not wanted either.
+        if let id = old?.note, before == nil { return .unwanted(id) }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // Only the ending matters here; a name from the network is no path.
+        let named = dir.appendingPathComponent("datei." + (f.name as NSString).pathExtension.lowercased())
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: url, to: named)
+        } catch { return .failed }
+        let canReplace = before.map(isUntouched) ?? true
+        isAddingMany = true
+        defer { isAddingMany = false }
+        let title = before.map { canReplace ? $0.title : "\($0.title) (neu vom \(dayLabel))" } ?? f.title
+        guard case let .added(n) = await addFile(named, subject: before?.subjectID ?? subject, title: title, course: f.course) else { return .failed }
+        if let before {
+            if !before.isReadByAssistant { setReadByAssistant(n.id, false) }
+            if canReplace { deleteNote(before.id) }
+        }
+        return .note(n.id)
+    }
+
+    /// Nothing of the student's is in it: no stroke, no word, no picture.
+    private func isUntouched(_ n: Note) -> Bool {
+        guard n.editedAt == nil else { return false }
+        openCanvases.allObjects.forEach { $0.flush() }
+        return openNote?.id != n.id && (n.notebook?.pages ?? []).allSatisfy { $0.texts.isEmpty && $0.pictures.isEmpty && ink.weight(page: $0.id, note: n.id) == 0 }
+    }
+
+    /// When the app opens or comes back: at most every 6 hours.
+    func refreshMoodleIfDue() {
+        guard fixedNow == nil, let link = moodle, link.isSetUp, !link.needsLogin, AutoRefresh.isDue(hasLink: true, lastSuccess: link.lastSync, lastAttempt: lastMoodleAttempt, now: now) else { return }
+        lastMoodleAttempt = now
+        loadMoodle(quietly: true)
+    }
+
+    /// iOS gives about half a minute. What is not done by then comes next time.
+    func refreshMoodleInBackground() async {
+        refreshMoodleIfDue()
+        guard let task = moodleTask else { return }
+        let end = Task { try? await Task.sleep(for: .seconds(18)); if !Task.isCancelled { task.cancel() } }
+        await task.value
+        end.cancel()
+    }
+
+    /// The login and the courses go; the files stay, and so does the knowledge of which there are.
+    func disconnectMoodle() {
+        guard !isReadOnly else { return }
+        stopMoodle()
+        MoodleLogin.remove()
+        data.moodle?.courses = []
+        data.moodle?.isSetUp = false
+        data.moodle?.needsLogin = false
+        moodleMessage = nil
+        save()
+        WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
+    }
+
+    func moodleFiles(_ course: Int) -> Int {
+        let there = Set(data.notes.map(\.id))
+        return (data.moodle?.files ?? []).filter { $0.course == course && $0.note.map(there.contains) == true }.count
+    }
+}

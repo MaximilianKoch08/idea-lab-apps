@@ -39,6 +39,9 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
+        # Only for http://localhost: the invented Moodle of the touch tests. Everything else needs https.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         NSCameraUsageDescription: Damit du Tafelbilder, Hefte und Arbeitsblätter abfotografieren und bei deinem Fach ablegen kannst.
         NSPhotoLibraryUsageDescription: Damit du Fotos von Heften und Folien bei deinem Fach ablegen kannst.
         BGTaskSchedulerPermittedIdentifiers:

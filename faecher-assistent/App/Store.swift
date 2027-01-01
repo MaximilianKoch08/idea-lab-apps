@@ -89,6 +89,20 @@ final class Store {
     @ObservationIgnored private var toldAbout: (deadlines: [Deadline], subjects: [Subject])?
     /// Notebooks whose searchable text is behind their pages: put together once per save, not per key.
     @ObservationIgnored var textsBehind: Set<UUID> = []
+    /// What is being fetched from Moodle right now, and what came of the last round (`MoodleAccess.swift`).
+    var moodleProgress: MoodleSync.Progress?
+    var moodleMessage: String?
+    var isFindingCourses = false
+    /// The Moodle sheet, opened from several places.
+    var showsMoodle = false
+    /// Courses were chosen while others were being loaded.
+    @ObservationIgnored var moodleAgain = false
+    @ObservationIgnored var moodleTask: Task<Void, Never>?
+    @ObservationIgnored var lastMoodleAttempt: Date?
+    /// Many files in a row: saved together every few seconds instead of after each.
+    @ObservationIgnored var isAddingMany = false
+    /// "12 neue Dateien" on the overview leads to the files of this subject.
+    var requestedFiles: UUID?
     /// The file on the screen. Opened from the root view, so it stays open when an iPad window changes its size.
     var openNote: Note?
     /// What opens next to it right away (iPad).
@@ -458,7 +472,7 @@ final class Store {
         var n = note
         if edited { n.editedAt = now }
         if let i = data.notes.firstIndex(where: { $0.id == n.id }) { data.notes[i] = n } else { data.notes.append(n) }
-        save()
+        if isAddingMany { dataChanged = true; saveSoon() } else { save() }
     }
 
     /// Into "Zuletzt gelöscht", where it stays for 30 days with all its files.
@@ -722,6 +736,7 @@ final class Store {
         }
         let r = CalendarImporter().merge(events, into: &data.deadlines, subjects: data.subjects, now: now,
                                          removeMissing: feed != .file, feed: feed)
+        data.matchMoodleDates()
         let lessons = CalendarImporter().timetable(in: events, subjects: data.subjects, names: data.lessonNames, now: now, feed: feed)
         data.takeLessons(lessons, from: feed)
         if feed == .second { data.secondImport = now } else if feed == .first { data.lastImport = now }
@@ -734,7 +749,8 @@ final class Store {
         if r.skippedPast > 0 { parts.append("\(r.skippedPast) vergangene übersprungen") }
         if !lessons.isEmpty { parts.append(lessons.count == 1 ? "1 Stunde im Stundenplan" : "\(lessons.count) Stunden im Stundenplan") }
         var msg = events.isEmpty ? "Verbunden. Im Kalender steht noch nichts." : parts.joined(separator: ", ") + "."
-        if r.unmatched > 0 { msg += " \(r.unmatched) ohne Fach: tipp sie an, um ein Fach zu wählen." }
+        let unmatched = data.moodle == nil ? r.unmatched : data.deadlines.filter { $0.source == .calendar && $0.subjectID == nil && !$0.done && ($0.feed ?? .first) == feed }.count
+        if unmatched > 0 { msg += " \(unmatched) ohne Fach: tipp sie an, um ein Fach zu wählen." }
         let unknown = Set(lessons.filter { $0.subjectID == nil }.map(\.title)).count
         if unknown > 0 { msg += " \(unknown == 1 ? "Ein Fach im Stundenplan ist" : "\(unknown) Fächer im Stundenplan sind") noch nicht zugeordnet: tipp dort auf eine Stunde." }
         importMessage = msg
