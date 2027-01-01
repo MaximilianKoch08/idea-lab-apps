@@ -272,6 +272,7 @@ final class TouchTests: XCTestCase {
         let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Blatt01'")).firstMatch
         first.swipeLeft()
         app.buttons["Löschen"].firstMatch.tap()
+        wait("asks first, and every file is still there") { label("„Blatt01“ löschen?") && label("Blatt02") && label("Vorlesung 1") }
         app.buttons["Löschen"].firstMatch.tap()
         wait("it is gone") { !label("Blatt01") }
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'Blatt02'")).firstMatch.tap()

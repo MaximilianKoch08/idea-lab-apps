@@ -94,17 +94,7 @@ for scene in $SCENES; do
     cp "$RESULT" "shots/$SHOT-selftest.txt" && cat "$RESULT" && echo
     grep -q "^done" "$RESULT" || sleep 15
     for f in $(ls -t ~/Library/Logs/DiagnosticReports/FaecherAssistent*.ips 2>/dev/null | head -1); do
-      echo "== crash"; python3 - "$f" <<'PY'
-import json, sys
-body = open(sys.argv[1]).read().split("\n", 1)[1]
-r = json.loads(body)
-print(r.get("exception"), r.get("asi"), r.get("termination"))
-images = r["usedImages"]
-for t in r["threads"]:
-    if t.get("triggered"):
-        for fr in t["frames"][:25]:
-            print(images[fr["imageIndex"]].get("name"), fr.get("symbol", ""), fr.get("sourceFile", ""), fr.get("sourceLine", ""))
-PY
+      "$(dirname "$0")/crash.py" "$f"
     done
     if ! grep -q "^done" "$RESULT" || grep -q "^FAIL" "$RESULT"; then echo "::error::selftest failed on $DEVICE"; SELFTEST_FAILED=1; fi
   elif [ "$scene" = stress ]; then

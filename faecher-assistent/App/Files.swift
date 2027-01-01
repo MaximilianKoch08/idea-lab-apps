@@ -104,7 +104,8 @@ struct FilesView: View {
             .listRowBackground(Palette.card)
             .contextMenu { actions(n) }
             .swipeActions(edge: .trailing) {
-                Button(role: .destructive) { deleting = n } label: { Label("Löschen", systemImage: "trash") }.tint(Palette.alert)
+                // Not `.destructive`: the list would take the row out before the question is answered, and crash when it is.
+                Button { deleting = n } label: { Label("Löschen", systemImage: "trash") }.tint(Palette.alert)
                 readButton(n).tint(Palette.muted)
             }
     }
@@ -179,7 +180,7 @@ private struct TrashView: View {
                             Button("Zurückholen") { store.restoreNote(t.id) }.buttonStyle(.bordered).controlSize(.small)
                         }
                         .listRowBackground(Palette.card)
-                        .swipeActions { Button("Endgültig löschen", role: .destructive) { asking = t } }
+                        .swipeActions { Button("Endgültig löschen") { asking = t }.tint(Palette.alert) }
                     }
                 } footer: { Text("Nach 30 Tagen werden Dateien endgültig gelöscht.") }
             }

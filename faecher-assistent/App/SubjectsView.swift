@@ -51,9 +51,10 @@ struct SubjectsView: View {
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(selected == s.id && width == .regular ? .isSelected : [])
                         .listRowBackground(selected == s.id && width == .regular ? Palette.rule : Palette.card)
-                }
-                .onDelete { idx in
-                    pendingDelete = idx.first.map { store.data.subjects[$0] }
+                        // Asks first, so the row must stay until then (see `FilesView.row`).
+                        .swipeActions(edge: .trailing) {
+                            if !store.isReadOnly { Button { pendingDelete = s } label: { Label("Löschen", systemImage: "trash") }.tint(Palette.alert) }
+                        }
                 }
               }
             }
