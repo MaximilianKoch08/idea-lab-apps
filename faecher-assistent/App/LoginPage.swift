@@ -180,6 +180,7 @@ final class LoginBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         if let guardian { Task { [cookieStore] in await cookieStore.deleteCookie(guardian) } }
     }
 
+    deinit { NSLog("MOODLELOG browser gone") }
     func showAnyway() { problem = nil }
 
     private func forget() {

@@ -191,6 +191,55 @@ final class TouchTests: XCTestCase {
         }
     }
 
+    func testTUMPage() throws {
+        func picture(_ name: String) { let shot = XCTAttachment(screenshot: app.screenshot()); (shot.name, shot.lifetime) = ("moodle-" + name, .keepAlways); add(shot) }
+        func server(_ path: String) -> String {
+            let done = expectation(description: path)
+            var text = ""
+            URLSession.shared.dataTask(with: URL(string: "http://localhost:8099/test/" + path)!) { d, _, _ in text = d.map { String(decoding: $0, as: UTF8.self) } ?? ""; done.fulfill() }.resume()
+            wait(for: [done], timeout: 10)
+            return text
+        }
+        app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-nurFaecher", "Mathe"]
+        app.launch()
+        XCTAssertTrue(app.buttons["books.vertical"].firstMatch.waitForExistence(timeout: 30))
+        app.buttons["books.vertical"].firstMatch.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Moodle'")).firstMatch
+        wait("row", seconds: 20) { row.exists }
+        row.tap()
+        let address = app.textFields["moodleadresse"]
+        wait("asks for the address") { address.exists }
+        address.tap()
+        address.typeText("TUM")
+        app.buttons["Anmelden"].tap()
+        let web = app.webViews.firstMatch
+        func form() { wait("moodle", seconds: 60) { web.links["TUM LOGIN"].exists }; web.links["TUM LOGIN"].tap(); wait("login.tum.de", seconds: 60) { web.secureTextFields.firstMatch.exists } }
+        let passkey = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'passkey'")).firstMatch
+        let second = web.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Zwei-Faktor'")).firstMatch
+        form()
+        XCUIDevice.shared.press(.home)
+        sleep(4)
+        XCTAssertEqual(server("kill"), "0")
+        sleep(2)
+        app.activate()
+        sleep(2)
+        passkey.tap()
+        wait("TUM goes on although the process was gone", seconds: 60) { second.exists }
+        picture("t1-nach-prozess-weg")
+        app.buttons["Von vorn anfangen"].firstMatch.tap()
+        form()
+        _ = server("kill")
+        sleep(2)
+        passkey.doubleTap()
+        wait("and again", seconds: 60) { second.exists }
+        picture("t2-vorn-doppelt")
+        // And when it is cut off all the same: nothing to put back.
+        app.buttons["Von vorn anfangen"].firstMatch.tap()
+        form()
+        picture("t3-formular")
+    }
+
     /// From the login page of a university to a file in the right subject, and what happens when the login ends. Needs ci/moodle.py.
     func testMoodle() throws {
         func server(_ path: String) -> String {

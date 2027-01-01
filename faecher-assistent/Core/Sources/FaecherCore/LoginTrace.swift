@@ -16,6 +16,7 @@ public struct LoginTrace: Sendable {
     public var text: String { lines.joined(separator: "\n") }
 
     public mutating func note(_ what: String, at now: Date = .now) {
+        NSLog("%@", ("MOODLELOG trace " + what) as NSString)
         lines.append(clock.string(from: now) + " " + what)
         if lines.count > 24 { lines.removeFirst(lines.count - 24) }
     }
