@@ -465,6 +465,35 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
   Also: day and week looked nearly alike with an empty timetable. A day now has its week on a card to choose from, a title with what it
   holds and a word when it is empty; a week has visible columns. The hint about finger and Pencil has buttons big enough to hit.
 
+- 1 Jan 2027 (run 19, Idea HQ): **files from Moodle**, asked for by Max before his iPad test ("make it work with moodle and I will test it
+  afterwards"). Branch `moodle-dateien`. 280 core tests, touch test `testMoodle`.
+  - **How**: no app interface (TUM has it off). `LoginBrowser` shows the school's own login page in a web view; when Moodle's page says that
+    somebody is logged in, its cookies go into the keychain (`MoodleLogin`), never a password. After that `MoodleClient` sends the same
+    requests Moodle's own pages send, one at a time. Cookies only go to that host; a file kept on another server is skipped.
+  - **Courses → subjects** (`CourseMatcher`): by name first, the strong model or Apple's model for the rest (names only), the student confirms
+    or changes it in a menu, or makes the course a new subject. Nothing is loaded before "Dateien aus n Kursen laden". Files and dates move
+    along when the subject is changed. A course that turns up later waits with a suggestion.
+  - **Files** (`MoodleSync`): single files, folders (also those shown on the course page), hand-in pages (only the lecturer's files), pages,
+    student folders, files in the texts of sections. Moodle's ETag is the hash of the content, so nothing comes twice. A corrected file
+    replaces the old one only when that was never touched, asked about or open; otherwise it lies beside it as "… (neu vom 4.1.)". What the
+    student deletes does not come back. Videos, archives, over 100 MB, links and books are listed under "Nicht geladen".
+  - **Dates**: the calendar link is made by the app itself after the login (it has its own token and works on when the login ends).
+  - **Rounds**: by hand, or when the app opens (every 6 hours, Wi-Fi only), a short one in the background. Cut off by a locked screen it goes
+    on at the next opening. Moodle ends a login after some hours (8 by default, TUM's value unknown): then the app says so and dates still come.
+  - **Tested against a real Moodle 4.5** with invented courses on Linux (`MOODLE_ROOT=… swift test --filter MoodleTests`) and by touch on the iPad
+    simulator against `ci/moodle.py`, whose login runs over a second server like TUM's. **Not tested: TUM's Moodle itself**, real big courses,
+    two-factor logins. Opening a file there counts as a visit, like in the browser.
+  - **Found on the way, in every build since swiping in the file list exists**: deleting a file or a subject by swiping could crash the app. The
+    button was `.destructive`, so the list took the row out before the question was answered. Rule: a swipe that asks first has no role.
+  - PDFs are no longer all kept in memory (`InkStore.recent`, the last 6). File format 9.
+  - Touch tests run signed for the Mac only, because an unsigned simulator app has no keychain. One test alone: scenes `touch:testMoodle`.
+
+## Critic verdict (run 19, before fixes)
+20 findings, a real Moodle copy used for half of them. Must fix: a locked screen ended the first load for good; every PDF stayed in memory; folders
+shown on the course page and files of the same name in numbered folders were lost; one hanging file blocked all others; an open file could be
+replaced; endless requests where the login is on another server. All taken up, except: silent renewal of the login (TUM's page asks for a tap),
+files in forums.
+
 ## Critic verdict (run 17, before fixes)
 "Not to testers yet: it shows wrong or missing exams and lessons, which is what a student trusts this tab for. The week view reads like
 Untis but calmer, and the panel says honestly what it has in front of it."
@@ -552,14 +581,9 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
 Moodle courses at TUM: it downloads course PDFs, ranks exercise sheets by difficulty with reasons, orders them by
 deadline and difficulty, and answers questions per course. Handoff: project doc `claude/nextsheet-handoff.md`; code in
 Max's `Nextsheet.zip` (not in this public repo). Its 8 unit tests pass; not yet tried on TUM's Moodle.
-- What it would add here: this app only gets **dates** from Moodle (iCal), Nextsheet gets the **files**.
 - Easiest first: `plan` in its `engine.js` (slack = days left - (1 + difficulty / 25)), then `rate` and `reasons`.
   Both are plain functions without AI and would fit `FaecherCore` as Swift with tests.
-- **What Max wants (31 Dec), after his iPad test**: files come from Moodle or WebUntis by themselves; the app matches each course to a
-  subject the user made and puts the files into its "Dateien" tab; the user can change the match. Matching can build on
-  `SubjectNames` and the remembered aliases of the calendar import. TUM's Moodle has its app interface off
-  (`enablemobilewebservice: 0`, checked 22 Dec), so it needs a login page inside the app (web view) and its session.
-- Hardest: `moodle.js` relies on the browser's Moodle login. On iOS that needs a login inside the app; not checked.
+- Files from Moodle: built in run 19, with a login page inside the app. WebUntis has hardly any files; its timetable comes by link.
 - Known gap (checked 29 Dec with 3 invented sheets): the rating knows proof words, not school Operatoren. "Analysiere,
   erörtere, beurteile, interpretiere" count as nothing, so a Deutsch sheet on Effi Briest scored 5 of 100, below
   routine derivatives (8). Needs the Operatoren lists per subject before pupils see a rating.
