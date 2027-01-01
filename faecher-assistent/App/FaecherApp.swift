@@ -46,7 +46,7 @@ struct FaecherApp: App {
 }
 
 struct RootView: View {
-    enum Tab: Hashable { case overview, subjects, questions, deadlines }
+    enum Tab: Hashable { case overview, subjects, deadlines }
 
     @Environment(Store.self) private var store
     @Environment(\.scenePhase) private var scenePhase
@@ -65,9 +65,8 @@ struct RootView: View {
 
     static func tab(for scene: String?) -> Tab {
         switch scene {
-        case nil, "overview", "ticked", "selftest": return .overview
+        case nil, "overview", "ticked", "selftest", "alles", "verlauf": return .overview
         case "deadlines", "tag", "woche", "liste", "ohneplan", "leertag", "leerwoche", "stunde", "uni": return .deadlines
-        case "alles", "verlauf", "fragen": return .questions
         default: return .subjects
         }
     }
@@ -170,20 +169,12 @@ struct RootView: View {
 
     private var tabs: some View {
         TabView(selection: $selection) {
-            OverviewView(openSubjects: { selection = .subjects })
+            OverviewView(openSubjects: { selection = .subjects }, showsChat: ["alles", "verlauf"].contains(noteScene))
                 .tabItem { Label("Übersicht", systemImage: "house") }
                 .tag(Tab.overview)
             SubjectsView(openFirstPart: openSubjectPart, query: noteScene == "suche" ? "ableitung" : "")
                 .tabItem { Label("Fächer", systemImage: "books.vertical") }
                 .tag(Tab.subjects)
-            NavigationStack {
-                ChatView(subject: .everything)
-                    .background(Palette.paper)
-                    .navigationTitle("Fragen zu \(Subject.everything.name)")
-                    .navigationBarTitleDisplayMode(.inline)
-            }
-                .tabItem { Label("Fragen", systemImage: "text.bubble") }
-                .tag(Tab.questions)
             DeadlinesView()
                 .tabItem { Label("Termine", systemImage: "calendar") }
                 .tag(Tab.deadlines)
@@ -225,7 +216,7 @@ private struct SubjectPicker: View {
     }
 }
 
-/// ⌘1 to ⌘4 with a keyboard on the iPad.
+/// ⌘1 to ⌘3 with a keyboard on the iPad.
 private struct TabShortcuts: View {
     @Binding var selection: RootView.Tab
 
@@ -233,8 +224,7 @@ private struct TabShortcuts: View {
         Group {
             Button("Übersicht") { selection = .overview }.keyboardShortcut("1", modifiers: .command)
             Button("Fächer") { selection = .subjects }.keyboardShortcut("2", modifiers: .command)
-            Button("Fragen") { selection = .questions }.keyboardShortcut("3", modifiers: .command)
-            Button("Termine") { selection = .deadlines }.keyboardShortcut("4", modifiers: .command)
+            Button("Termine") { selection = .deadlines }.keyboardShortcut("3", modifiers: .command)
         }
         .opacity(0)
         .accessibilityHidden(true)

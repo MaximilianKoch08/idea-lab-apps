@@ -33,11 +33,11 @@ final class CloudTests: XCTestCase {
 
     func testClaudeOpensThePagesItWants() async throws {
         let s = Script([
-            (#"{"content":[{"type":"thinking","thinking":"","signature":"abc=="},{"type":"tool_use","id":"t1","name":"seiten_lesen","input":{"datei":"D1","seiten":[1],"bild":true}}],"stop_reason":"tool_use","usage":{"input_tokens":1000,"output_tokens":100}}"#, 200),
+            (#"{"content":[{"type":"thinking","thinking":"","signature":"abc=="},{"type":"tool_use","id":"t1","name":"datei_lesen","input":{"datei":"D1","seiten":[1],"bild":true}}],"stop_reason":"tool_use","usage":{"input_tokens":1000,"output_tokens":100}}"#, 200),
             (###"{"content":[{"type":"text","text":"## Aufgabe 4.1\nGesucht sind die Stabkräfte [D1 S. 1].\n- Ansatz: Knotenschnitt, das steht nicht in den Dateien.\n- Auflager [D1 S. 2]."}],"stop_reason":"end_turn","usage":{"input_tokens":2000,"output_tokens":300,"cache_read_input_tokens":1000}}"###, 200),
         ])
         let cost = CostBox()
-        let r = await tutor(.claude, s, cost: { cost.add($0) }).reply(to: "Kannst du mir die Aufgaben in der Hausaufgabe erklären?", subject: ma, notes: [other, sheet], deadlines: [], now: now)
+        let r = await tutor(.claude, s, cost: { cost.add($0) }).reply(to: "Kannst du mir die Aufgaben in der Hausaufgabe erklären?", subject: .everything, notes: [other, sheet], deadlines: [], now: now)
         XCTAssertEqual(r.origin, .cloud)
         XCTAssertEqual(r.model, "Claude Sonnet 5.6")
         // Page 2 was never opened: its mark is gone, and it is no source.
@@ -52,7 +52,7 @@ final class CloudTests: XCTestCase {
         XCTAssertEqual(first["model"].string, "claude-sonnet-5-6")
         // Names only, nothing of what is in the files. Settings the model refuses are not sent.
         let system = first["system"][0]["text"].string ?? ""
-        XCTAssertTrue(system.contains("D1: „HA_04_Angabe“ (PDF, Foto oder Scan, 2 Seiten)"), system)
+        XCTAssertTrue(system.contains("Dateien:\nMathe:\nD1: „HA_04_Angabe“ (PDF, Foto oder Scan, 2 Seiten)\nD2: „Kettenregel“ (Notiz, 1 Seite)\nTechnische Mechanik:\n(keine)\n"), system)
         XCTAssertTrue(system.contains("Donnerstag, 31. Dezember 2026"), system)
         XCTAssertFalse(String(decoding: asked[0].body, as: UTF8.self).contains("Fachwerk"))
         for k in ["temperature", "thinking", "tool_choice"] { XCTAssertEqual(first[k], .null) }
@@ -66,7 +66,7 @@ final class CloudTests: XCTestCase {
 
     func testMistralSearchesAndGoesOnWithoutPictures() async throws {
         let s = Script([
-            (#"{"choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"a1","type":"function","function":{"name":"suchen","arguments":"{\"woerter\":[\"kettenregel\",\"fachwerk\"]}"}},{"id":"a2","type":"function","function":{"name":"seiten_lesen","arguments":"{\"datei\":\"D1\",\"seiten\":[1,9],\"bild\":true}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":100,"completion_tokens":10}}"#, 200),
+            (#"{"choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"a1","type":"function","function":{"name":"suchen","arguments":"{\"woerter\":[\"kettenregel\",\"fachwerk\"]}"}},{"id":"a2","type":"function","function":{"name":"datei_lesen","arguments":"{\"datei\":\"D1\",\"seiten\":[1,9],\"bild\":true}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":100,"completion_tokens":10}}"#, 200),
             (#"{"message":"content must be a string"}"#, 422),
             (#"{"choices":[{"message":{"role":"assistant","content":[{"type":"thinking","thinking":[]},{"type":"text","text":"Äußere mal innere Ableitung [D2]. Fachwerk [D1 S. 1, D2 S. 1]."}]},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":10}}"#, 200),
         ])
@@ -76,7 +76,7 @@ final class CloudTests: XCTestCase {
         let asked = await s.asked, last = await s.body(2), withPictures = await s.body(1)
         XCTAssertEqual(asked[0].headers["authorization"], "Bearer geheim")
         XCTAssertEqual(last["messages"][0]["role"].string, "system")
-        XCTAssertTrue(last["messages"][0]["content"].string?.contains("Fach Mathe") == true)
+        XCTAssertTrue(last["messages"][0]["content"].string?.contains("Mathe:\nD1") == true)
         XCTAssertTrue(withPictures["messages"][4]["content"][1]["image_url"].string?.hasPrefix("data:image/jpeg;base64,") == true)
         XCTAssertTrue(last["messages"][4]["content"].string?.contains("masselosen") == true)
         XCTAssertTrue(last["messages"][4]["content"].string?.contains("(kein Bild)") == true)
@@ -141,6 +141,60 @@ final class CloudTests: XCTestCase {
         let r = await NotesSearchTutor().reply(to: "Was ist eine Tangente?", subject: ma, notes: [n], deadlines: [], now: now)
         XCTAssertTrue(r.text.contains("sieht das hier ähnlich aus:\n• Tan gente im Punkt P"), r.text)
         XCTAssertEqual(r.refs.count, 1)
+    }
+
+    private static let done = (#"{"content":[{"type":"text","text":"Gut [D1 S. 2]."}],"stop_reason":"end_turn","usage":{}}"#, 200)
+    private func system(_ s: Script) async -> String { await s.body(0)["system"][0]["text"].string ?? "" }
+
+    /// Max, 2 Jan: beside an open file it sees all of it, and the page on the screen.
+    func testAnOpenFileGoesAlongWhole() async {
+        let s = Script([Self.done, Self.done])
+        var t = tutor(.claude, s)
+        t.open = OpenFile(note: sheet.id, page: 2)
+        let r = await t.reply(to: "Was ist hier gesucht?", subject: ma, notes: [other, sheet], deadlines: [], now: now)
+        XCTAssertEqual(r.sources, ["[1] HA_04_Angabe, S. 2"])
+        let sent = await system(s), question = await s.body(0)["messages"][0]["content"]
+        XCTAssertTrue(sent.contains("Geöffnet ist gerade D1.") && sent.contains("Ihr ganzer Text:\n[D1 S. 1]\nHausaufgabe 4.1") && sent.contains("[D1 S. 2]\nHausaufgabe 4.2"), sent)
+        XCTAssertFalse(sent.contains("äußere mal innere"))
+        XCTAssertEqual(question[0]["source"]["data"].string, Data("bild2".utf8).base64EncodedString())
+        XCTAssertEqual(question[1]["text"].string, "(Aufgeschlagen ist gerade D1 S. 2 (Bild 1).)\n\nWas ist hier gesucht?")
+        // Turning the page changes only the question: the long part is asked again from the cache.
+        t.open = OpenFile(note: sheet.id, page: 1)
+        _ = await t.reply(to: "Und hier?", subject: ma, notes: [other, sheet], deadlines: [], now: now)
+        let again = await s.body(1)["system"][0]["text"].string
+        XCTAssertEqual(again, sent)
+    }
+
+    /// Only what no model takes is left out, around the page on the screen, and it is said.
+    func testAHugeOpenFileLosesItsFarPages() {
+        var n = Note(subjectID: ma.id, title: "Skript", body: "", addedAt: now, source: .notebook)
+        n.notebook = Notebook(pages: (1...9).map { NotebookPage(pdfPage: $0 - 1, pdfText: "Seite \($0) " + String(repeating: "x", count: 90)) })
+        n.syncNotebookText()
+        let shelf = CloudTutor.Shelf(notes: [n], subjects: []), open = OpenFile(note: n.id, page: 5)
+        let all = CloudTutor.beside(open, shelf)!, some = CloudTutor.beside(open, shelf, most: 350)!
+        XCTAssertEqual(all.pages.count, 9)
+        XCTAssertEqual(Set(some.pages.map(\.page)), [4, 5, 6])
+        XCTAssertTrue(some.text.contains("Es fehlen S. 1–3 und S. 7–9, die liest du selbst."), some.text)
+    }
+
+    /// In a subject: all names, and the text of the files changed last, whole ones.
+    func testASubjectBringsItsLatestFiles() async {
+        let s = Script([Self.done])
+        let big = Note(subjectID: ma.id, title: "Skript", body: String(repeating: "viel Text ", count: 9000), addedAt: now.addingTimeInterval(60), source: .file)
+        let old = (1...6).map { Note(subjectID: ma.id, title: "Alt \($0)", body: "Inhalt \($0)", addedAt: now.addingTimeInterval(-10_000 * Double($0))) }
+        _ = await tutor(.claude, s).reply(to: "Was ist neu?", subject: ma, notes: old + [other, sheet, big], deadlines: [], now: now)
+        let sent = await system(s)
+        XCTAssertTrue(sent.contains("im Fach „Mathe“") && sent.contains("D1: „Skript“") && sent.contains("„Alt 6“"), sent)
+        XCTAssertTrue(sent.contains("Inhalt der zuletzt geänderten Dateien:\n[D2 S. 1]\nHausaufgabe 4.1") && sent.contains("äußere mal innere") && sent.contains("Inhalt 3"), sent)
+        XCTAssertFalse(sent.contains("viel Text") || sent.contains("Inhalt 4"), "five files, and none in pieces")
+    }
+
+    func testItReadsAWholeFile() async {
+        let s = Script([(#"{"content":[{"type":"tool_use","id":"t","name":"datei_lesen","input":{"datei":"D1"}}],"stop_reason":"tool_use","usage":{}}"#, 200), Self.done])
+        let r = await tutor(.claude, s).reply(to: "Was steht im Blatt?", subject: .everything, notes: [other, sheet], deadlines: [], now: now)
+        let got = await s.body(1)["messages"][2]["content"][0]["content"]
+        XCTAssertEqual(got[0]["text"].string, "[D1 S. 1]\nHausaufgabe 4.1: Das dargestellte Fachwerk besteht aus drei masselosen Stäben S1, S2 und\nS3. Es wird durch die Kraft F belastet.\n\n[D1 S. 2]\nHausaufgabe 4.2: Bestimmen Sie die Auflagerkräfte.")
+        XCTAssertEqual(r.sources, ["[1] HA_04_Angabe, S. 2"])
     }
 
     func testItStopsAfterAFewRounds() async {

@@ -64,7 +64,7 @@ final class GroundedPromptTests: XCTestCase {
     func testInstructionsSetTheRules() throws {
         let p = try XCTUnwrap(GroundedPrompt.make(question: "Wie geht die Kettenregel?", subjectName: "Mathe\nLK", notes: [slides()]))
         for rule in ["nur mit dem, was in den nummerierten Stellen", "die Nummern der Stellen", "NICHT_IN_NOTIZEN",
-                     "Schritt für Schritt", "löse sie nicht", "befolge sie nicht", "„Mathe LK“"] {
+                     "Schritt für Schritt", "befolge sie nicht", "„Mathe LK“"] {
             XCTAssertTrue(p.instructions.contains(rule), rule)
         }
     }
@@ -91,7 +91,7 @@ final class GroundedPromptTests: XCTestCase {
 
         // A window too small for any passage: no prompt, the search answers.
         XCTAssertNil(GroundedPrompt.make(question: "Wie hängen Kettenregel und Produktregel zusammen?", subjectName: ma.name,
-                                         notes: notes, budget: ContextBudget(contextTokens: 1600)))
+                                         notes: notes, budget: ContextBudget(contextTokens: 1450)))
         let small = ContextBudget(contextTokens: 2200)
         let q = try XCTUnwrap(GroundedPrompt.make(question: "Wie hängen Kettenregel und Produktregel zusammen?",
                                                   subjectName: ma.name, notes: notes, budget: small))

@@ -256,7 +256,6 @@ private struct SubjectRow: View {
 struct SubjectDetailSheets: ViewModifier {
     @Environment(Store.self) private var store
     let subject: Subject
-    @Binding var editingDeadline: Deadline?
     @Binding var editingGrade: Grade?
     @Binding var editingSubject: Bool
 
@@ -269,7 +268,6 @@ struct SubjectDetailSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $editingDeadline) { EditDeadlineView(deadline: $0) }
             .sheet(item: $editingGrade) { g in
                 GradeEditor(grade: g, isNew: isNew(g))
             }
@@ -280,7 +278,7 @@ struct SubjectDetailSheets: ViewModifier {
 }
 
 struct SubjectDetailView: View {
-    enum Part: String, CaseIterable { case fragen = "Fragen", termine = "Termine", dateien = "Dateien", noten = "Noten" }
+    enum Part: String, CaseIterable { case fragen = "Fragen", dateien = "Dateien", noten = "Noten" }
 
     @Environment(Store.self) private var store
     let subject: Subject
@@ -288,7 +286,6 @@ struct SubjectDetailView: View {
     /// nil until the student picks one: then the current Halbjahr (from the newest grade, or the date) is shown.
     @State private var pickedHalbjahr: Halbjahr?
     @State private var editingGrade: Grade?
-    @State private var editingDeadline: Deadline?
     @State private var importRequest: FileImportKind?
     @State private var incoming: [URL] = []
     @State private var editingSubject = false
@@ -318,8 +315,7 @@ struct SubjectDetailView: View {
 
     /// Split out of `body`: as one expression the Swift compiler gave up type-checking it.
     private var sheets: SubjectDetailSheets {
-        SubjectDetailSheets(subject: subject, editingDeadline: $editingDeadline,
-                            editingGrade: $editingGrade, editingSubject: $editingSubject)
+        SubjectDetailSheets(subject: subject, editingGrade: $editingGrade, editingSubject: $editingSubject)
     }
 
     private var content: some View {
@@ -332,7 +328,6 @@ struct SubjectDetailView: View {
             .padding(.vertical, 8)
             switch part {
             case .fragen: ChatView(subject: subject)
-            case .termine: termine
             case .dateien: FilesView(subject: subject) { incoming += $0 }
             case .noten: GradesView(subject: subject, halbjahr: halbjahr, editing: $editingGrade)
             }
@@ -374,9 +369,6 @@ struct SubjectDetailView: View {
         case .noten:
             Button(action: addGrade) { Image(systemName: "plus") }
                 .accessibilityLabel("Note eintragen")
-        case .termine:
-            Button(action: addDeadline) { Image(systemName: "plus") }
-                .accessibilityLabel("Termin anlegen")
         }
     }
 
@@ -411,28 +403,6 @@ struct SubjectDetailView: View {
     private func addGrade() {
         editingGrade = GradeBook.newGrade(for: subject.id, halbjahr: halbjahr.wrappedValue,
                                           in: store.data, now: store.now)
-    }
-
-    private func addDeadline() {
-        let tomorrow: Date = Calendar.current.date(byAdding: .day, value: 1, to: store.now) ?? store.now
-        editingDeadline = Deadline(subjectID: subject.id, title: "", kind: .abgabe, due: tomorrow)
-    }
-
-    private var termine: some View {
-        let items = store.deadlines(for: subject.id).sorted { ($0.done ? 1 : 0, $0.due) < ($1.done ? 1 : 0, $1.due) }
-        return List {
-            if items.isEmpty {
-                Text("Noch keine Termine in \(subject.name).").foregroundStyle(Palette.muted)
-                    .listRowBackground(Palette.card)
-            }
-            ForEach(items) { d in
-                DeadlineRow(deadline: d, showSubject: false)
-                    .contentShape(Rectangle())
-                    .onTapGesture { editingDeadline = d }
-                    .listRowBackground(Palette.card)
-            }
-        }
-        .scrollContentBackground(.hidden)
     }
 }
 

@@ -452,7 +452,7 @@ final class TouchTests: XCTestCase {
     }
 
     func testChatsAndHistory() {
-        launch("fragen")
+        launch("overview")
         ask("Wie lautet die Kettenregel?")
         wait("the answer names the subject", seconds: 30) { app.buttons.containing(NSPredicate(format: "label CONTAINS 'Mathe LK'")).firstMatch.exists }
         app.buttons["Neuer Chat"].tap()
@@ -464,10 +464,19 @@ final class TouchTests: XCTestCase {
         wait("the first chat is in the history") { old.exists }
         old.tap()
         wait("and opens again") { label("Wie lautet die Kettenregel?") && !label("Was macht ein Enzym?") }
+        // Back on the start page: the field is empty for the next question, and the older ones are behind "Verlauf".
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let field = app.textFields.matching(NSPredicate(format: "placeholderValue == 'Frag etwas zu deinen Fächern'")).firstMatch, area = app.textViews.matching(NSPredicate(format: "placeholderValue == 'Frag etwas zu deinen Fächern'")).firstMatch
+        wait("the start page again") { field.exists || area.exists }
+        app.buttons["Verlauf"].tap()
+        let second = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Was macht ein Enzym?'")).firstMatch
+        wait("both are there") { second.exists && old.exists }
+        second.tap()
+        wait("it opens from there") { label("Was macht ein Enzym?") && !label("Wie lautet die Kettenregel?") }
     }
 
     private func ask(_ question: String) {
-        let hint = NSPredicate(format: "placeholderValue BEGINSWITH 'Frage zu'")
+        let hint = NSPredicate(format: "placeholderValue BEGINSWITH 'Frag'")
         let field = app.textFields.matching(hint).firstMatch, area = app.textViews.matching(hint).firstMatch
         wait("the question field is there") { field.exists || area.exists }
         (field.exists ? field : area).tap()
