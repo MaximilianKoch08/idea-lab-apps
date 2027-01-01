@@ -456,9 +456,9 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
   - `schemaVersion` 8.
   - Fresh critic, 20 findings; all taken up except those under Next.
 
-- 1 Jan 2027 (run 18): Max saw no difference between "Tag" and "Woche". **The switch did nothing when tapped.** Cause: the names of kept
-  settings had a dot (`@AppStorage("termine.ansicht")`); the value was written, but SwiftUI never heard of the change. Nine settings had
-  one: the plan's view, finger or Pencil, how files are sorted, what the assistant may look at, its width and whether it stays open, closing
+- 1 Jan 2027 (run 18): Max saw no difference between "Tag" and "Woche" (build 80). **The switch did nothing when tapped.** Fixed in build 85. Cause: the names of kept
+  settings had a dot (`@AppStorage("termine.ansicht")`); the value was written, but SwiftUI did not reliably hear of the change. Shown broken
+  by a test: only this switch; sorting files worked even so, the others were never tapped in a test before. Nine settings had a dot: the plan's view, finger or Pencil, how files are sorted, what the assistant may look at, its width and whether it stays open, closing
   the timetable hint, kind and length of a new entry. All renamed without a dot, choices made before are taken over once (`Settings`), and
   core-tests in CI refuses a dot. It went unseen because tests and pictures had set these by launch arguments, never by tapping.
   New touch tests `testDayAndWeekDiffer` and `testKeptChoicesTakeEffect` tap them. **Rule: what a launch argument sets is not tested.**

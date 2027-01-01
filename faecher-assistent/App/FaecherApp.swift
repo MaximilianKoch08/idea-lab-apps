@@ -272,8 +272,8 @@ private struct SampleBar: View {
     }
 }
 
-/// Names of what `@AppStorage` keeps must have no dot: the system reads one as a path and never tells the screen that the
-/// value changed. Until build 80 nine had one, so "Tag" and "Woche" and others did nothing when tapped. CI checks it.
+/// Names of what `@AppStorage` keeps must have no dot: the system reads one as a path and may never tell the screen that the
+/// value changed. Until build 80 nine had one, and the switch between "Tag" and "Woche" did nothing when tapped. CI checks it.
 enum Settings {
     private static let old = ["plan.hinweis.zu": "planHinweisZu", "plan.art": "planArt", "plan.dauer": "planDauer", "termine.ansicht": "termineAnsicht", "heft.finger": "heftFinger",
                               "dateien.sortierung": "dateienSortierung", "assistent.reichweite": "assistentReichweite", "assistent.breite": "assistentBreite", "assistent.offen": "assistentOffen"]
