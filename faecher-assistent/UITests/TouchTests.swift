@@ -191,6 +191,46 @@ final class TouchTests: XCTestCase {
         }
     }
 
+    /// Only to find out what TUM's page does in the app's window. Nothing is entered.
+    func testTUMPage() throws {
+        func picture(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            (shot.name, shot.lifetime) = ("moodle-" + name, .keepAlways)
+            add(shot)
+        }
+        app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-nurFaecher", "Mathe"]
+        app.launch()
+        XCTAssertTrue(app.buttons["books.vertical"].firstMatch.waitForExistence(timeout: 30))
+        app.buttons["books.vertical"].firstMatch.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Moodle'")).firstMatch
+        wait("row", seconds: 20) { row.exists }
+        row.tap()
+        let address = app.textFields["moodleadresse"]
+        wait("address") { address.exists }
+        address.tap()
+        address.typeText("TUM")
+        app.buttons["Anmelden"].tap()
+        let web = app.webViews.firstMatch
+        wait("moodle", seconds: 60) { web.links["TUM LOGIN"].exists }
+        picture("1")
+        web.links["TUM LOGIN"].tap()
+        wait("login.tum.de", seconds: 60) { web.secureTextFields.firstMatch.exists }
+        picture("2")
+        let login = web.buttons.matching(NSPredicate(format: "label ==[c] 'login' OR label ==[c] 'anmelden'")).firstMatch
+        NSLog("MOODLELOG step empty login %d", login.exists ? 1 : 0)
+        login.tap()
+        sleep(6)
+        picture("3-leer")
+        XCUIDevice.shared.press(.home)
+        sleep(45)
+        app.activate()
+        sleep(2)
+        if login.exists { login.tap() }
+        sleep(6)
+        picture("4-nach-pause")
+    }
+
     /// From the login page of a university to a file in the right subject, and what happens when the login ends. Needs ci/moodle.py.
     func testMoodle() throws {
         func server(_ path: String) -> String {

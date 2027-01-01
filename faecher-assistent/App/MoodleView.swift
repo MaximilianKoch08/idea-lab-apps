@@ -425,6 +425,7 @@ final class LoginBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ v: WKWebView, didFinish navigation: WKNavigation!) {
         showAddress()
         progress = 1
+        Task { await diagnose() }
         Task { await look() }
     }
 
@@ -440,13 +441,26 @@ final class LoginBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ v: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        ["https", "http", "about"].contains(action.request.url?.scheme?.lowercased() ?? "") ? .allow : .cancel
+        NSLog("MOODLELOG go %@ type=%d main=%d %@", action.request.httpMethod ?? "-", action.navigationType.rawValue, action.targetFrame?.isMainFrame == true ? 1 : 0, action.request.url.map { ($0.host ?? "") + $0.path + ($0.query.map { q in q.contains("execution") ? "?" + q.prefix(20) : "?…" } ?? "") } ?? "-")
+        return ["https", "http", "about"].contains(action.request.url?.scheme?.lowercased() ?? "") ? .allow : .cancel
     }
 
     /// A link that wants a new window opens in this one.
     func webView(_ v: WKWebView, createWebViewWith c: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if action.targetFrame == nil { v.load(action.request) }
         return nil
+    }
+
+    private func diagnose() async {
+        for c in await view.configuration.websiteDataStore.httpCookieStore.allCookies() {
+            NSLog("MOODLELOG cookie %@ %@%@ secure=%d http=%d session=%d same=%@", String(c.name.prefix(24)), c.domain, c.path, c.isSecure ? 1 : 0, c.isHTTPOnly ? 1 : 0, c.isSessionOnly ? 1 : 0, c.sameSitePolicy?.rawValue ?? "-")
+        }
+        let cfg = try? await view.evaluateJavaScript("window.M && M.cfg ? JSON.stringify(Object.keys(M.cfg)) + ' user=' + M.cfg.userId + ' root=' + M.cfg.wwwroot + ' body=' + document.body.className : 'no M ' + document.title") as? String
+        NSLog("MOODLELOG page %@", cfg ?? "-")
+        let html = (try? await view.evaluateJavaScript("document.documentElement.outerHTML.replace(/value=\"[^\"]{12,}\"/g, 'value=…')") as? String) ?? ""
+        if view.url?.host?.contains("login.tum") == true {
+            for (i, l) in html.components(separatedBy: "\n").filter({ !$0.trimmingCharacters(in: .whitespaces).isEmpty }).prefix(330).enumerated() { NSLog("MOODLELOG html %03d %@", i, String(l.prefix(700))) }
+        }
     }
 
     /// Is somebody logged in on this page? Asks only for what Moodle itself writes into its pages, nothing that was typed.

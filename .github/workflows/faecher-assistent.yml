@@ -143,6 +143,7 @@ jobs:
           xcodebuild test -project FaecherAssistent.xcodeproj -scheme FaecherAssistent -destination "platform=iOS Simulator,name=$DEVICE" \
             -derivedDataPath build -resultBundlePath touch.xcresult ${ONE:+"-only-testing:FaecherUITests/TouchTests/$ONE"} CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 | tee touch.log \
             | grep -E "error:|Test Case .*(passed|failed)|Executed|TEST (SUCCEEDED|FAILED)" || true
+          xcrun simctl spawn booted log show --last 20m --style compact --predicate 'eventMessage CONTAINS "MOODLELOG"' > tum.log 2>&1 || true
           for f in $(ls -t ~/Library/Logs/DiagnosticReports/FaecherAssistent*.ips 2>/dev/null | head -2); do ci/crash.py "$f"; done
           grep -q "TEST SUCCEEDED" touch.log
       - name: Pictures of failures, and of the iPad on its side
@@ -155,6 +156,7 @@ jobs:
           path: |
             faecher-assistent/touch.log
             faecher-assistent/moodle.log
+            faecher-assistent/tum.log
             faecher-assistent/touch-pictures
 
   # Signed build to TestFlight, internal testing only (Max's own devices). Runs after a green build on main.
