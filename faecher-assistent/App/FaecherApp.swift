@@ -293,5 +293,7 @@ enum Settings {
             if d.object(forKey: b) == nil { d.set(value, forKey: b) }
             d.removeObject(forKey: a)
         }
+        // A touch test starts like on the first day, not with what the test before it has tapped.
+        if d.bool(forKey: "ohneGemerktes") { for b in old.values { d.removeObject(forKey: b) } }
     }
 }

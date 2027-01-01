@@ -4,12 +4,20 @@ import XCTest
 final class TouchTests: XCTestCase {
     private var app: XCUIApplication!
 
-    override func setUp() { continueAfterFailure = false }
+    /// Only the first start of a test forgets what was chosen; within a test it has to last.
+    private var fresh = ["-ohneGemerktes", "YES"]
+
+    override func setUp() {
+        continueAfterFailure = false
+        // A test that fails on its side never gets to its `defer`.
+        XCUIDevice.shared.orientation = .portrait
+    }
 
     private func launch(_ scene: String, finger: Int? = 2, _ more: [String] = []) {
         app = XCUIApplication()
         // 1: finger and Pencil write, 2: only the Pencil, a finger scrolls. What is given here can't be changed by tapping.
-        app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-screenshotScene", scene, "-assistentOffen", "NO"] + more
+        app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-screenshotScene", scene, "-assistentOffen", "NO"] + more + fresh
+        fresh = []
         if let finger { app.launchArguments += ["-heftFinger", "\(finger)"] }
         app.launch()
     }
@@ -265,8 +273,9 @@ final class TouchTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-nurFaecher", "Mathe,Elektro Technik,CAX", "-dateienSortierung", "name",
                                // Not what another test has left behind.
-                               "-heftFinger", "1", "-assistentOffen", "NO"]
+                               "-heftFinger", "1", "-assistentOffen", "NO"] + fresh
         app.launch()
+        app.launchArguments.removeLast(2)
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Moodle'")).firstMatch
         // By its symbol: the invisible buttons for ⌘1 to ⌘4 have the same names.
         func tab(_ symbol: String) { app.buttons[symbol].firstMatch.tap() }
