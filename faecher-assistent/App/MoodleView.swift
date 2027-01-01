@@ -372,6 +372,7 @@ private struct LoginScreen: View {
                             .labelStyle(.titleAndIcon).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.head)
                             .accessibilityLabel("Anmeldeseite von \(page.host)")
                     }
+                    ToolbarItem(placement: .primaryAction) { Button("Cookies weg") { Task { let s = page.view.configuration.websiteDataStore.httpCookieStore; for c in await s.allCookies() where c.domain.contains("login.tum") { await s.deleteCookie(c) } } } }
                     ToolbarItem(placement: .primaryAction) { Button { page.view.reload() } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Neu laden") }
                 }
         }

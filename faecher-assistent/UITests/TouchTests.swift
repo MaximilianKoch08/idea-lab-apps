@@ -201,8 +201,8 @@ final class TouchTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-nurFaecher", "Mathe"]
         app.launch()
-        XCTAssertTrue(app.buttons["books.vertical"].firstMatch.waitForExistence(timeout: 30))
-        app.buttons["books.vertical"].firstMatch.tap()
+        if app.buttons["books.vertical"].firstMatch.waitForExistence(timeout: 30) { app.buttons["books.vertical"].firstMatch.tap() }
+        else { for b in app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Fächer'")).allElementsBoundByIndex where b.isHittable { b.tap(); break } }
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Moodle'")).firstMatch
         wait("row", seconds: 20) { row.exists }
         row.tap()
@@ -217,18 +217,43 @@ final class TouchTests: XCTestCase {
         web.links["TUM LOGIN"].tap()
         wait("login.tum.de", seconds: 60) { web.secureTextFields.firstMatch.exists }
         picture("2")
-        let login = web.buttons.matching(NSPredicate(format: "label ==[c] 'login' OR label ==[c] 'anmelden'")).firstMatch
-        NSLog("MOODLELOG step empty login %d", login.exists ? 1 : 0)
-        login.tap()
-        sleep(6)
-        picture("3-leer")
+        func state(_ what: String) {
+            sleep(5)
+            picture(what)
+            NSLog("TUMSTATE %@: form=%d invalid=%d", what, web.secureTextFields.firstMatch.exists ? 1 : 0, web.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Ungültige Anfrage' OR label CONTAINS[c] 'invalid request'")).firstMatch.exists ? 1 : 0)
+        }
+        func fresh() {
+            app.buttons["Abbrechen"].tap()
+            wait("address") { app.buttons["Anmelden"].isHittable }
+            app.buttons["Anmelden"].tap()
+            wait("moodle", seconds: 60) { web.links["TUM LOGIN"].exists }
+            web.links["TUM LOGIN"].tap()
+            wait("login.tum.de", seconds: 60) { web.secureTextFields.firstMatch.exists }
+        }
+        let english = web.links.matching(NSPredicate(format: "label CONTAINS[c] 'english'")).firstMatch
+        NSLog("TUMSTATE language link %d", english.exists ? 1 : 0)
         XCUIDevice.shared.press(.home)
-        sleep(45)
+        sleep(60)
         app.activate()
         sleep(2)
-        if login.exists { login.tap() }
-        sleep(6)
-        picture("4-nach-pause")
+        english.tap()
+        state("a-sprache-nach-pause")
+        fresh()
+        app.buttons["Neu laden"].tap()
+        state("b-neu-geladen")
+        fresh()
+        web.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: 0.6)).press(forDuration: 0.05, thenDragTo: web.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)))
+        state("c-zurueckgewischt")
+        fresh()
+        app.buttons["Cookies weg"].tap()
+        sleep(2)
+        english.tap()
+        state("d-ohne-cookies")
+        fresh()
+        web.buttons["Passkey"].firstMatch.tap()
+        state("e-passkey")
+        sleep(10)
+        state("f-passkey-spaeter")
     }
 
     /// From the login page of a university to a file in the right subject, and what happens when the login ends. Needs ci/moodle.py.
