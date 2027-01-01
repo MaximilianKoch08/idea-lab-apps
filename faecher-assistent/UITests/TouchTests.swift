@@ -238,6 +238,8 @@ final class TouchTests: XCTestCase {
         app.buttons["Von vorn anfangen"].firstMatch.tap()
         form()
         picture("t3-formular")
+        app.buttons["Abbrechen"].tap()
+        sleep(4)
     }
 
     /// From the login page of a university to a file in the right subject, and what happens when the login ends. Needs ci/moodle.py.
