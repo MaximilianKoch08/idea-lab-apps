@@ -162,7 +162,6 @@ final class TouchTests: XCTestCase {
         wait("only the notebook has room") { !typed() && canvas.exists }
         app.buttons.matching(NSPredicate(format: "label == 'Effi Briest: Figuren'")).firstMatch.tap()
         wait("the text is still there") { typed() }
-        app.typeText("")
         app.buttons.matching(identifier: "Assistent schließen").firstMatch.tap()
         wait("and both are back") { typed() && canvas.exists }
     }
@@ -179,7 +178,7 @@ final class TouchTests: XCTestCase {
                 wait("two files and the assistant") { label("Ich habe „Heft Analysis“ vor mir") && app.buttons.matching(identifier: "Diese Seite schließen").count == 2 }
             }
             sleep(3)
-            let shot = XCTAttachment(screenshot: app.screenshot())
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             (shot.name, shot.lifetime) = ("quer-" + scene, .keepAlways)
             add(shot)
         }

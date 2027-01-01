@@ -88,8 +88,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { shot: iphone, device: "iPhone 17", fallback: "iPhone 1", scenes: "overview ticked deadlines woche liste stunde subjects suche chat alles verlauf ki kieinstellungen ask grades dateien dateientyp heft heftstift heftassistent heftbild notiz notizassistent heftfrage deadlines_dunkel deadlines_gross heft_dunkel stunde_gross" }
-          - { shot: ipad, device: "iPad Pro 13", fallback: "iPad", scenes: "selftest overview deadlines tag ohneplan stunde subjects suche chat alles verlauf ki kieinstellungen grades dateien wordseiten heft heftzoom heftstift heftassistent heftbild heftpdf daneben danebenfragen notiz notizassistent heftfrage deadlines_dunkel deadlines_gross heftassistent_dunkel" }
+          - { shot: iphone, device: "iPhone 17", fallback: "iPhone 1", scenes: "overview ticked deadlines woche liste stunde uni subjects suche chat alles verlauf ki kieinstellungen ask grades dateien dateientyp heft heftstift heftassistent heftbild notiz notizassistent heftfrage deadlines_dunkel deadlines_gross heft_dunkel stunde_gross" }
+          - { shot: ipad, device: "iPad Pro 13", fallback: "iPad", scenes: "selftest overview deadlines tag ohneplan stunde uni subjects suche chat alles verlauf ki kieinstellungen grades dateien wordseiten heft heftzoom heftstift heftassistent heftbild heftpdf daneben danebenfragen notiz notizassistent heftfrage deadlines_dunkel deadlines_gross heftassistent_dunkel" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

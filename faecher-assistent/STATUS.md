@@ -431,6 +431,34 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
     providers' rules for users under 18.
   - Fresh critic, 10 findings, all taken up.
 
+- 1 Jan 2027 (run 17, Idea HQ; wishes of a possible user, passed on by Max): calendar like Untis, an assistant right of the open file
+  like in Visual Studio Code, a pen bar of our own. Branch `kalender-stift`, merged to main. CORETESTS core tests, TOUCHTESTS touch tests.
+  - **Timetable** (`Timetable`, `LessonQuestion` in the core; `App/PlanView.swift`): tab "Termine" shows a day, a week or the list. Lessons and
+    deadlines stand at their hour; what is due in a lesson of its subject is a chip inside it and opens by itself; whole-day things and
+    "bis 23:59" stand above the hours. On the iPhone without lessons the list stays the start.
+    - By hand: tap an hour or the plus. Every week or every other week (counted through, so week 53 and 1 don't break it), first and last
+      day, copy to another day, one day cancelled, free days from–to.
+    - **From a calendar**: two links now, "Moodle" and "Stundenplan" (`CalendarFeed`, `secondCalendarURL`), loaded and failing on their own; the
+      timetable about every hour on school days. In the second one every timed entry is a lesson unless a whole word names an exam. Series
+      (RRULE, EXDATE, moved dates) are written out for ten months. An old WebUntis or TUMonline link moves there by itself.
+    - Names: kinds and subjects are matched by whole words ("Softwaretesten" is no test, "in" is not Informatik, "Höhere Mathematik 3" is
+      not 1). A tap on a lesson says whose it is, for all of that name, and that holds.
+    - "Was habe ich morgen?" is answered from it, with everything that is due; the strong model gets the next seven days.
+    - **Never tried with a real WebUntis or TUMonline calendar.** The uni example in the scene "uni" is made up.
+  - **Assistant beside the file** (`Desk.swift`, `OpenFile`): a column on the right with the open file and the page on the screen; first this
+    file, then the others of the subject, or all, or only this one (kept). Its chats belong to the file. Width can be dragged, it
+    stays open for the next file. Two files and no room for a third column: tabs above the file. iPhone: a sheet over the lower half.
+    - Strong model: text of a short file or of the open page goes along, it opens the rest itself. Apple's model and the search: this file first,
+      the others only when it has nothing, and they say so. "Fass diese Seite zusammen" gives Apple's model the page.
+  - **Pen bar** (`PenBar.swift`, `PenCase`): pen (Kuli, Füller, Bleistift), marker, eraser, lasso, text, ruler; five colours and three widths one tap
+    away, each can be changed; a row of its own, so it never covers the page (the most common complaint about Goodnotes' floating
+    one). Double tap and squeeze follow the iPad's settings. Apple's palette is gone.
+  - `schemaVersion` 8.
+  - Fresh critic, 20 findings; all taken up except those under Next.
+
+## Critic verdict (run 17, before fixes)
+"Not to testers yet: it shows wrong or missing exams and lessons, which is what a student trusts this tab for. The week view reads like
+Untis but calmer, and the panel says honestly what it has in front of it."
 ## Critic verdict (run 16, before fixes)
 "Text from a locked file can still reach the provider through the chat history, and the notebooks he already wrote stay as badly
 searchable as he reported. The tool loop is solid."
@@ -464,6 +492,8 @@ Of the critic's open points, widget, automatic refresh and iPad layout are done 
 first-launch card is a stock "3 steps + 2 buttons" pattern.
 
 ## Next (builder can do)
+- **After run 17**: put an answer into the note or onto the page, ask about selected text or lassoed writing; a notice when a lesson is newly
+  cancelled; try real WebUntis and TUMonline calendars.
 - **Goodnotes gaps that are left**:
   1. Sync between iPad and iPhone (iCloud, free; needs an iCloud container in Max's Apple account).
   2. "Alles sichern": one export of all files. Trash for single pages.
@@ -505,7 +535,7 @@ first-launch card is a stock "3 steps + 2 buttons" pattern.
 - Test on a real device: OCR quality on handwriting and slides, document camera, background refresh actually
   firing (iOS decides when; check with Xcode's "Simulate Background Fetch"), widget taps.
 - Notes: keep a thumbnail of the source page so a citation can show the slide; split very long PDFs.
-- Timetable view and sharing with classmates (critic's other "would feel it" gaps).
+- Sharing with classmates.
 - Verify the Moodle / WebUntis menu wording in the import help (written from memory).
 
 ## Parked: Nextsheet as a later extension (Max, 29 Dec 2026)

@@ -106,10 +106,11 @@ struct PlanView: View {
         }
     }
 
-    /// Where the day begins, or the hour that is now when that is further down.
+    /// Where the day begins; today where the lesson begins that is on or comes next, or the last one in the evening.
     private func firstHour(_ days: [DayPlan], _ hours: Range<Int>) -> Int {
-        let first = days.flatMap(\.blocks).map { $0.start / 60 }.min() ?? 7
-        return min(max(isCurrent && mode == .day ? max(first, cal.component(.hour, from: store.now) - 3) : first, hours.lowerBound), hours.upperBound - 1)
+        let blocks = days.flatMap(\.blocks), now = Timetable.minutes(store.now, cal)
+        let today = mode == .day && isCurrent ? blocks.filter { $0.end > now }.map(\.start).min() ?? blocks.map(\.start).max() : nil
+        return min(max((today ?? blocks.map(\.start).min() ?? 7 * 60) / 60, hours.lowerBound), hours.upperBound - 1)
     }
 
     private func open(_ b: PlanBlock, on day: Date) {
@@ -149,9 +150,13 @@ struct PlanView: View {
             let late = store.data.deadlines.filter { store.schedule.isOverdue($0, now: store.now) }.count
             if late > 0, isCurrent {
                 Button(action: showList) {
-                    Label("\(late) überfällig", systemImage: "exclamationmark.circle").font(.footnote.weight(.semibold)).foregroundStyle(Palette.alert).lineLimit(1).touchHeight()
+                    ViewThatFits(in: .horizontal) {
+                        Label("\(late) überfällig", systemImage: "exclamationmark.circle").fixedSize()
+                        Label("\(late)", systemImage: "exclamationmark.circle").fixedSize()
+                    }
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.alert).lineLimit(1).touchHeight()
                 }
-                .buttonStyle(.plain).padding(.trailing, 16)
+                .buttonStyle(.plain).padding(.trailing, 16).accessibilityLabel("\(late) überfällig")
             }
             if !isCurrent { Button("Heute") { go(to: store.now) }
                 .font(.subheadline.weight(.semibold)).touchHeight()

@@ -21,6 +21,21 @@ enum ScreenshotScenes {
             if let n = store.data.notes.last(where: { $0.source == .file }), let url = store.ink.temporaryCopy(of: n.fileName!, note: n.id, title: n.title), let made = await store.addPages(from: n.id, at: url) { store.open(made) }
         case "suche": _ = store.addNotebook(subject: first.id, pdf: SelfTest.worksheet(pages: 4), title: "Übungsblatt Tangenten")
         case "ohneplan": store.data.lessons = []
+        // What a university's calendar looks like: long names, lecture and exercise, a block course, an exam.
+        case "uni":
+            store.data.lessons = []
+            store.data.deadlines = []
+            store.data.subjects = ["Mathematik 1", "Technische Mechanik", "Chemie", "Elektrotechnik"].enumerated().map { Subject(name: $1, colorIndex: $0) }
+            func event(_ title: String, _ day: Int, _ from: String, _ to: String, _ room: String, _ rule: String = "") -> String {
+                "BEGIN:VEVENT\nUID:\(title)\(day)\nSUMMARY:\(title)\nLOCATION:\(room)\nDTSTART;TZID=Europe/Berlin:202612\(day < 10 ? "0" : "")\(day)T\(from)00\nDTEND;TZID=Europe/Berlin:202612\(day < 10 ? "0" : "")\(day)T\(to)00\n\(rule.isEmpty ? "" : "RRULE:\(rule)\n")END:VEVENT\n"
+            }
+            store.importText("BEGIN:VCALENDAR\n"
+                + event("Mathematik 1 für Maschinenwesen (MA9301) VO, Standardgruppe", 1, "0815", "0945", "MW 2001, Rudolf-Diesel-Hörsaal", "FREQ=WEEKLY;BYDAY=TU,TH")
+                + event("Mathematik 1 (MA9301) Zentralübung", 2, "1000", "1130", "MI HS 1", "FREQ=WEEKLY")
+                + event("Technische Mechanik 1 (MW1937) VO", 7, "0830", "1100", "MW 0001", "FREQ=WEEKLY")
+                + event("Technische Mechanik 1 (MW1937) UE, Gruppe 7", 10, "1300", "1430", "MW 1237", "FREQ=WEEKLY")
+                + event("Einführung in die Werkstoffwissenschaften VO", 9, "1315", "1445", "CH 21010")
+                + event("Chemie Praktikum", 11, "0900", "1700", "CH 3. OG") + event("Klausur Elektrotechnik", 8, "1400", "1530", "Audimax") + "END:VCALENDAR", quietly: true, feed: .second)
         // The assistant beside an open file.
         case "heftassistent":
             guard let heft else { return }

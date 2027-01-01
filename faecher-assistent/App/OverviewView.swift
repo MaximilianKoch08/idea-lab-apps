@@ -499,7 +499,7 @@ private struct StartCard: View {
                     Image(systemName: "calendar.badge.plus").foregroundStyle(Palette.accent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Moodle oder WebUntis verbinden").font(.headline).foregroundStyle(Palette.ink)
-                        Text("Mit dem iCal-Link kommen Abgaben und Klausuren von allein, alle 6 Stunden neu.")
+                        Text("Mit dem iCal-Link kommen Abgaben, Klausuren und dein Stundenplan von allein.")
                             .font(.subheadline).foregroundStyle(Palette.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
