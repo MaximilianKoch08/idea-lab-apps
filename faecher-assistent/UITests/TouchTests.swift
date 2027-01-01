@@ -227,7 +227,9 @@ final class TouchTests: XCTestCase {
         func course(_ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Fach für " + name)).firstMatch }
 
         app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-nurFaecher", "Mathe,Elektro Technik,CAX", "-dateienSortierung", "name"]
+        app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-nurFaecher", "Mathe,Elektro Technik,CAX", "-dateienSortierung", "name",
+                               // Not what another test has left behind.
+                               "-heftFinger", "1", "-assistentOffen", "NO"]
         app.launch()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Moodle'")).firstMatch
         // By its symbol: the invisible buttons for ⌘1 to ⌘4 have the same names.
@@ -277,7 +279,6 @@ final class TouchTests: XCTestCase {
         wait("it is gone") { !label("Blatt01") }
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'Blatt02'")).firstMatch.tap()
         XCTAssertTrue(canvas.waitForExistence(timeout: 20))
-        if app.buttons["Mit dem Finger schreiben"].waitForExistence(timeout: 5) { app.buttons["Mit dem Finger schreiben"].tap() }
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.6)).press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.65)))
         wait("written on") { strokes() == 1 }
         app.buttons["Fertig"].firstMatch.tap()
