@@ -83,8 +83,10 @@ enum SelfTest {
         b.inkChanged(strokes(31), page: first, note: n.id)
         // A slow runner needs longer; on the iPad it is done after two seconds.
         var d = Store()
-        for _ in 0..<20 where !(count(d, first) == 31 && b.isSaved) { try? await Task.sleep(for: .seconds(1)); d = Store() }
-        check("saves by itself", count(d, first) == 31 && d.note(n.id)?.notebook?.pages[0].texts.first?.text == "Von selbst gesichert", "\(count(d, first))")
+        // Everything is looked at in the same `d`: it reads the file when it is made, but the strokes only when asked.
+        func hasAll(_ d: Store) -> Bool { b.isSaved && count(d, first) == 31 && d.note(n.id)?.body.contains("Von selbst gesichert") == true }
+        for _ in 0..<20 where !hasAll(d) { try? await Task.sleep(for: .seconds(1)); d = Store() }
+        check("saves by itself", count(d, first) == 31 && d.note(n.id)?.notebook?.pages[0].texts.first?.text == "Von selbst gesichert", "\(count(d, first)), saved: \(b.isSaved)")
         check("with the text for the search", d.note(n.id)?.body.contains("Von selbst gesichert") == true && b.isSaved, d.note(n.id)?.body ?? "nil")
 
         // A damaged file is reported and never written over.
