@@ -26,6 +26,15 @@ public struct PenCase: Codable, Equatable, Sendable {
             case .pencil: return "Bleistift"
             }
         }
+
+        /// The same width looks alike with each: a fountain pen is broader than a ballpoint, a pencil broader still.
+        public var breadth: Double {
+            switch self {
+            case .ball: return 1
+            case .fountain: return 1.7
+            case .pencil: return 2.6
+            }
+        }
     }
 
     /// The colours and widths of one pen, and which of them are picked.
@@ -51,7 +60,7 @@ public struct PenCase: Codable, Equatable, Sendable {
     /// In the hand before this one: double tap on the Pencil.
     public var previous: Tool = .eraser
     public var nib: Nib = .ball
-    public var pen = Inks(colors: [0x1C1C22, 0x1D4FB8, 0xC62F2B, 0x23804A, 0xE07B12], widths: [1.4, 2.4, 4.5])
+    public var pen = Inks(colors: [0x1C1C22, 0x1D4FB8, 0xC62F2B, 0x23804A, 0xE07B12], widths: [0.9, 1.5, 2.8])
     public var marker = Inks(colors: [0xFFD83D, 0x8BE07A, 0xFF9AC1, 0x7CC8FF], widths: [9, 15, 24])
     /// Takes away what it touches, or the whole stroke.
     public var erasesStrokes = true

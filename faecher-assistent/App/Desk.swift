@@ -29,6 +29,8 @@ struct DeskControls {
     var show: ((UUID, Int?) -> Void)?
     /// Puts another file in the place of this one.
     var replace: ((Note) -> Void)?
+    /// How wide this file is on the screen.
+    var width: CGFloat = .infinity
 }
 
 private struct DeskKey: EnvironmentKey { static let defaultValue = DeskControls() }
@@ -165,7 +167,7 @@ struct DeskView: View {
                 let wide = stacked ? room.width : length * part
                 editor(n)
                     .environment(\.horizontalSizeClass, wide < 640 ? .compact : width)
-                    .environment(\.desk, controls(n, split: split))
+                    .environment(\.desk, controls(n, split: split, width: wide))
                     .frame(width: stacked ? nil : length * part, height: stacked ? length * part : nil)
             }
         }
@@ -183,7 +185,7 @@ struct DeskView: View {
     /// Two files, or a second one beside the first, have room.
     private func fits(in room: CGSize, _ stacked: Bool) -> Bool { files.count < 2 || stacked || room.width / 2 >= Self.leastFile }
 
-    private func controls(_ n: Note, split: Bool) -> DeskControls {
+    private func controls(_ n: Note, split: Bool, width: CGFloat) -> DeskControls {
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
         return DeskControls(close: { close(n, split: split) }, isSplit: split,
                             openBeside: isPad && files.count == 1 ? { store.savePending(); isPicking = true } : nil,
@@ -197,7 +199,8 @@ struct DeskView: View {
                                 files = files.map { $0.id == n.id ? new : $0 }
                                 if front == n.id { front = new.id }
                                 if panel == .file(n.id) { panel = .file(new.id) }
-                            })
+                            },
+                            width: width)
     }
 
     private func close(_ n: Note, split: Bool) {

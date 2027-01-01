@@ -117,6 +117,11 @@ PY
     done
   elif [[ "$scene" =~ ^(heft|notiz|daneben|dateien) ]]; then
     shoot "$scene" 14 -screenshotScene "$scene" -dateien.sortierung $([ "$scene" = dateientyp ] && echo kind || echo date) -heft.finger $([ "$SHOT" = ipad ] && echo 2 || echo 1)
+  elif [[ "$scene" == *_dunkel || "$scene" == *_gross ]]; then
+    # The same scene at night, or with very big text.
+    if [[ "$scene" == *_dunkel ]]; then xcrun simctl ui "$UDID" appearance dark; else xcrun simctl ui "$UDID" content_size accessibility-extra-large; fi
+    shoot "$scene" 14 -screenshotScene "${scene%_*}" -heft.finger $([ "$SHOT" = ipad ] && echo 2 || echo 1)
+    xcrun simctl ui "$UDID" appearance light; xcrun simctl ui "$UDID" content_size large
   elif [ "$scene" = tag ]; then shoot tag 6 -screenshotScene tag -termine.ansicht day
   elif [ "$scene" = woche ]; then shoot woche 6 -screenshotScene woche -termine.ansicht week
   elif [ "$scene" = liste ]; then shoot liste 6 -screenshotScene liste -termine.ansicht list

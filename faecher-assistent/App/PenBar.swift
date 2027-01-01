@@ -34,12 +34,12 @@ extension PenCase.Nib {
 extension PenCase {
     /// What the canvas writes with.
     var pencilKitTool: PKTool {
-        func inking(_ type: PKInkingTool.InkType, _ i: Inks) -> PKTool {
+        func inking(_ type: PKInkingTool.InkType, _ i: Inks, breadth: Double = 1) -> PKTool {
             let r = type.validWidthRange
-            return PKInkingTool(type, color: UIColor(rgb: i.currentColor), width: min(max(i.currentWidth, r.lowerBound), r.upperBound))
+            return PKInkingTool(type, color: UIColor(rgb: i.currentColor), width: min(max(i.currentWidth * breadth, r.lowerBound), r.upperBound))
         }
         switch tool {
-        case .pen: return inking(nib.ink, pen)
+        case .pen: return inking(nib.ink, pen, breadth: nib.breadth)
         case .marker: return inking(.marker, marker)
         case .eraser: return erasesStrokes ? PKEraserTool(.vector) : PKEraserTool(.fixedWidthBitmap, width: eraserWidths[eraserWidth])
         case .lasso: return PKLassoTool()
@@ -284,7 +284,7 @@ private struct WidthMark: View {
 
     var body: some View {
         Capsule().fill(isPicked ? Palette.accent : Palette.ink.opacity(0.75))
-            .frame(width: 20, height: min(max(isMarker ? width * 0.55 : width * 1.3, 1.5), 16))
+            .frame(width: 20, height: min(max(isMarker ? width * 0.55 : width * 2, 1.5), 16))
             .frame(width: 36, height: 36)
             .background(isPicked ? Palette.accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .frame(width: 38, height: 44)
@@ -323,8 +323,8 @@ private struct PenOptions: View {
             }
             if let inks = pens.kit.inks {
                 VStack(spacing: 6) {
-                    Sample(rgb: inks.currentColor, width: inks.currentWidth).frame(height: 44).accessibilityHidden(true)
-                    Slider(value: Binding(get: { inks.currentWidth }, set: { pens.kit.setWidth($0) }), in: pens.kit.tool == .marker ? 5...40 : 0.8...12) { Text("Stärke") }
+                    Sample(rgb: inks.currentColor, width: inks.currentWidth * (pens.kit.tool == .pen ? pens.kit.nib.breadth : 1)).frame(height: 44).accessibilityHidden(true)
+                    Slider(value: Binding(get: { inks.currentWidth }, set: { pens.kit.setWidth($0) }), in: pens.kit.tool == .marker ? 8...40 : 0.5...4) { Text("Stärke") }
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 6), spacing: 0) {
                     ForEach(pens.kit.tool == .marker ? Self.markers : Self.colors, id: \.self) { c in

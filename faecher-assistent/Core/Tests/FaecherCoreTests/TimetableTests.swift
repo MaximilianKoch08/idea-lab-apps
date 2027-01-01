@@ -35,6 +35,26 @@ final class TimetableTests: XCTestCase {
         XCTAssertFalse(Timetable.day(date(17), in: a, calendar: cal).blocks[0].isCancelled)
     }
 
+    func testAFreeWeek() {
+        var a = data()
+        let week = Timetable.days(of: date(10), cal)
+        a.setFree(week, true, calendar: cal)
+        a.setFree(week, true, calendar: cal)
+        XCTAssertEqual(a.lessons.map(\.skipped), [[20261210], [20261210], [20261211]])
+        XCTAssertFalse(Timetable.day(date(17), in: a, calendar: cal).blocks[0].isCancelled)
+        a.setFree([date(10)], false, calendar: cal)
+        XCTAssertEqual(a.lessons.map(\.skipped), [[], [], [20261211]])
+    }
+
+    func testTheCalendarsOwnNameStays() {
+        var a = AppData(subjects: [ma])
+        a.calendarLessons = [CalendarLesson(title: "Mathematik 1 UE", subjectID: ma.id, start: date(10, 8), end: date(10, 9)), CalendarLesson(title: "ma", subjectID: ma.id, start: date(10, 10), end: date(10, 11))]
+        XCTAssertEqual(Timetable.day(date(10), in: a, calendar: cal).blocks.map(\.detail), ["Mathematik 1 UE", ""])
+        // On a Saturday the week shows it, empty or not.
+        XCTAssertEqual(Timetable.week(of: date(12), in: a, now: date(12, 9), calendar: cal).count, 7)
+        XCTAssertEqual(Timetable.week(of: date(12), in: a, now: date(20), calendar: cal).count, 5)
+    }
+
     func testDeadlinesFindTheirPlace() {
         var a = data()
         let exam = Deadline(subjectID: ma.id, title: "Klausur Analysis", kind: .klausur, due: date(10, 7, 45))

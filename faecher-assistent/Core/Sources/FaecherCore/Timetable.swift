@@ -141,6 +141,8 @@ public struct PlanBlock: Identifiable, Equatable, Sendable {
     public var kind: Kind
     public var subjectID: UUID?
     public var title: String
+    /// The name in the calendar, where it is another one.
+    public var detail: String = ""
     public var room: String = ""
     /// Minutes after midnight.
     public var start: Int
@@ -194,19 +196,24 @@ public enum Timetable {
 
     public static func day(_ date: Date, in data: AppData, calendar: Calendar = Schedule.germanCalendar()) -> DayPlan {
         let day = calendar.startOfDay(for: date), number = dayNumber(day, calendar)
+        // A calendar has hundreds of lessons: comparing dates is quick, asking the calendar about each is not.
+        let next = calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)
         var blocks: [PlanBlock] = []
         for l in data.lessons where takesPlace(l, on: day, calendar: calendar) {
             let subject = data.subject(l.subjectID)?.name
             blocks.append(PlanBlock(kind: .lesson(l.id), subjectID: l.subjectID, title: [subject, l.title.isEmpty ? nil : l.title].compactMap { $0 }.joined(separator: " · "),
                                     room: l.room, start: l.start, end: max(l.end, l.start + 5), isCancelled: l.skipped.contains(number)))
         }
-        for l in data.calendarLessons where calendar.isDate(l.start, inSameDayAs: day) {
+        for l in data.calendarLessons where l.start >= day && l.start < next {
             let start = minutes(l.start, calendar)
-            blocks.append(PlanBlock(kind: .calendarLesson(l.id), subjectID: l.subjectID, title: data.subject(l.subjectID)?.name ?? l.title, room: l.room, start: start,
+            let subject = data.subject(l.subjectID)
+            // "Mathematik 1 (MA9001) UE": what the calendar calls it says more than the subject alone.
+            let says = subject.map { s in ![s.name, s.short].contains { $0.caseInsensitiveCompare(l.title) == .orderedSame } } ?? false
+            blocks.append(PlanBlock(kind: .calendarLesson(l.id), subjectID: l.subjectID, title: subject?.name ?? l.title, detail: says ? l.title : "", room: l.room, start: start,
                                     end: min(start + Int(l.end.timeIntervalSince(l.start) / 60), 24 * 60), isCancelled: l.isCancelled))
         }
         var wholeDay: [Deadline] = []
-        for d in data.deadlines.sorted(by: { $0.due < $1.due }) where calendar.isDate(d.due, inSameDayAs: day) {
+        for d in data.deadlines.sorted(by: { $0.due < $1.due }) where d.due >= day && d.due < next {
             let at = minutes(d.due, calendar)
             guard !d.allDay, shown.contains(at) else { wholeDay.append(d); continue }
             if let subject = d.subjectID, let i = blocks.firstIndex(where: { $0.subjectID == subject && !$0.isCancelled && $0.isLesson && at >= $0.start && at < $0.end }) {
@@ -219,10 +226,11 @@ public enum Timetable {
         return DayPlan(date: day, wholeDay: wholeDay, blocks: besideEachOther(blocks))
     }
 
-    /// Monday to Friday, and the weekend when something is on it.
-    public static func week(of date: Date, in data: AppData, calendar: Calendar = Schedule.germanCalendar()) -> [DayPlan] {
+    /// Monday to Friday, and the weekend when something is on it or it is now.
+    public static func week(of date: Date, in data: AppData, now: Date? = nil, calendar: Calendar = Schedule.germanCalendar()) -> [DayPlan] {
         let all = days(of: date, calendar).map { day($0, in: data, calendar: calendar) }
-        return all.dropFirst(5).contains { !$0.isEmpty } ? all : Array(all.prefix(5))
+        let today = now.map { calendar.startOfDay(for: $0) }
+        return all.dropFirst(5).contains { !$0.isEmpty || $0.date == today } ? all : Array(all.prefix(5))
     }
 
     /// The seven days of the week.
@@ -283,6 +291,17 @@ extension PlanBlock {
 }
 
 extension AppData {
+    /// Holidays, a school trip: the lessons entered by hand don't take place on these days, or do again.
+    public mutating func setFree(_ days: [Date], _ isFree: Bool, calendar: Calendar = Schedule.germanCalendar()) {
+        for day in days {
+            let n = Timetable.dayNumber(day, calendar)
+            for i in lessons.indices where Timetable.takesPlace(lessons[i], on: day, calendar: calendar) {
+                lessons[i].skipped.removeAll { $0 == n }
+                if isFree { lessons[i].skipped.append(n) }
+            }
+        }
+    }
+
     /// "Diese Stunde gehört zu …": for all lessons of that name, also in later imports.
     public mutating func assignLessons(named title: String, to subject: UUID?) {
         lessonNames[title] = subject

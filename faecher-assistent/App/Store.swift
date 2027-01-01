@@ -730,6 +730,12 @@ final class Store {
         save()
     }
 
+    func setFree(_ days: [Date], _ isFree: Bool) {
+        guard !isReadOnly else { return }
+        data.setFree(days, isFree)
+        save()
+    }
+
     func assignLessons(named title: String, to subject: UUID?) {
         guard !isReadOnly else { return }
         data.assignLessons(named: title, to: subject)

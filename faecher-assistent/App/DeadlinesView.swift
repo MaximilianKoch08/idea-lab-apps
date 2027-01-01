@@ -27,7 +27,7 @@ struct DeadlinesView: View {
                 if mode == .list {
                     list
                 } else {
-                    PlanView(mode: mode, date: Binding(get: { date ?? store.now }, set: { date = store.schedule.calendar.isDate($0, inSameDayAs: store.now) ? nil : $0 })) { showImport = true }
+                    PlanView(mode: mode, date: Binding(get: { date ?? store.now }, set: { date = store.schedule.calendar.isDate($0, inSameDayAs: store.now) ? nil : $0 })) { showImport = true } showDay: { date = $0; withAnimation { mode = .day } }
                 }
             }
             .background(Palette.paper)

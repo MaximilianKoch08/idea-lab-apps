@@ -225,7 +225,7 @@ enum SelfTest {
             kit.nib = nib
             let t = kit.pencilKitTool as? PKInkingTool, r = nib.ink.validWidthRange
             log.append("info \(nib.rawValue): \(r.lowerBound)–\(r.upperBound), default \(nib.ink.defaultWidth), now \(t?.width ?? -1)")
-            check("the \(nib.rawValue) writes in its colour and width", t?.inkType == nib.ink && t.map { abs($0.width - min(max(2.4, r.lowerBound), r.upperBound)) < 0.01 } == true && t?.color.rgb == kit.pen.currentColor, "\(String(describing: t))")
+            check("the \(nib.rawValue) writes in its colour and width", t?.inkType == nib.ink && t.map { abs($0.width - min(max(1.5 * nib.breadth, r.lowerBound), r.upperBound)) < 0.01 } == true && t?.color.rgb == kit.pen.currentColor, "\(String(describing: t))")
         }
         kit.pick(.marker)
         let m = PKInkingTool.InkType.marker

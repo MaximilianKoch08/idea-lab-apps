@@ -40,21 +40,25 @@ struct PlanView: View {
     /// Any moment of the day or week on the screen.
     @Binding var date: Date
     let connect: () -> Void
+    /// A day of the week on its own.
+    let showDay: (Date) -> Void
     @State private var sheet: PlanSheet?
     /// Which way the last step went, for the movement.
     @State private var goesForward = true
     @AppStorage("plan.hinweis.zu") private var hintClosed = false
-    @ScaledMetric(relativeTo: .caption) private var hour: CGFloat = 58
+    @ScaledMetric(relativeTo: .caption) private var leastHour: CGFloat = 58
+    /// Room for the hours: on a big screen they share all of it.
+    @State private var room: CGFloat = 0
 
     private var cal: Calendar { store.schedule.calendar }
     private var days: [DayPlan] {
-        mode == .day ? [Timetable.day(date, in: store.data, calendar: cal)] : Timetable.week(of: date, in: store.data, calendar: cal)
+        mode == .day ? [Timetable.day(date, in: store.data, calendar: cal)] : Timetable.week(of: date, in: store.data, now: store.now, calendar: cal)
     }
-    private var isCurrent: Bool { days.contains { cal.isDate($0.date, inSameDayAs: store.now) } }
+    private var isCurrent: Bool { mode == .day ? cal.isDate(date, inSameDayAs: store.now) : cal.isDate(date, equalTo: store.now, toGranularity: .weekOfYear) }
     private var hasLessons: Bool { !store.data.lessons.isEmpty || !store.data.calendarLessons.isEmpty }
 
     var body: some View {
-        let days = self.days, hours = Timetable.hours(days)
+        let days = self.days, hours = Timetable.hours(days), hour = max(leastHour, min((room - 34) / CGFloat(hours.count), leastHour * 1.6))
         VStack(spacing: 0) {
             navigation(days)
             if mode == .day { weekStrip } else { dayNames(days) }
@@ -63,9 +67,9 @@ struct PlanView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     HStack(alignment: .top, spacing: 0) {
-                        hourNames(hours)
+                        hourNames(hours, hour)
                         ForEach(days) { d in
-                            DayColumn(plan: d, hours: hours, hour: hour, isWide: mode == .day || width == .regular, now: store.now, calendar: cal, open: open) { minute in
+                            DayColumn(plan: d, hours: hours, hour: hour, isWide: mode == .day || width == .regular, isOnly: mode == .day, now: store.now, calendar: cal, open: open) { minute in
                                 guard !store.isReadOnly else { return }
                                 sheet = .new(day: d.date, minute: Timetable.start(forTap: minute, in: d))
                             }
@@ -76,6 +80,7 @@ struct PlanView: View {
                     .transition(calm ? .opacity : .push(from: goesForward ? .trailing : .leading))
                     .padding(.top, 10).padding(.bottom, 24)
                 }
+                .background { GeometryReader { g in Color.clear.onChange(of: g.size.height, initial: true) { _, h in room = h } } }
                 .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { v in
                     guard abs(v.translation.width) > 70, abs(v.translation.width) > 2 * abs(v.translation.height) else { return }
                     step(v.translation.width < 0 ? 1 : -1)
@@ -155,16 +160,35 @@ struct PlanView: View {
     private static let gutter: CGFloat = 42
     private static func shortDay(_ d: Date, _ cal: Calendar) -> String { ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][Timetable.weekday(d, cal) - 1] }
 
-    /// The names of the days stand over their columns. A tap opens the day.
+    /// The names of the days stand over their columns.
     private func dayNames(_ days: [DayPlan]) -> some View {
         HStack(spacing: 0) {
             Color.clear.frame(width: Self.gutter, height: 1)
             ForEach(days) { d in
-                DayName(date: d.date, isToday: cal.isDate(d.date, inSameDayAs: store.now), isPicked: false, hasSomething: false, name: Self.shortDay(d.date, cal), day: cal.component(.day, from: d.date))
-                    .frame(maxWidth: .infinity)
+                Menu {
+                    Button { showDay(d.date) } label: { Label("Tag ansehen", systemImage: "calendar.day.timeline.left") }
+                    if days.contains(where: { $0.blocks.contains { $0.isOwnLesson } }), !store.isReadOnly { freeItems(d, days) }
+                } label: {
+                    DayName(date: d.date, isToday: cal.isDate(d.date, inSameDayAs: store.now), isPicked: false, hasSomething: false, name: Self.shortDay(d.date, cal), day: cal.component(.day, from: d.date))
+                        .frame(maxWidth: .infinity).contentShape(Rectangle())
+                }
             }
         }
         .padding(.bottom, 4)
+    }
+
+    /// Holidays and school trips: no lessons on one day or in the whole week. What comes from a calendar says so itself.
+    @ViewBuilder
+    private func freeItems(_ d: DayPlan, _ days: [DayPlan]) -> some View {
+        let today = d.blocks.filter(\.isOwnLesson), week = days.flatMap(\.blocks).filter(\.isOwnLesson)
+        Section {
+            if !today.isEmpty {
+                let isFree = today.allSatisfy(\.isCancelled)
+                Button { store.setFree([d.date], !isFree) } label: { Label(isFree ? "Unterricht findet statt" : "An diesem Tag frei", systemImage: isFree ? "arrow.uturn.backward" : "sun.max") }
+            }
+            let isFree = week.allSatisfy(\.isCancelled)
+            Button { store.setFree(Timetable.days(of: d.date, cal), !isFree) } label: { Label(isFree ? "Unterricht in der ganzen Woche" : "Ganze Woche frei", systemImage: isFree ? "arrow.uturn.backward" : "beach.umbrella") }
+        }
     }
 
     private var weekStrip: some View {
@@ -200,7 +224,7 @@ struct PlanView: View {
         .padding(.bottom, 6)
     }
 
-    private func hourNames(_ hours: Range<Int>) -> some View {
+    private func hourNames(_ hours: Range<Int>, _ hour: CGFloat) -> some View {
         VStack(spacing: 0) {
             ForEach(Array(hours), id: \.self) { h in
                 Text("\(h):00").font(.caption2).monospacedDigit().foregroundStyle(Palette.muted).lineLimit(1).minimumScaleFactor(0.7)
@@ -229,6 +253,11 @@ struct PlanView: View {
         .background(Palette.card)
         .overlay(alignment: .top) { Rectangle().fill(Palette.rule).frame(height: 0.5) }
     }
+}
+
+private extension PlanBlock {
+    /// Entered by hand.
+    var isOwnLesson: Bool { if case .lesson = kind { return true } else { return false } }
 }
 
 /// "Do 10", today in a filled circle.
@@ -263,6 +292,7 @@ private struct DayColumn: View {
     let hours: Range<Int>
     let hour: CGFloat
     let isWide: Bool
+    let isOnly: Bool
     let now: Date
     let calendar: Calendar
     let open: (PlanBlock, Date) -> Void
@@ -301,8 +331,11 @@ private struct DayColumn: View {
         }
         .frame(height: height)
         .frame(maxWidth: .infinity)
-        .background(calendar.isDate(plan.date, inSameDayAs: now) ? Palette.accent.opacity(0.045) : .clear)
+        .background(tint)
     }
+
+    /// Today's column, when there are others beside it.
+    private var tint: Color { isOnly || !calendar.isDate(plan.date, inSameDayAs: now) ? .clear : Palette.accent.opacity(0.045) }
 
     private var nowLine: some View {
         TimelineView(.periodic(from: .now, by: 60)) { _ in
@@ -341,11 +374,12 @@ private struct BlockView: View {
                     Text(name).font(.caption.weight(.semibold)).strikethrough(block.isCancelled || isOver)
                 }
                 .lineLimit(height > 52 && block.due.isEmpty || !block.isLesson && height > 40 ? 2 : 1)
+                if !block.detail.isEmpty, isWide, height > 62 { Text(block.detail).font(.caption2).lineLimit(height > 90 ? 2 : 1) }
                 if height > 34 {
                     Text(details).font(.caption2).monospacedDigit().opacity(0.8).lineLimit(1).minimumScaleFactor(0.8)
                 }
                 if block.isLesson, height > 30 {
-                    ForEach(block.due.prefix(height > 84 ? 2 : 1)) { d in DueChip(deadline: d, isWide: isWide, showsTime: false) }
+                    ForEach(block.due.prefix(height > 84 ? 2 : 1)) { d in DueChip(deadline: d, isWide: isWide, showsTime: false).padding(.top, 2) }
                 }
             }
             .padding(.horizontal, isWide ? 7 : 4).padding(.vertical, 3)
@@ -371,7 +405,7 @@ private struct BlockView: View {
     }
 
     private var spoken: String {
-        ([block.title, block.time, block.room.isEmpty ? nil : "Raum \(block.room)", block.isCancelled ? "entfällt" : nil].compactMap { $0 } + (block.isLesson ? block.due.map(\.spoken) : [block.due.first?.kind.label ?? ""]))
+        ([block.title, block.detail.isEmpty ? nil : block.detail, block.time, block.room.isEmpty ? nil : "Raum \(block.room)", block.isCancelled ? "entfällt" : nil].compactMap { $0 } + (block.isLesson ? block.due.map(\.spoken) : [block.due.first?.kind.label ?? ""]))
             .joined(separator: ", ")
     }
 }
@@ -453,7 +487,7 @@ private struct NewEntryView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Sichern") { save() }.disabled(!canSave) }
             }
         }
-        .presentationDetents([.large])
+        .bigOnPad()
     }
 
     private func save() {
@@ -507,6 +541,7 @@ struct EditLessonView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Sichern") { store.upsert(Self.tidy(lesson)); dismiss() }.disabled(!Self.isFine(lesson) || store.isReadOnly) }
             }
         }
+        .bigOnPad()
     }
 }
 

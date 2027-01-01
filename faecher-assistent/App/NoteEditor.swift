@@ -194,6 +194,8 @@ struct NoteEditor: View {
 
     private func keep() {
         var saved = note
+        // What was changed beside the editor meanwhile: unlocked for the assistant, moved to another subject.
+        if let now = store.note(note.id) { (saved.readByAssistant, saved.subjectID) = (now.readByAssistant, now.subjectID) }
         saved.keepPageMapIfLinesUnchanged(from: original.body)
         store.upsert(saved, edited: true)
         changed = false

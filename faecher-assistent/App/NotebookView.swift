@@ -238,7 +238,7 @@ struct NotebookView: View {
             isTyping = on
             // Back to a pen on the iPhone means writing with the finger.
             if !on, !isPad { finger = 1 }
-        }), showsOptions: $showPenOptions, isNarrow: !isWide, fingerWrites: Binding(get: { fingerWrites }, set: { finger = $0 ? 1 : 2 }),
+        }), showsOptions: $showPenOptions, isNarrow: !isWide || desk.width < 780, fingerWrites: Binding(get: { fingerWrites }, set: { finger = $0 ? 1 : 2 }),
                undo: { session.undo() }, redo: { session.redo() })
     }
 
