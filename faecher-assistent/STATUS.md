@@ -500,6 +500,9 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
     steps to look at (pages and times only, never what was typed); help links beside a login form open in Safari.
   - `ci/moodle.py` is now as strict as TUM's server: steps that count once, second factor, slow answer. `testMoodle` sends the app away, ends WebKit's
     network process for real (`/test/kill`), and taps twice.
+  - On TestFlight as build 111. Its run on main had five red touch tests, none of them the app: `testMoodle` ended on "Liste", which stays chosen, the next test
+    waited for the week, failed on its side and left the iPad there for the four after it. Now each test starts without kept choices (`-ohneGemerktes YES`)
+    and upright; all 17 pass.
   - **Still not tested**: a whole login with real TUM data, and a passkey (an app's own browser window can't use one; the start page says so).
     TUM has Moodle's app interface off (`enablemobilewebservice: 0`), so the safer way through Safari does not exist there.
 
