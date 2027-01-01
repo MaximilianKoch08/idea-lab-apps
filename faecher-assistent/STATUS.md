@@ -465,7 +465,7 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
   Also: day and week looked nearly alike with an empty timetable. A day now has its week on a card to choose from, a title with what it
   holds and a word when it is empty; a week has visible columns. The hint about finger and Pencil has buttons big enough to hit.
 
-- 1 Jan 2027 (run 19, Idea HQ): **files from Moodle**, asked for by Max before his iPad test ("make it work with moodle and I will test it
+- 1 Jan 2027 (run 19, Idea HQ): **files from Moodle**, build 94, asked for by Max before his iPad test ("make it work with moodle and I will test it
   afterwards"). Branch `moodle-dateien`. 280 core tests, touch test `testMoodle`.
   - **How**: no app interface (TUM has it off). `LoginBrowser` shows the school's own login page in a web view; when Moodle's page says that
     somebody is logged in, its cookies go into the keychain (`MoodleLogin`), never a password. After that `MoodleClient` sends the same
