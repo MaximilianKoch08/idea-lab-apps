@@ -230,30 +230,29 @@ final class TouchTests: XCTestCase {
             web.links["TUM LOGIN"].tap()
             wait("login.tum.de", seconds: 60) { web.secureTextFields.firstMatch.exists }
         }
-        let english = web.links.matching(NSPredicate(format: "label CONTAINS[c] 'english'")).firstMatch
-        NSLog("TUMSTATE language link %d", english.exists ? 1 : 0)
+        func passkey() { web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'passkey'")).firstMatch.tap() }
+        passkey()
+        state("a-passkey")
+        sleep(8)
+        state("a2-passkey-spaeter")
+        fresh()
         XCUIDevice.shared.press(.home)
         sleep(60)
         app.activate()
         sleep(2)
-        english.tap()
-        state("a-sprache-nach-pause")
+        passkey()
+        state("b-passkey-nach-pause")
         fresh()
         app.buttons["Neu laden"].tap()
-        state("b-neu-geladen")
+        state("c-neu-geladen")
         fresh()
         web.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: 0.6)).press(forDuration: 0.05, thenDragTo: web.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)))
-        state("c-zurueckgewischt")
+        state("d-zurueckgewischt")
         fresh()
         app.buttons["Cookies weg"].tap()
         sleep(2)
-        english.tap()
-        state("d-ohne-cookies")
-        fresh()
-        web.buttons["Passkey"].firstMatch.tap()
-        state("e-passkey")
-        sleep(10)
-        state("f-passkey-spaeter")
+        passkey()
+        state("e-ohne-cookies")
     }
 
     /// From the login page of a university to a file in the right subject, and what happens when the login ends. Needs ci/moodle.py.
