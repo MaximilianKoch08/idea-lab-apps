@@ -183,16 +183,12 @@ final class LoginBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     /// Whatever WebKit does: nobody's login waits longer than this.
     private func putBackInTime() async {
-        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
-            var isOpen = true
-            func end(_ late: Bool) {
-                guard isOpen else { return }
-                isOpen = false
-                if late { trace.note("Cookies: keine Antwort") }
-                c.resume()
-            }
-            Task { await putBack(); end(false) }
-            Task { try? await Task.sleep(for: .seconds(4)); end(true) }
+        let (ends, end) = AsyncStream<Bool>.makeStream()
+        Task { await putBack(); end.yield(true) }
+        Task { try? await Task.sleep(for: .seconds(4)); end.yield(false) }
+        for await inTime in ends {
+            if !inTime { trace.note("Cookies: keine Antwort") }
+            break
         }
     }
 
