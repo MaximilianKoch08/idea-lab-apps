@@ -154,9 +154,11 @@ final class LoginBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// "/my/" leads to the login, and back there when it is done.
     func open() {
         problem = nil
-        let round = round
+        let (round, isNew) = (round, kept.isEmpty)
+        // At the beginning there is nothing to put back, and nothing to wait for.
+        if isNew { Task { await putBack() } }
         Task {
-            await putBackInTime()
+            if !isNew { await putBackInTime() }
             if round == self.round, let u = URL(string: root + "/my/") { view.load(URLRequest(url: u)) }
         }
     }

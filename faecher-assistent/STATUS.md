@@ -481,12 +481,31 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
   - **Rounds**: by hand, or when the app opens (every 6 hours, Wi-Fi only), a short one in the background. Cut off by a locked screen it goes
     on at the next opening. Moodle ends a login after some hours (8 by default, TUM's value unknown): then the app says so and dates still come.
   - **Tested against a real Moodle 4.5** with invented courses on Linux (`MOODLE_ROOT=… swift test --filter MoodleTests`) and by touch on the iPad
-    simulator against `ci/moodle.py`, whose login runs over a second server like TUM's. **Not tested: TUM's Moodle itself**, real big courses,
-    two-factor logins. Opening a file there counts as a visit, like in the browser.
+    simulator against `ci/moodle.py`, whose login runs over a second server like TUM's. **Not tested: TUM's Moodle itself**, real big courses. Opening a file there counts as a visit, like in the browser.
   - **Found on the way, in every build since swiping in the file list exists**: deleting a file or a subject by swiping could crash the app. The
     button was `.destructive`, so the list took the row out before the question was answered. Rule: a swipe that asks first has no role.
   - PDFs are no longer all kept in memory (`InkStore.recent`, the last 6). File format 9.
   - Touch tests run signed for the Mac only, because an unsigned simulator app has no keychain. One test alone: scenes `touch:testMoodle`.
+
+- 1 Jan 2027 (run 20, Idea HQ): **the login at TUM ended in "Ungültige Anfrage"** for Max with a correct password (build 94). Branch `tum-anmeldung`.
+  - **Cause, shown on TUM's own page in the simulator (no login data, its passkey button sends the same form)**: login servers know a student only by
+    session cookies, and these live in the memory of WebKit's network process. When iOS ends that process, which it may do while the app is in the
+    background (TUM wants a second factor, so people leave for the code), the page looks unchanged, and sending it gives exactly Max's page. That
+    this is what happened on his iPad is likely, not proven.
+  - **Now** (`App/LoginPage.swift`, `LoginBrowser`): remembers the cookies while the window is open and puts them back when the process has died. A cookie
+    of our own ("Wächter", for a server that does not exist) tells a dead process from a cookie that its server has deleted. Checked at TUM: four
+    cookies gone, put back, TUM goes on. All of it is forgotten when the window closes.
+  - Also: one form is sent once (double tap, return key); "Einen Moment …" while it is under way; no swiping back; the round arrow starts from the
+    beginning instead of repeating a used step; a dead end is recognised (`LoginTrace.isDeadEnd`) and gets a text and "Von vorn anfangen", with the
+    steps to look at (pages and times only, never what was typed); help links beside a login form open in Safari.
+  - `ci/moodle.py` is now as strict as TUM's server: steps that count once, second factor, slow answer. `testMoodle` sends the app away, ends WebKit's
+    network process for real (`/test/kill`), and taps twice.
+  - **Still not tested**: a whole login with real TUM data, and a passkey (an app's own browser window can't use one; the start page says so).
+    TUM has Moodle's app interface off (`enablemobilewebservice: 0`), so the safer way through Safari does not exist there.
+
+## Critic verdict (run 20, before fixes)
+10 findings. The two that could have brought the error back: after "Abbrechen" the old window lived on and wrote its cookies into the next login; and
+"missing" was taken for "process died". Both fixed, with the other eight.
 
 ## Critic verdict (run 19, before fixes)
 20 findings, a real Moodle copy used for half of them. Must fix: a locked screen ended the first load for good; every PDF stayed in memory; folders
