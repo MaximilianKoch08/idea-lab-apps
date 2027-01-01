@@ -127,7 +127,7 @@ extension Store {
             net.current.save()
             // What is known about the files of this Moodle stays, so nothing comes twice.
             if data.moodle?.root != login.root { data.moodle = MoodleLink(root: login.root) }
-            data.takeCourses(fresh)
+            data.takeCourses(fresh, now: now)
             data.moodle?.needsLogin = false
             save()
             if data.moodle?.isSetUp == true { loadMoodle() } else { await suggestSubjects() }
@@ -215,7 +215,7 @@ extension Store {
         }
         do {
             let fresh = try await client.courses()
-            if !fresh.isEmpty { data.takeCourses(fresh) }
+            if !fresh.isEmpty { data.takeCourses(fresh, now: now) }
             if data.moodle?.hasAskedForDates == false {
                 data.moodle?.hasAskedForDates = true
                 if data.calendarURL == nil, let link = try? await client.calendarLink() { await importCalendar(from: link, feed: .first, quietly: true) }

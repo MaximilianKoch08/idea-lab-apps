@@ -185,10 +185,11 @@ public enum CourseMatcher {
 
 extension AppData {
     /// Takes the list of courses as Moodle has it now. What the student chose stays; new ones get a suggestion by name.
-    public mutating func takeCourses(_ fresh: [MoodleCourse]) {
+    public mutating func takeCourses(_ fresh: [MoodleCourse], now: Date) {
         guard var link = moodle else { return }
         link.courses = fresh.map { c in
             var c = c
+            if c.isOver(now) { c.isRunning = false }
             if let old = link.course(c.id) { (c.subjectID, c.hint) = (old.subjectID, old.hint) }
             // After the start nothing is taken without being asked for: a new course waits for the student.
             else if c.isRunning, !link.isSetUp, let s = CourseMatcher.subject(for: c, in: subjects) { (c.subjectID, c.hint) = (s.id, .name) }

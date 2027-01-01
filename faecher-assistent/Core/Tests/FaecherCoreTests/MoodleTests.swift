@@ -245,6 +245,13 @@ final class MoodleTests: XCTestCase {
         XCTAssertEqual(match("Mathe 2 für Ingenieure", "", two), "Mathe 2")
     }
 
+    func testOldSemesters() {
+        for (name, isOver) in [("Mathematik 1 (WiSe 2026/27)", false), ("Mathematik 1 (WiSe 2025/26)", true), ("Statik SoSe 2026", true), ("Statik SS26", true), ("Statik WS 26/27", false), ("TM1 W26", false), ("TM1 W25", true),
+                               ("Mathematik 1", false), ("Physik 2 S27", false), ("Robotik SoSe 2026, WiSe 2026/27", false)] {
+            XCTAssertEqual(MoodleCourse(id: 1, name: name).isOver(now), isOver, name)
+        }
+    }
+
     func testTheModelIsAskedWithNamesOnly() async {
         struct Once: CloudTransport {
             func send(_ r: CloudRequest) async throws -> (data: Data, status: Int) {
@@ -263,7 +270,7 @@ final class MoodleTests: XCTestCase {
         var d = AppData(subjects: subjects)
         d.moodle = MoodleLink(root: "https://moodle.test")
         let ma = MoodleCourse(id: 2, name: "Mathematik 1", short: "MA9411 W26"), old = MoodleCourse(id: 8, name: "Vorkurs Mathematik", short: "VK", isRunning: false)
-        d.takeCourses([ma, old])
+        d.takeCourses([ma, old], now: now)
         XCTAssertEqual(d.moodle?.course(2)?.subjectID, subjects[0].id)
         XCTAssertEqual(d.moodle?.course(2)?.hint, .name)
         XCTAssertNil(d.moodle?.course(8)?.subjectID, "older courses are not taken by themselves")
@@ -282,7 +289,7 @@ final class MoodleTests: XCTestCase {
 
         // Seen again: the choice stays. A course that turns up later waits for the student.
         d.moodle?.isSetUp = true
-        d.takeCourses([ma, MoodleCourse(id: 9, name: "Experimentalphysik")])
+        d.takeCourses([ma, MoodleCourse(id: 9, name: "Experimentalphysik")], now: now)
         XCTAssertEqual(d.moodle?.courses.map(\.subjectID), [subjects[2].id, nil])
 
         let back = try AppData.decode(d.encoded())
@@ -314,7 +321,7 @@ final class MoodleTests: XCTestCase {
         let client = MoodleClient(root: root, transport: t, pause: .milliseconds(20)), app = App()
         var d = AppData(subjects: subjects)
         d.moodle = MoodleLink(root: root)
-        d.takeCourses(try await client.courses())
+        d.takeCourses(try await client.courses(), now: now)
         for c in d.moodle!.courses { print(c.isRunning, c.id, c.name, "|", c.short, "→", d.subject(c.subjectID)?.name ?? "–") }
         func round() async throws -> MoodleSync.Result {
             try await MoodleSync(client: client, now: now, isThorough: true, keep: { f, o, u in await app.keep(f, o, u) }, settle: { await app.settle($0) }, onProgress: { print("  ", $0.course, $0.done, $0.total) })

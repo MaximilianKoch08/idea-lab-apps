@@ -26,7 +26,7 @@ enum ScreenshotScenes {
             MoodleCourse(id: 1, name: "Mathematik 1 (MSE) [MA9411] (WiSe 2026/27)", short: "MA9411 W26"), MoodleCourse(id: 2, name: "Technische Mechanik I: Statik", short: "TM1 W26"),
             MoodleCourse(id: 3, name: "Grundlagen der Elektrotechnik & Elektronik", short: "EI-GET"), MoodleCourse(id: 4, name: "Computer Aided Design and Production", short: "CAD W26"),
             MoodleCourse(id: 5, name: "Fachschaft MSE: Infos für Erstis", short: "FS-MSE"), MoodleCourse(id: 6, name: "Vorkurs Mathematik (SoSe 2026)", short: "VK S26", isRunning: false),
-        ])
+        ], now: store.now)
         store.data.assignCourse(4, to: store.data.subjects[5].id, hint: .model)
         if done {
             store.data.moodle?.isSetUp = true

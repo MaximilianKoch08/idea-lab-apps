@@ -58,6 +58,19 @@ public struct MoodleCourse: Codable, Equatable, Identifiable, Sendable {
         (self.id, self.name, self.short, self.isRunning, self.subjectID, self.hint) = (id, name, short, isRunning, subjectID, hint)
     }
 
+    /// Many courses have no end in Moodle, but their semester in the name: "WiSe 2025/26" is over in April 2026.
+    func isOver(_ now: Date, calendar: Calendar = Schedule.germanCalendar()) -> Bool {
+        var end: Date?
+        for m in (name + " " + short).matches(of: #/(?i)\b(WiSe|WS|W|Wintersemester|SoSe|SS|S|Sommersemester)\s?(20)?(\d{2})(?:\s?\/\s?(?:20)?(\d{2}))?\b/#) {
+            guard let y = Int(m.3) else { continue }
+            let isWinter = m.1.lowercased().hasPrefix("w")
+            // "W26" and "S26" alone could be anything: a year has to be near.
+            guard let d = calendar.date(from: DateComponents(year: 2000 + y + (isWinter ? 1 : 0), month: isWinter ? 4 : 10, day: 1)), abs(d.timeIntervalSince(now)) < 12 * 366 * 86_400 else { continue }
+            end = max(end ?? d, d)
+        }
+        return end.map { $0 <= now } ?? false
+    }
+
     /// "Mathematik 1 (MSE) [MA9411] (WiSe 2026/27)" → "Mathematik 1": the name of a new subject.
     public var plainName: String {
         var s = name.replacing(#/\s*[\(\[][^\)\]]*[\)\]]/#, with: "")

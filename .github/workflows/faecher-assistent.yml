@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       scenes:
-        description: "Only these iPad scenes, e.g. selftest (empty: everything)"
+        description: "Only these iPad scenes, e.g. selftest, or touch, or touch:testMoodle (empty: everything)"
         default: ""
 
 concurrency:
@@ -106,7 +106,7 @@ jobs:
           SCENES: ${{ matrix.scenes }}
           ONLY: ${{ inputs.scenes }}
         run: |
-          if [ -n "$ONLY" ]; then [ "$SHOT" = ipad ] && [ "$ONLY" != touch ] || exit 0; SCENES="$ONLY"; fi
+          if [ -n "$ONLY" ]; then [ "$SHOT" = ipad ] && [[ "$ONLY" != touch* ]] || exit 0; SCENES="$ONLY"; fi
           tar -xzf app.tar.gz
           ci/screenshots.sh FaecherAssistent.app de.maxkoch.faecher
       - uses: actions/upload-artifact@v4
@@ -118,7 +118,7 @@ jobs:
   # Fingers on the iPad: scrolling, drawing, undo, typing, moving pictures, two side by side, search.
   touch:
     needs: build
-    if: inputs.scenes == '' || inputs.scenes == 'touch'
+    if: inputs.scenes == '' || startsWith(inputs.scenes, 'touch')
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -128,13 +128,16 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
       - name: Touch tests
+        env:
+          ONLY: ${{ inputs.scenes }}
         run: |
           set -o pipefail
+          ONE=""; if [[ "$ONLY" == touch:* ]]; then ONE="${ONLY#touch:}"; fi
           python3 ci/moodle.py 8099 > moodle.log 2>&1 &
           DEVICE=$(xcrun simctl list devices available | grep -oE "iPad Pro 13-inch \(M[0-9]+\)" | head -1)
           echo "$DEVICE"
           xcodebuild test -project FaecherAssistent.xcodeproj -scheme FaecherAssistent -destination "platform=iOS Simulator,name=$DEVICE" \
-            -derivedDataPath build -resultBundlePath touch.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee touch.log \
+            -derivedDataPath build -resultBundlePath touch.xcresult ${ONE:+"-only-testing:FaecherUITests/TouchTests/$ONE"} CODE_SIGNING_ALLOWED=NO 2>&1 | tee touch.log \
             | grep -E "error:|Test Case .*(passed|failed)|Executed|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" touch.log
       - name: Pictures of failures, and of the iPad on its side

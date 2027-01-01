@@ -26,7 +26,7 @@ struct SubjectsView: View {
                 SearchHits(query: query, notes: store.data.notes, showsSubject: true) { n, page in store.open(n, page: page) }
                 FoundDeadlines(query: query)
               } else {
-                if !store.isSample || store.moodle != nil { MoodleRow().listRowBackground(Palette.card) }
+                if !store.isSample || store.moodle != nil { Section { MoodleRow().listRowBackground(Palette.card) } }
                 if store.data.subjects.isEmpty {
                     ContentUnavailableView {
                         Label("Noch keine Fächer", systemImage: "books.vertical")

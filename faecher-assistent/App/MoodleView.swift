@@ -133,7 +133,7 @@ struct MoodleView: View {
     private func begin(_ link: MoodleLink) -> some View {
         let n = link.loaded.count
         return Button { store.setUpMoodle() } label: {
-            Text(n == 0 ? "Wähl für mindestens einen Kurs ein Fach" : n == 1 ? "Dateien aus 1 Kurs laden" : "Dateien aus \(n) Kursen laden").fontWeight(.semibold).frame(maxWidth: .infinity)
+            Text(n == 0 ? "Wähl für mindestens einen Kurs ein Fach" : n == 1 ? "Dateien aus 1 Kurs laden" : "Dateien aus \(n) Kursen laden").fontWeight(.semibold).foregroundStyle(n == 0 ? Palette.muted : Palette.paper).frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
@@ -196,7 +196,7 @@ private struct CourseRow: View {
                 } label: {
                     HStack(spacing: 8) {
                         if let subject { SubjectTag(subject: subject, size: 24) }
-                        Text(subject?.name ?? "Nicht laden").font(.body).lineLimit(1)
+                        Text(subject?.name ?? "Nicht laden").font(.body).multilineTextAlignment(.leading).lineLimit(2)
                         Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
                     }
                     .foregroundStyle(subject == nil ? Palette.muted : Palette.accent)
@@ -274,7 +274,7 @@ struct MoodleRow: View {
     private var line: String {
         guard let link = store.moodle else { return "Skripte und Blätter von selbst in deine Fächer" }
         if link.needsLogin { return "Abgemeldet. Tipp hier, um dich neu anzumelden." }
-        if let p = store.moodleProgress { return p.total > 0 ? "\(p.done) von \(p.total) Seiten durchgesehen" : "Schaut nach Neuem …" }
+        if let p = store.moodleProgress { return p.total > 0 ? "Lädt … \(p.done) von \(p.total)" : "Schaut nach Neuem …" }
         if !link.isSetUp { return "Noch nicht fertig: Kurse zuordnen" }
         if let m = store.moodleMessage { return m }
         return link.lastSync.map { "Zuletzt \(AutoRefresh.agoLabel($0, now: store.now, schedule: store.schedule))" } ?? "Verbunden"

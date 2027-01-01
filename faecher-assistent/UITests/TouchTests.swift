@@ -222,9 +222,12 @@ final class TouchTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-nurFaecher", "Mathe,Elektro Technik,CAX", "-dateienSortierung", "name"]
         app.launch()
-        app.buttons["Fächer"].firstMatch.tap()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Moodle'")).firstMatch
-        wait("Moodle stands above the subjects", seconds: 20) { row.exists }
+        // The first tap can come before the app listens.
+        wait("Moodle stands above the subjects", seconds: 30) {
+            if !row.exists { app.buttons["Fächer"].firstMatch.tap() }
+            return row.waitForExistence(timeout: 3)
+        }
         picture("faecher")
         row.tap()
         let address = app.textFields["moodleadresse"]
