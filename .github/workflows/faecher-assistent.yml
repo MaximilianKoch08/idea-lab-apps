@@ -127,6 +127,7 @@ jobs:
         run: brew install xcodegen
       - name: Generate Xcode project
         run: xcodegen generate
+      # Signed for this Mac only: without any signature the simulator has no keychain.
       - name: Touch tests
         env:
           ONLY: ${{ inputs.scenes }}
@@ -137,7 +138,7 @@ jobs:
           DEVICE=$(xcrun simctl list devices available | grep -oE "iPad Pro 13-inch \(M[0-9]+\)" | head -1)
           echo "$DEVICE"
           xcodebuild test -project FaecherAssistent.xcodeproj -scheme FaecherAssistent -destination "platform=iOS Simulator,name=$DEVICE" \
-            -derivedDataPath build -resultBundlePath touch.xcresult ${ONE:+"-only-testing:FaecherUITests/TouchTests/$ONE"} CODE_SIGNING_ALLOWED=NO 2>&1 | tee touch.log \
+            -derivedDataPath build -resultBundlePath touch.xcresult ${ONE:+"-only-testing:FaecherUITests/TouchTests/$ONE"} CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 | tee touch.log \
             | grep -E "error:|Test Case .*(passed|failed)|Executed|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" touch.log
       - name: Pictures of failures, and of the iPad on its side

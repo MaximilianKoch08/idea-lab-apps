@@ -272,6 +272,20 @@ final class TouchTests: XCTestCase {
         wait("written on") { strokes() == 1 }
         app.buttons["Fertig"].firstMatch.tap()
 
+        // Closed and opened again: still logged in, and nothing is loaded twice.
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "-nurFaecher" || $0 == "Mathe,Elektro Technik,CAX" }
+        app.launch()
+        XCTAssertTrue(app.buttons["books.vertical"].firstMatch.waitForExistence(timeout: 30))
+        tab("books.vertical")
+        wait("the subjects again", seconds: 20) { row.exists }
+        row.tap()
+        app.buttons["Jetzt nach Neuem schauen"].tap()
+        wait("the login was kept", seconds: 30) { label("Alles ist auf dem neuesten Stand.") }
+        app.buttons["Fertig"].tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Mathe'")).firstMatch.tap()
+        app.buttons["Dateien"].firstMatch.tap()
+
         // The login ends, and there is news: a new sheet, and new versions of the two others.
         _ = server("end")
         _ = server("news")

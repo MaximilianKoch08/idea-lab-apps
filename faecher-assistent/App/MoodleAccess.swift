@@ -29,23 +29,30 @@ struct MoodleLogin: Codable {
 
     private static let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "de.maxkoch.faecher.moodle", kSecAttrAccount as String: "anmeldung"]
 
+    /// Should the keychain refuse, the login holds at least until the app is closed.
+    private static var last: MoodleLogin?
+
     static func load() -> MoodleLogin? {
         var q = query, out: CFTypeRef?
         q[kSecReturnData as String] = true
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return try? JSONDecoder().decode(MoodleLogin.self, from: d)
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return last }
+        return (try? JSONDecoder().decode(MoodleLogin.self, from: d)) ?? last
     }
 
     func save() {
         guard let d = try? JSONEncoder().encode(self) else { return }
         Self.remove()
+        Self.last = self
         var q = Self.query
         q[kSecValueData as String] = d
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         SecItemAdd(q as CFDictionary, nil)
     }
 
-    static func remove() { SecItemDelete(query as CFDictionary) }
+    static func remove() {
+        last = nil
+        SecItemDelete(query as CFDictionary)
+    }
 }
 
 /// Requests with the student's login. Nothing of it is written to the disk but the files themselves.
