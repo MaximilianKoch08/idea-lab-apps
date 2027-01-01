@@ -226,17 +226,15 @@ final class TouchTests: XCTestCase {
         app.activate()
         sleep(2)
         passkey.tap()
-        sleep(4)
+        wait("TUM goes on although the process was gone", seconds: 60) { second.exists }
         picture("t1-nach-prozess-weg")
-        XCTAssertTrue(second.exists, "TUM goes on although the process was gone")
         app.buttons["Von vorn anfangen"].firstMatch.tap()
         form()
         _ = server("kill")
         sleep(2)
         passkey.doubleTap()
-        sleep(4)
+        wait("and again", seconds: 60) { second.exists }
         picture("t2-vorn-doppelt")
-        XCTAssertTrue(second.exists)
         // And when it is cut off all the same: nothing to put back.
         app.buttons["Von vorn anfangen"].firstMatch.tap()
         form()

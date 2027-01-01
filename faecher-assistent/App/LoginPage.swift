@@ -55,33 +55,35 @@ private struct LoginScreen: View {
         }
     }
 
+    /// Not a ContentUnavailableView: that one takes all the room, and below it there is something to open.
     private func sorry(_ p: LoginBrowser.Problem) -> some View {
         ScrollView {
-            ContentUnavailableView {
+            VStack(spacing: 14) {
+                Image(systemName: p == .cutOff ? "person.badge.key" : "wifi.exclamationmark").font(.largeTitle).foregroundStyle(Palette.muted).accessibilityHidden(true)
                 switch p {
-                case .offline: Label("Das hat nicht geklappt", systemImage: "wifi.exclamationmark")
-                case .cutOff: Label("Die Anmeldung ist abgerissen", systemImage: "person.badge.key")
-                }
-            } description: {
-                switch p {
-                case .offline(let why): Text(why)
-                case .cutOff: Text("An deinem Passwort liegt es nicht: Die Anmeldeseite hat den Anfang der Anmeldung vergessen. Fang noch einmal von vorn an.")
-                }
-            } actions: {
-                switch p {
-                case .offline: Button("Noch einmal") { page.open() }.buttonStyle(.borderedProminent)
-                case .cutOff: Button("Von vorn anfangen") { page.restart() }.buttonStyle(.borderedProminent)
+                case .offline(let why):
+                    Text("Das hat nicht geklappt").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    Text(why).font(.subheadline).foregroundStyle(Palette.muted)
+                    Button("Noch einmal") { page.open() }.buttonStyle(.borderedProminent).padding(.top, 6)
+                case .cutOff:
+                    Text("Die Anmeldung ist abgerissen").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    Text("An deinem Passwort liegt es nicht: Die Anmeldeseite hat den Anfang der Anmeldung vergessen. Fang noch einmal von vorn an.").font(.subheadline).foregroundStyle(Palette.muted)
+                    Button("Von vorn anfangen") { page.restart() }.buttonStyle(.borderedProminent).padding(.top, 6)
+                    DisclosureGroup("Ablauf für die Fehlersuche") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(page.trace.text).font(.caption.monospaced()).textSelection(.enabled)
+                            Text("Nur Seiten und Uhrzeiten, keine Eingaben.").font(.caption).foregroundStyle(Palette.muted)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading).padding(.top, 8)
+                    }
+                    .font(.footnote).padding(.top, 20)
                 }
             }
-            if p == .cutOff {
-                DisclosureGroup("Ablauf für die Fehlersuche") {
-                    Text(page.trace.text).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
-                    Text("Nur Seiten und Uhrzeiten, keine Eingaben.").font(.caption).foregroundStyle(Palette.muted).frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .font(.footnote).padding(.horizontal, 24).padding(.bottom, 24)
-            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 480)
+            .padding(.horizontal, 24).padding(.vertical, 40)
+            .frame(maxWidth: .infinity)
         }
-        .defaultScrollAnchor(.center)
     }
 
     private struct WebPage: UIViewRepresentable {
@@ -168,10 +170,30 @@ final class LoginBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     private func putBack() async {
         guard !kept.isEmpty else { return }
+        let t0 = Date.now // NUR DIESER ZWEIG
         let there = Set(await cookieStore.allCookies().map(Self.key))
+        NSLog("MOODLELOG allCookies %.3f", Date.now.timeIntervalSince(t0)) // NUR DIESER ZWEIG
         let missing = kept.filter { !there.contains(Self.key($0)) && ($0.expiresDate ?? .distantFuture) > .now }
-        for c in missing { await cookieStore.setCookie(c) }
+        for c in missing {
+            await cookieStore.setCookie(c)
+            NSLog("MOODLELOG set %@ %.3f", String(c.name.prefix(20)), Date.now.timeIntervalSince(t0)) // NUR DIESER ZWEIG
+        }
         if !missing.isEmpty { trace.note("\(missing.count) Cookies fehlten, zurückgelegt") }
+    }
+
+    /// Whatever WebKit does: nobody's login waits longer than this.
+    private func putBackInTime() async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            var isOpen = true
+            func end(_ late: Bool) {
+                guard isOpen else { return }
+                isOpen = false
+                if late { trace.note("Cookies: keine Antwort") }
+                c.resume()
+            }
+            Task { await putBack(); end(false) }
+            Task { try? await Task.sleep(for: .seconds(4)); end(true) }
+        }
     }
 
     @objc private func willLeave() { Task { await keep(adding: true) } }
@@ -194,7 +216,7 @@ final class LoginBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         trace.note(LoginTrace.place(action.request.url, method: action.request.httpMethod))
         if sends {
             sending = action.request.url
-            await putBack()
+            await putBackInTime()
         }
         return .allow
     }
