@@ -37,6 +37,7 @@ struct PlanView: View {
     @Environment(Store.self) private var store
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.accessibilityReduceMotion) private var calm
+    @Environment(\.dynamicTypeSize) private var textSize
     let mode: PlanMode
     /// Any moment of the day or week on the screen.
     @Binding var date: Date
@@ -61,8 +62,13 @@ struct PlanView: View {
     var body: some View {
         let days = self.days, hours = Timetable.hours(days), hour = max(leastHour, min((room - 34) / CGFloat(hours.count), leastHour * 1.6))
         VStack(spacing: 0) {
-            navigation(days)
-            if mode == .day { weekStrip } else { dayNames(days) }
+            if mode == .day, let d = days.first {
+                dayPicker
+                dayTitle(d)
+            } else {
+                navigation(days)
+                dayNames(days)
+            }
             if days.contains(where: { !$0.wholeDay.isEmpty }) { wholeDayRow(days) }
             Rectangle().fill(Palette.rule).frame(height: 1)
             ScrollViewReader { proxy in
@@ -74,7 +80,7 @@ struct PlanView: View {
                                 guard !store.isReadOnly else { return }
                                 sheet = .new(day: d.date, minute: Timetable.start(forTap: minute, in: d))
                             }
-                            .overlay(alignment: .leading) { Rectangle().fill(Palette.rule).frame(width: 0.5) }
+                            .overlay(alignment: .leading) { columnLine }
                         }
                     }
                     .id(days.first?.date)
@@ -135,7 +141,7 @@ struct PlanView: View {
     private func navigation(_ days: [DayPlan]) -> some View {
         HStack(spacing: 0) {
             Button { step(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
-                .accessibilityLabel(mode == .day ? "Voriger Tag" : "Vorige Woche").keyboardShortcut(.leftArrow, modifiers: .command)
+                .accessibilityLabel("Vorige Woche").keyboardShortcut(.leftArrow, modifiers: .command)
             ViewThatFits(in: .horizontal) {
                 Text(title(days))
                 Text(title(days, short: true))
@@ -145,26 +151,91 @@ struct PlanView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(title(days)).accessibilityAddTraits(.isHeader)
             Button { step(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
-                .accessibilityLabel(mode == .day ? "Nächster Tag" : "Nächste Woche").keyboardShortcut(.rightArrow, modifiers: .command)
+                .accessibilityLabel("Nächste Woche").keyboardShortcut(.rightArrow, modifiers: .command)
             Spacer(minLength: 4)
-            let late = store.data.deadlines.filter { store.schedule.isOverdue($0, now: store.now) }.count
-            if late > 0, isCurrent {
-                Button(action: showList) {
-                    ViewThatFits(in: .horizontal) {
-                        Label("\(late) überfällig", systemImage: "exclamationmark.circle").fixedSize()
-                        Label("\(late)", systemImage: "exclamationmark.circle").fixedSize()
-                    }
-                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.alert).lineLimit(1).touchHeight()
-                }
-                .buttonStyle(.plain).padding(.trailing, 16).accessibilityLabel("\(late) überfällig")
-            }
-            if !isCurrent { Button("Heute") { go(to: store.now) }
-                .font(.subheadline.weight(.semibold)).touchHeight()
-                .padding(.trailing, 16)
-            }
+            reminders
         }
         .padding(.leading, 4)
     }
+
+    /// Right of the title: what is late, or the way back to today.
+    @ViewBuilder
+    private var reminders: some View {
+        let late = store.data.deadlines.filter { store.schedule.isOverdue($0, now: store.now) }.count
+        if late > 0, isCurrent {
+            Button(action: showList) {
+                ViewThatFits(in: .horizontal) {
+                    Label("\(late) überfällig", systemImage: "exclamationmark.circle").fixedSize()
+                    Label("\(late)", systemImage: "exclamationmark.circle").fixedSize()
+                }
+                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.alert).lineLimit(1).touchHeight()
+            }
+            .buttonStyle(.plain).padding(.trailing, 16).accessibilityLabel("\(late) überfällig")
+        }
+        if !isCurrent { Button("Heute") { go(to: store.now) }
+            .font(.subheadline.weight(.semibold)).touchHeight()
+            .padding(.trailing, 16)
+        }
+    }
+
+    // MARK: One day
+
+    /// The days of the week on a card of their own, to choose from. Without it they look like the columns of the week.
+    private var dayPicker: some View {
+        let arrows = !textSize.isAccessibilitySize
+        return HStack(spacing: 0) {
+            if arrows {
+                Button { step(-1) } label: { Image(systemName: "chevron.left").frame(width: 40, height: 44) }
+                    .accessibilityLabel("Voriger Tag").keyboardShortcut(.leftArrow, modifiers: .command)
+            }
+            weekStrip
+            if arrows {
+                Button { step(1) } label: { Image(systemName: "chevron.right").frame(width: 40, height: 44) }
+                    .accessibilityLabel("Nächster Tag").keyboardShortcut(.rightArrow, modifiers: .command)
+            }
+        }
+        .padding(.vertical, 4)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Palette.rule, lineWidth: 0.5))
+        .frame(maxWidth: 560)
+        .padding(.horizontal, 12).padding(.top, 8)
+    }
+
+    /// "Donnerstag, 10. Dezember", and what it holds.
+    private func dayTitle(_ d: DayPlan) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                ViewThatFits(in: .horizontal) {
+                    Text(title([d]))
+                    Text(title([d], short: true))
+                    Text(title([d], short: true)).minimumScaleFactor(0.6)
+                }
+                .font(.system(.title2, design: .serif).weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                Text(summary(d)).font(.subheadline).foregroundStyle(Palette.muted)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title([d]) + ", " + summary(d)).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
+            reminders
+        }
+        .padding(.leading, 16).padding(.top, 10).padding(.bottom, 8)
+    }
+
+    /// "Heute · 4 Stunden, 7:45–15:30 · 1 fällig"
+    private func summary(_ d: DayPlan) -> String {
+        let when = store.schedule.relativeLabel(for: d.date, now: store.now).replacingOccurrences(of: "seit", with: "vor")
+        let lessons = d.blocks.filter { $0.isLesson && !$0.isCancelled }
+        let due = d.wholeDay.filter { !$0.done }.count + d.blocks.reduce(0) { $0 + $1.due.filter { !$0.done }.count }
+        var parts = [when.prefix(1).uppercased() + when.dropFirst()]
+        if let first = lessons.map(\.start).min(), let last = lessons.map(\.end).max() {
+            parts.append((lessons.count == 1 ? "1 Stunde" : "\(lessons.count) Stunden") + ", \(Timetable.clock(first))–\(Timetable.clock(last))")
+        }
+        if due > 0 { parts.append(due == 1 ? "1 Termin" : "\(due) Termine") }
+        if parts.count == 1 { parts.append("nichts eingetragen") }
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: Titles
 
     private func title(_ days: [DayPlan], short: Bool = false) -> String {
         let de = Locale(identifier: "de_DE")
@@ -191,11 +262,17 @@ struct PlanView: View {
                     if days.contains(where: { $0.blocks.contains { $0.isOwnLesson } }), !store.isReadOnly { freeItems(d, days) }
                 } label: {
                     DayName(date: d.date, isToday: cal.isDate(d.date, inSameDayAs: store.now), isPicked: false, hasSomething: false, name: Self.shortDay(d.date, cal), day: cal.component(.day, from: d.date))
+                        .padding(.top, 4).padding(.bottom, 4)
                         .frame(maxWidth: .infinity).contentShape(Rectangle())
                 }
+                .overlay(alignment: .leading) { columnLine }
             }
         }
-        .padding(.bottom, 4)
+    }
+
+    /// Between the days of a week, from their names down to the last hour: the columns can be seen when nothing is in them.
+    private var columnLine: some View {
+        Rectangle().fill(mode == .week ? Palette.muted.opacity(0.35) : Palette.rule).frame(width: mode == .week ? 1 : 0.5)
     }
 
     /// Holidays and school trips: no lessons on one day or in the whole week. What comes from a calendar says so itself.
@@ -223,7 +300,6 @@ struct PlanView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 8).padding(.bottom, 4)
     }
 
     /// For the whole day, or due too late for an hour: "bis 23:59".
@@ -242,10 +318,12 @@ struct PlanView: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 2)
+                .padding(.horizontal, 2).padding(.bottom, 6)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .overlay(alignment: .leading) { if mode == .week { columnLine } }
             }
         }
-        .padding(.bottom, 6)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func hourNames(_ hours: Range<Int>, _ hour: CGFloat) -> some View {
@@ -368,6 +446,20 @@ private struct DayColumn: View {
                     .offset(x: 2 + CGFloat(b.column) * one, y: top + 1)
                 }
                 if calendar.isDate(plan.date, inSameDayAs: now) { nowLine }
+                if isOnly, plan.blocks.isEmpty {
+                    VStack(spacing: 4) {
+                        Text("Hier steht noch nichts").font(.headline).foregroundStyle(Palette.ink)
+                        Text("Tipp auf eine Uhrzeit, um eine Stunde oder einen Termin einzutragen.").font(.subheadline).foregroundStyle(Palette.muted)
+                    }
+                    .multilineTextAlignment(.center)
+                    .padding(18)
+                    .background(Palette.paper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .frame(width: g.size.width)
+                    .offset(y: hour * 2.2)
+                    // A tap goes to the hour behind it.
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
             }
         }
         .frame(height: height)

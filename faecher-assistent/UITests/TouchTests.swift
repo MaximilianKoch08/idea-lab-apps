@@ -184,6 +184,21 @@ final class TouchTests: XCTestCase {
         }
     }
 
+    /// The switch above the plan: one day is one column, a week has five, with and without a timetable.
+    func testDayAndWeekDiffer() {
+        for scene in ["deadlines", "leerwoche"] {
+            launch(scene)
+            let free = app.buttons.matching(NSPredicate(format: "label == 'Freie Zeit' OR label == 'Nichts eingetragen'"))
+            wait("the week has five columns (\(scene))", seconds: 20) { free.count == 5 && label("KW 50") }
+            app.buttons["Tag"].tap()
+            wait("the day has one and says which (\(scene))") { free.count == 1 && label("Donnerstag, 10. Dezember") && !label("KW 50") }
+            app.buttons["Nächster Tag"].tap()
+            wait("the next day (\(scene))") { free.count == 1 && label("Freitag, 11. Dezember, Morgen") }
+            app.buttons["Woche"].tap()
+            wait("and back to the week (\(scene))") { free.count == 5 && label("KW 50") }
+        }
+    }
+
     func testTimetable() {
         launch("deadlines")
         wait("the week has its lessons", seconds: 20) { label("Mathe LK, 7:45–9:15, Raum A 117") }

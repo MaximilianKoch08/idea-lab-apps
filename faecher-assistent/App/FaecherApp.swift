@@ -61,7 +61,7 @@ struct RootView: View {
     static func tab(for scene: String?) -> Tab {
         switch scene {
         case nil, "overview", "ticked", "selftest": return .overview
-        case "deadlines", "tag", "woche", "liste", "ohneplan", "stunde", "uni": return .deadlines
+        case "deadlines", "tag", "woche", "liste", "ohneplan", "leertag", "leerwoche", "stunde", "uni": return .deadlines
         case "alles", "verlauf", "fragen": return .questions
         default: return .subjects
         }
