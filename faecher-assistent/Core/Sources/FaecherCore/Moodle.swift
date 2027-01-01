@@ -16,12 +16,19 @@ public struct MoodleLink: Codable, Equatable, Sendable {
     public var isSetUp: Bool
     /// The calendar link for dates is fetched once: one the student took out again stays out.
     public var hasAskedForDates = false
+    /// A round was cut off (screen locked, no connection): it goes on as soon as the app is back.
+    public var unfinished: Round?
+    /// Subjects of courses Moodle no longer lists, in case they come back.
+    public var remembered: [Int: UUID] = [:]
+
+    /// Started by the student, or by the app itself: then only in Wi-Fi.
+    public enum Round: String, Codable, Sendable { case byHand, quiet }
 
     public init(root: String, courses: [MoodleCourse] = [], files: [MoodleFile] = [], lastSync: Date? = nil, needsLogin: Bool = false, isSetUp: Bool = false) {
         (self.root, self.courses, self.files, self.lastSync, self.needsLogin, self.isSetUp) = (root, courses, files, lastSync, needsLogin, isSetUp)
     }
 
-    enum CodingKeys: String, CodingKey { case root, courses, files, lastSync, needsLogin, isSetUp, hasAskedForDates }
+    enum CodingKeys: String, CodingKey { case root, courses, files, lastSync, needsLogin, isSetUp, hasAskedForDates, unfinished, remembered }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -32,12 +39,16 @@ public struct MoodleLink: Codable, Equatable, Sendable {
         needsLogin = (try? c.decodeIfPresent(Bool.self, forKey: .needsLogin)) ?? false
         isSetUp = (try? c.decodeIfPresent(Bool.self, forKey: .isSetUp)) ?? false
         hasAskedForDates = (try? c.decodeIfPresent(Bool.self, forKey: .hasAskedForDates)) ?? false
+        unfinished = try? c.decodeIfPresent(Round.self, forKey: .unfinished)
+        remembered = (try? c.decodeIfPresent([Int: UUID].self, forKey: .remembered)) ?? [:]
     }
 
     public var host: String { URL(string: root)?.host ?? root }
     public func course(_ id: Int) -> MoodleCourse? { courses.first { $0.id == id } }
     /// Courses whose files are taken.
     public var loaded: [MoodleCourse] { courses.filter { $0.subjectID != nil } }
+    /// Turned up after the start, and the student has not looked at them yet.
+    public var new: [MoodleCourse] { courses.filter { $0.isNew == true && $0.subjectID == nil } }
 }
 
 public struct MoodleCourse: Codable, Equatable, Identifiable, Sendable {
@@ -51,6 +62,11 @@ public struct MoodleCourse: Codable, Equatable, Identifiable, Sendable {
     public var subjectID: UUID?
     /// How `subjectID` was found, until the student has looked at it.
     public var hint: Hint?
+    /// Turned up after the start: nothing is loaded before the student says so, but this subject would fit.
+    public var isNew: Bool?
+    public var suggested: UUID?
+    /// Where its files went before the student chose "Nicht laden".
+    public var lastSubject: UUID?
 
     public enum Hint: String, Codable, Sendable { case name, model }
 
@@ -92,6 +108,8 @@ public struct MoodleFile: Codable, Equatable, Identifiable, Sendable {
         case tooBig
         /// Could not be loaded; tried again next time.
         case failed
+        /// A link or a book: opens in the browser only.
+        case link
     }
 
     /// Stays the same when the lecturer replaces the file: the activity, and the path for those that hold several files.
@@ -161,7 +179,7 @@ public protocol MoodleTransport: Sendable {
 }
 
 public enum MoodleProblem: Error, Equatable, Sendable {
-    case loggedOut, busy, offline, noMoodle, changed
+    case loggedOut, busy, offline, noMoodle, changed, full
 
     public var text: String {
         switch self {
@@ -169,6 +187,7 @@ public enum MoodleProblem: Error, Equatable, Sendable {
         case .busy: return "Moodle ist gerade überlastet oder wird gewartet. Versuch es später noch einmal."
         case .offline: return "Keine Verbindung zu Moodle. Bist du online?"
         case .noMoodle: return "Unter dieser Adresse antwortet kein Moodle."
+        case .full: return "Auf diesem Gerät ist kein Platz mehr. Schaff etwas Platz, dann lädt die App den Rest."
         case .changed: return "Dieses Moodle antwortet anders als erwartet. Die Kurse lassen sich hier nicht lesen."
         }
     }
@@ -230,7 +249,7 @@ public actor MoodleClient {
         return String(key)
     }
 
-    private func send(_ r: MoodleRequest) async throws -> MoodleResponse {
+    private func send(_ r: MoodleRequest, isLogin: Bool = false) async throws -> MoodleResponse {
         try await Task.sleep(for: pause)
         let a: MoodleResponse
         do { a = try await transport.send(r) } catch is CancellationError { throw CancellationError() } catch let p as MoodleProblem { throw p } catch { throw MoodleProblem.offline }
@@ -239,7 +258,7 @@ public actor MoodleClient {
         guard !isMine(a.url) else { return a }
         // Led to another server: its login page, when Moodle no longer knows the student, or a file kept elsewhere.
         a.file.map { try? FileManager.default.removeItem(at: $0) }
-        guard !r.url.path.hasSuffix("/my/") else { throw MoodleProblem.loggedOut }
+        guard !isLogin else { throw MoodleProblem.loggedOut }
         try await logIn()
         return MoodleResponse(url: r.url, status: 404)
     }
@@ -251,7 +270,7 @@ public actor MoodleClient {
 
     /// Checks that the login works.
     public func logIn() async throws {
-        let a = try await send(MoodleRequest(url: url("/my/")))
+        let a = try await send(MoodleRequest(url: url("/my/")), isLogin: true)
         guard let k = Self.sessionKey(in: a.html) else { throw a.html.contains("\"sesskey\"") ? MoodleProblem.loggedOut : MoodleProblem.noMoodle }
         key = k
     }
@@ -273,7 +292,8 @@ public actor MoodleClient {
         func load(_ which: String) async throws -> [JSONValue] {
             try await ask("core_course_get_enrolled_courses_by_timeline_classification", ["classification": .string(which), "limit": 0, "offset": 0, "sort": "fullname"])["courses"].array
         }
-        let running = Set(try await load("inprogress").compactMap { $0["id"].int })
+        // What begins soon counts too: many set up their courses before the semester starts.
+        let running = Set((try await load("inprogress") + load("future")).compactMap { $0["id"].int })
         return try await load("all").compactMap { c in
             guard let id = c["id"].int, let name = c["fullname"].string else { return nil }
             return MoodleCourse(id: id, name: HTMLText.plain(name), short: HTMLText.plain(c["shortname"].string ?? ""), isRunning: running.contains(id))
@@ -281,26 +301,45 @@ public actor MoodleClient {
     }
 
     private static let kinds: Set<String> = ["resource", "folder", "assign", "page", "publication"]
+    /// Shown to the student, but only a browser can open them.
+    private static let links: Set<String> = ["url", "book"]
 
-    /// Everything in a course that can hold files, in the order of the course.
-    public func modules(of course: Int) async throws -> [MoodleModule] {
+    public struct Contents: Equatable, Sendable {
+        /// Everything that can hold files, in the order of the course.
+        public var modules: [MoodleModule] = []
+        public var links: [MoodleModule] = []
+        /// The pages of the sections, with the activities on them.
+        var sections: [(url: URL, modules: [Int])] = []
+
+        public static func == (a: Contents, b: Contents) -> Bool { a.modules == b.modules && a.links == b.links && a.sections.map(\.url) == b.sections.map(\.url) }
+    }
+
+    public func contents(of course: Int) async throws -> Contents {
         do {
             guard let text = try await ask("core_courseformat_get_state", ["courseid": .int(course)]).string, let state = JSONValue.parse(Data(text.utf8)) else { throw MoodleProblem.changed }
             let order = Dictionary(state["section"].array.flatMap { $0["cmlist"].array.compactMap(\.int) }.enumerated().map { ($1, $0) }) { a, _ in a }
-            return state["cm"].array.compactMap { c -> MoodleModule? in
-                guard let id = c["id"].int, let kind = c["module"].string, Self.kinds.contains(kind), c["uservisible"].bool != false,
+            let all = state["cm"].array.compactMap { c -> MoodleModule? in
+                // A folder shown on the course page itself has no address here; `loose` finds its files.
+                guard let id = c["id"].int, let kind = c["module"].string, c["uservisible"].bool != false,
                       let u = c["url"].string.flatMap({ URL(string: HTMLText.decode($0)) }), isMine(u) else { return nil }
                 return MoodleModule(id: id, kind: kind, title: HTMLText.plain(c["name"].string ?? ""), url: u)
             }.sorted { (order[$0.id] ?? .max) < (order[$1.id] ?? .max) }
+            return Contents(modules: all.filter { Self.kinds.contains($0.kind) }, links: all.filter { Self.links.contains($0.kind) }, sections: state["section"].array.compactMap { s in
+                guard let u = s["sectionurl"].string.flatMap({ URL(string: HTMLText.decode($0)) }), isMine(u), (s["number"].int ?? s["section"].int ?? 0) > 0, s["visible"].bool != false else { return nil }
+                return (u, s["cmlist"].array.compactMap(\.int))
+            })
         } catch MoodleProblem.changed {
             // Before Moodle 4 there is no such answer: the page of the course has the links.
-            return Self.modules(in: try await send(MoodleRequest(url: url("/course/view.php?id=\(course)"))).html, root: root)
+            return Contents(modules: Self.modules(in: try await send(MoodleRequest(url: url("/course/view.php?id=\(course)"))).html, root: root))
         }
     }
 
     static func modules(in html: String, root: String) -> [MoodleModule] {
         var seen = Set<Int>(), out: [MoodleModule] = []
-        for m in html.matches(of: #/(?s)<a\b[^>]*href="([^"]*\/mod\/(resource|folder|assign|page|publication)\/view\.php\?id=(\d+))[^"]*"[^>]*>(.*?)<\/a>/#) {
+        // Link by link: one search over a page of two megabytes takes minutes.
+        for piece in html.components(separatedBy: "<a ").dropFirst() {
+            let end = piece.range(of: "</a>")?.lowerBound ?? piece.index(piece.startIndex, offsetBy: 2000, limitedBy: piece.endIndex) ?? piece.endIndex
+            guard let m = piece[..<end].firstMatch(of: #/(?s)^[^>]*href="([^"]*\/mod\/(resource|folder|assign|page|publication)\/view\.php\?id=(\d+))[^"]*"[^>]*>(.*)/#) else { continue }
             guard let id = Int(m.3), seen.insert(id).inserted, let u = URL(string: HTMLText.decode(String(m.1))), u.absoluteString.hasPrefix(root) else { continue }
             // Hidden words for screen readers: "Blatt 1 Datei".
             let title = HTMLText.plain(String(m.4).replacing(#/(?s)<span class="accesshide[^"]*"[^>]*>.*?<\/span>/#, with: ""))
@@ -312,10 +351,21 @@ public actor MoodleClient {
     /// Only this Moodle gets the student's login.
     private func isMine(_ u: URL) -> Bool { u.host?.lowercased() == URL(string: root)?.host?.lowercased() }
 
-    /// Files linked in the texts of the course page itself.
-    public func loose(in course: Int) async throws -> [MoodleOffer] {
-        let html = try await send(MoodleRequest(url: url("/course/view.php?id=\(course)"))).html
-        return Self.links(in: html, id: "c\(course)").filter { isMine($0.url) && !MoodleKind.isPicture($0.name) && ($0.id.contains("/section/") || $0.id.contains("/intro/")) }
+    /// Files on the course page itself: in its texts, and in folders that are shown there. Some courses have a page for each
+    /// section; those are read too, unless the round should be short.
+    public func loose(in course: Int, _ c: Contents, withSections: Bool) async throws -> [MoodleOffer] {
+        let first = try await send(MoodleRequest(url: url("/course/view.php?id=\(course)"))).html
+        var pages = [first]
+        let isSplit = c.sections.contains { s in !s.modules.isEmpty && !s.modules.contains { first.contains("module-\($0)\"") } }
+        if isSplit, withSections { for s in c.sections { pages.append(try await send(MoodleRequest(url: s.url)).html) } }
+        var seen = Set<String>()
+        return pages.flatMap { Self.links(in: $0, id: "c\(course)", withContext: true) }.filter {
+            isMine($0.url) && !MoodleKind.isPicture($0.name) && ($0.id.contains("/section/") || $0.id.contains("/intro/") || $0.id.contains("/mod_folder/content/")) && seen.insert($0.id).inserted
+        }.map { o in
+            var o = o
+            if o.title.filter(\.isLetter).count < 3 { o.title = "Datei " + o.title }
+            return o
+        }
     }
 
     /// The files behind an activity. For a single file Moodle leads straight to it, and only its description is fetched.
@@ -330,8 +380,10 @@ public actor MoodleClient {
             let page = try await send(MoodleRequest(url: direct)).html
             return Self.links(in: page, id: "m\(m.id)").filter { isMine($0.url) && $0.id.contains("/content/") }.prefix(1).map { (MoodleOffer(id: "m\(m.id)", name: $0.name, title: m.title, url: $0.url), nil) }
         }
-        let html = try await send(MoodleRequest(url: m.url)).html
-        return Self.links(in: html, id: "m\(m.id)").filter { l in
+        let page = try await send(MoodleRequest(url: m.url))
+        // Sent back to the course page: a folder that is shown there.
+        guard !page.url.path.contains("/course/") else { return [] }
+        let found = Self.links(in: page.html, id: "m\(m.id)").filter { l in
             guard isMine(l.url) else { return false }
             // Pictures in a text are decoration. What students handed in and got back is not teaching material.
             switch m.kind {
@@ -340,10 +392,13 @@ public actor MoodleClient {
             case "assign": return l.id.contains(#/\/(introattachment|activityattachment)\//#) || l.id.contains("/intro/") && !MoodleKind.isPicture(l.name)
             default: return l.id.contains("/mod_publication/")
             }
-        }.map { l in
-            // "01.pdf" says nothing without its folder.
-            let stem = (l.name as NSString).deletingPathExtension
-            return (MoodleOffer(id: l.id, name: l.name, title: stem.filter(\.isLetter).count < 3 ? m.title + " " + stem : HTMLText.plain(stem), url: l.url), nil)
+        }
+        let same = Dictionary(grouping: found, by: \.name)
+        return found.map { l in
+            // "01.pdf" says nothing without its folder, and "Aufgaben.pdf" in each of five folders needs the folder's name.
+            let stem = HTMLText.plain((l.name as NSString).deletingPathExtension), path = l.id.components(separatedBy: "/"), folder = path.count > 4 ? path[path.count - 2] : ""
+            let title = stem.filter(\.isLetter).count < 3 ? m.title + " " + stem : stem
+            return (MoodleOffer(id: l.id, name: l.name, title: same[l.name]!.count > 1 && !folder.isEmpty ? "\(title) (\(folder))" : title, url: l.url), nil)
         }
     }
 
@@ -376,8 +431,9 @@ public actor MoodleClient {
 
     // MARK: Links
 
-    /// Every stored file a page links to. The id leaves out the number that changes with each new version.
-    static func links(in html: String, id: String) -> [MoodleOffer] {
+    /// Every stored file a page links to. The id leaves out the number that changes with each new version. On a page with
+    /// several folders the number of the folder belongs to it (`withContext`).
+    static func links(in html: String, id: String, withContext: Bool = false) -> [MoodleOffer] {
         var seen = Set<String>(), out: [MoodleOffer] = []
         for m in html.matches(of: #/(?:href|src|data)="([^"]*pluginfile\.php[^"]*)"/#) {
             guard let raw = URL(string: HTMLText.decode(String(m.1))) else { continue }
@@ -385,7 +441,8 @@ public actor MoodleClient {
             // /pluginfile.php/<context>/<component>/<area>/<version>/folder/name.pdf
             let parts = u.path.components(separatedBy: "pluginfile.php/").last?.components(separatedBy: "/") ?? []
             guard parts.count >= 4, let name = parts.last, !name.isEmpty else { continue }
-            let key = id + "/" + (parts[1...2] + parts[3...].drop { !$0.isEmpty && $0.allSatisfy(\.isNumber) }).joined(separator: "/")
+            let isVersion = parts[2] == "content" && parts.count > 4 && parts[3].allSatisfy(\.isNumber)
+            let key = ([id] + (withContext ? [parts[0]] : []) + parts[1...2] + parts.dropFirst(isVersion ? 4 : 3)).joined(separator: "/")
             if seen.insert(key).inserted { out.append(MoodleOffer(id: key, name: name, title: (name as NSString).deletingPathExtension, url: u)) }
         }
         return out

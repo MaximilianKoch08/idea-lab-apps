@@ -37,6 +37,8 @@ enum ScreenshotScenes {
             }
             for (i, name) in ["Aufzeichnung_01.mp4", "Matlab.zip"].enumerated() { store.data.settle(MoodleFile(id: "x\(i)", course: 1, name: name, title: name, url: "u", state: .otherKind, checked: store.now)) }
             store.moodleMessage = "5 neue Dateien."
+            store.data.settle(MoodleFile(id: "l1", course: 1, name: "Forum auf Sync+Share", title: "Forum", url: "https://www.moodle.tum.de/mod/url/view.php?id=1", state: .link, checked: store.now))
+            store.data.takeCourses((store.data.moodle?.courses ?? []) + [MoodleCourse(id: 9, name: "Experimentalphysik für MSE", short: "PH W26")], now: store.now)
         }
         store.showsMoodle = true
     }

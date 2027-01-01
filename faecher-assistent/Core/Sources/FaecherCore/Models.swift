@@ -148,6 +148,8 @@ public struct Note: Codable, Hashable, Identifiable, Sendable {
     public var notebook: Notebook?
     /// It came from this Moodle course. Since version 9.
     public var moodleCourse: Int?
+    /// And is this file there (`MoodleFile.id`).
+    public var moodleFile: String?
 
     public init(id: UUID = UUID(), subjectID: UUID, title: String, body: String, addedAt: Date = Date(),
                 source: NoteSource? = nil, pageCount: Int? = nil, pageStarts: [Int]? = nil, format: TextFormat? = nil) {

@@ -49,6 +49,7 @@ struct OverviewView: View {
                             .padding(.top, 20)
                     } else if wide {
                         summary.padding(.top, 6)
+                        MoodleNotice()
                         GradeBadge(open: openSubjects)
                         HStack(alignment: .top, spacing: 28) {
                             VStack(alignment: .leading, spacing: 0) { feed }
@@ -58,6 +59,7 @@ struct OverviewView: View {
                         }
                     } else {
                         summary.padding(.top, 6)
+                        MoodleNotice()
                         GradeBadge(open: openSubjects)
                         feed
                     }

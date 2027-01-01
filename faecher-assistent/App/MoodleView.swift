@@ -21,8 +21,13 @@ struct MoodleView: View {
             .background(Palette.paper)
             .navigationTitle("Moodle")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+            // "Fertig" above courses that still wait for "laden" would read like a yes.
+            .toolbar {
+                if store.moodle?.isSetUp == true { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+                else { ToolbarItem(placement: .cancellationAction) { Button(store.moodle == nil ? "Schließen" : "Später") { dismiss() } } }
+            }
         }
+        .onDisappear { store.sawNewCourses() }
         .sheet(item: $login) { page in
             MoodleLoginView(root: page.root) { found in
                 login = nil
@@ -65,7 +70,8 @@ struct MoodleView: View {
             Section("So geht es") {
                 point("person.badge.key", "Du meldest dich auf der Seite deiner Schule oder Uni an. Dein Passwort bekommt die App nicht, sie merkt sich nur die Anmeldung, auf diesem Gerät.")
                 point("books.vertical", "Zu jedem Kurs schlägt die App eines deiner Fächer vor. Du kannst es ändern.")
-                point("arrow.down.doc", "Skripte, Blätter und Folien kommen in die Dateien des Fachs, Abgaben in die Termine. Neues holt die App von selbst.")
+                point("arrow.down.doc", "Skripte, Blätter und Folien kommen in die Dateien des Fachs, Abgaben in die Termine. Neues holt die App von selbst, solange Moodle dich angemeldet lässt.")
+                if let strong = store.strongModel { point("sparkles", "Sagt ein Kursname nichts, fragt die App \(strong.model.name), zu welchem Fach er passt. Es bekommt nur die Namen der Kurse und Fächer.") }
                 point("hand.raised", "Die Unterlagen gehören deinen Lehrenden: nur für dich, nicht zum Weitergeben.")
             }
         }
@@ -92,6 +98,9 @@ struct MoodleView: View {
             if link.isSetUp || link.needsLogin { status(link) }
             Section {
                 ForEach(running) { CourseRow(course: $0) }
+                if store.isSuggesting {
+                    HStack(spacing: 10) { ProgressView().controlSize(.small); Text("Die KI sieht sich die übrigen Kurse an …").font(.footnote).foregroundStyle(Palette.muted) }
+                }
                 if running.isEmpty { Text("In diesem Halbjahr bist du in keinem Kurs.").font(.subheadline).foregroundStyle(Palette.muted) }
             } header: {
                 Text("Welcher Kurs gehört zu welchem Fach?")
@@ -101,7 +110,7 @@ struct MoodleView: View {
             .listRowBackground(Palette.card)
             if !older.isEmpty {
                 Section {
-                    DisclosureGroup("Ältere Kurse (\(older.count))") { ForEach(older) { CourseRow(course: $0) } }
+                    DisclosureGroup("Andere Kurse (\(older.count))") { ForEach(older) { CourseRow(course: $0) } }
                 }
                 .listRowBackground(Palette.card)
             }
@@ -111,16 +120,19 @@ struct MoodleView: View {
                     NavigationLink { LeftOutView(files: left) } label: {
                         HStack { Text("Nicht geladen"); Spacer(); Text("\(left.count)").foregroundStyle(Palette.muted).monospacedDigit() }
                     }
-                } footer: { Text("Videos, Archive und sehr große Dateien bleiben in Moodle.") }
+                } footer: { Text("Videos, Links, Archive und sehr große Dateien bleiben in Moodle.") }
                     .listRowBackground(Palette.card)
             }
             Section {
                 Button("Moodle trennen", role: .destructive) { isDisconnecting = true }
                     .disabled(store.isReadOnly)
                     .confirmationDialog("Moodle trennen?", isPresented: $isDisconnecting, titleVisibility: .visible) {
-                        Button("Trennen", role: .destructive) { store.disconnectMoodle() }
+                        Button("Trennen", role: .destructive) { store.disconnectMoodle(withDates: false) }
+                        if store.hasMoodleDates { Button("Trennen, auch ohne Termine", role: .destructive) { store.disconnectMoodle(withDates: true) } }
                         Button("Abbrechen", role: .cancel) {}
-                    } message: { Text("Die geladenen Dateien bleiben. Neue kommen nicht mehr, und die App vergisst deine Anmeldung.") }
+                    } message: {
+                        Text("Die geladenen Dateien bleiben. Neue kommen nicht mehr, und die App vergisst deine Anmeldung." + (store.hasMoodleDates ? " Abgaben kommen über einen eigenen Link weiter, außer du nimmst sie mit heraus." : ""))
+                    }
             } footer: {
                 Text("\(link.host). Moodle zählt das Laden als Aufruf der Seiten, wie im Browser.")
             }
@@ -159,15 +171,16 @@ struct MoodleView: View {
                     Text("Du kannst schon weiterarbeiten. Unterbrichst du, geht es später dort weiter.").font(.footnote).foregroundStyle(Palette.muted)
                 }
                 .accessibilityElement(children: .combine)
-                Button("Anhalten") { store.stopMoodle() }
+                Button("Anhalten") { store.pauseMoodle() }
             } else {
-                Button("Jetzt nach Neuem schauen") { store.loadMoodle() }
+                if link.unfinished != nil { Text("Noch nicht alles geladen").font(.headline).foregroundStyle(Palette.ink) }
+                Button(link.unfinished != nil ? "Weiter laden" : "Jetzt nach Neuem schauen") { store.loadMoodle() }
             }
             if let m = store.moodleMessage { Text(m).font(.subheadline).foregroundStyle(Palette.ink) }
             if let problem { Text(problem).font(.footnote).foregroundStyle(Palette.alert) }
         } footer: {
             if let last = link.lastSync, !link.needsLogin {
-                Text("Zuletzt \(AutoRefresh.agoLabel(last, now: store.now, schedule: store.schedule)). Von selbst schaut die App etwa alle 6 Stunden nach, wenn du sie öffnest und im WLAN bist.")
+                Text("Zuletzt \(AutoRefresh.agoLabel(last, now: store.now, schedule: store.schedule)). Von selbst schaut die App etwa alle 6 Stunden nach, wenn du sie öffnest, im WLAN und solange Moodle dich angemeldet lässt.")
             }
         }
         .listRowBackground(Palette.card)
@@ -206,6 +219,9 @@ private struct CourseRow: View {
                 .accessibilityLabel("Fach für \(course.name): \(subject?.name ?? "nicht laden")")
                 Spacer(minLength: 4)
                 if files > 0 { Text(files == 1 ? "1 Datei" : "\(files) Dateien").font(.footnote).foregroundStyle(Palette.muted).monospacedDigit() }
+                else if let s = store.data.subject(course.suggested), subject == nil {
+                    Button("Zu \(s.name)") { store.assignCourse(course.id, to: s.id) }.buttonStyle(.bordered).controlSize(.small).lineLimit(1).accessibilityLabel("\(course.name) zu \(s.name)")
+                } else if course.isNew == true { Text("Neu").font(.footnote.weight(.semibold)).foregroundStyle(Palette.accent) }
                 else if course.hint == .model { Text("Von der KI vorgeschlagen").font(.footnote).foregroundStyle(Palette.muted) }
             }
         }
@@ -222,6 +238,7 @@ private struct LeftOutView: View {
         List {
             group("Zu groß", .tooBig, "Über \(MoodleKind.maxSize / 1_000_000) MB.")
             group("Ging nicht", .failed, "Die App versucht es beim nächsten Mal wieder.")
+            group("Links und Bücher", .link, "Sie öffnen sich im Browser. Dort musst du vielleicht noch angemeldet sein.")
             group("Videos, Archive und anderes", .otherKind, "Damit kann die App nichts anfangen.")
         }
         .scrollContentBackground(.hidden)
@@ -237,7 +254,8 @@ private struct LeftOutView: View {
             Section {
                 ForEach(these) { f in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(f.name).font(.subheadline).foregroundStyle(Palette.ink)
+                        if state == .link, let u = URL(string: f.url) { Link(f.name, destination: u).font(.subheadline) }
+                        else { Text(f.name).font(.subheadline).foregroundStyle(Palette.ink) }
                         Text(store.data.moodle?.course(f.course)?.name ?? "").font(.caption).foregroundStyle(Palette.muted)
                     }
                     .accessibilityElement(children: .combine)
@@ -276,8 +294,33 @@ struct MoodleRow: View {
         if link.needsLogin { return "Abgemeldet. Tipp hier, um dich neu anzumelden." }
         if let p = store.moodleProgress { return p.total > 0 ? "Lädt … \(p.done) von \(p.total)" : "Schaut nach Neuem …" }
         if !link.isSetUp { return "Noch nicht fertig: Kurse zuordnen" }
+        if !link.new.isEmpty { return link.new.count == 1 ? "1 neuer Kurs: Gehört er zu einem Fach?" : "\(link.new.count) neue Kurse: Zu welchen Fächern?" }
+        if link.unfinished != nil { return "Noch nicht alles geladen" }
         if let m = store.moodleMessage { return m }
         return link.lastSync.map { "Zuletzt \(AutoRefresh.agoLabel($0, now: store.now, schedule: store.schedule))" } ?? "Verbunden"
+    }
+}
+
+/// On the overview, only when the login has ended.
+struct MoodleNotice: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        if store.moodle?.needsLogin == true {
+            Button { store.showsMoodle = true } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "person.badge.key").foregroundStyle(Palette.accent)
+                    Text("Moodle hat dich abgemeldet. Neu anmelden").font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                }
+                .padding(.horizontal, 14)
+                .touchHeight()
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 12)
+        }
     }
 }
 
@@ -287,7 +330,26 @@ struct MoodleRow: View {
 struct MoodleLoginView: View {
     let root: String
     let done: (MoodleLogin?) -> Void
-    @State private var page = LoginBrowser()
+    /// Made once, not with every redraw of the view behind.
+    @State private var browser: LoginBrowser?
+
+    var body: some View {
+        Group { if let browser { LoginScreen(page: browser, root: root, done: done) } else { Palette.paper } }
+            .interactiveDismissDisabled()
+            .onAppear {
+                guard browser == nil else { return }
+                let b = LoginBrowser()
+                b.onLogin = { done($0) }
+                b.open(root)
+                browser = b
+            }
+    }
+}
+
+private struct LoginScreen: View {
+    let page: LoginBrowser
+    let root: String
+    let done: (MoodleLogin?) -> Void
 
     var body: some View {
         NavigationStack {
@@ -312,11 +374,6 @@ struct MoodleLoginView: View {
                     }
                     ToolbarItem(placement: .primaryAction) { Button { page.view.reload() } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Neu laden") }
                 }
-        }
-        .interactiveDismissDisabled()
-        .onAppear {
-            page.onLogin = { done($0) }
-            page.open(root)
         }
     }
 

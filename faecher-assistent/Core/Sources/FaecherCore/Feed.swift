@@ -192,6 +192,8 @@ public struct AppData: Codable, Equatable, Sendable {
         guard var link = moodle else { return }
         let courses = Set(link.courses.filter { $0.subjectID == subject }.map(\.id)), left = Set(notes.map(\.id) + trash.map(\.note.id))
         for i in link.courses.indices where courses.contains(link.courses[i].id) { (link.courses[i].subjectID, link.courses[i].hint) = (nil, nil) }
+        for i in link.courses.indices where link.courses[i].lastSubject == subject { link.courses[i].lastSubject = nil }
+        link.remembered = link.remembered.filter { $0.value != subject }
         link.files.removeAll { courses.contains($0.course) && $0.note.map { !left.contains($0) } ?? true }
         moodle = link
     }

@@ -137,7 +137,8 @@ extension Store {
             data.takeCourses(fresh, now: now)
             data.moodle?.needsLogin = false
             save()
-            if data.moodle?.isSetUp == true { loadMoodle() } else { await suggestSubjects() }
+            // The list is there; what a model thinks of the rest follows.
+            if data.moodle?.isSetUp == true { loadMoodle() } else { Task { await suggestSubjects() } }
             return nil
         } catch {
             return (error as? MoodleProblem ?? .offline).text
@@ -153,14 +154,20 @@ extension Store {
             for c in open where c.plainName.count <= 60 { newSubject(for: c.id) }
             return
         }
-        var found: [Int: UUID] = [:]
-        if fixedNow == nil {
-            if let m = strongModel {
-                let r = await CourseMatcher.ask(m.model, key: m.key, transport: NetworkTransport(), courses: open, subjects: subjects)
-                spent(r.dollars)
-                found = r.found
-            } else if answerMode.usesModel { found = await AppleModel.matchCourses(open, subjects) }
+        guard fixedNow == nil, answerMode.usesModel || strongModel != nil else { return }
+        isSuggesting = true
+        defer { isSuggesting = false }
+        let strong = strongModel
+        let asking = Task { @MainActor () -> [Int: UUID] in
+            guard let strong else { return await AppleModel.matchCourses(open, subjects) }
+            let r = await CourseMatcher.ask(strong.model, key: strong.key, transport: NetworkTransport(), courses: open, subjects: subjects)
+            spent(r.dollars)
+            return r.found
         }
+        // Nobody waits longer than this for a suggestion.
+        let end = Task { try? await Task.sleep(for: .seconds(25)); asking.cancel() }
+        let found = await asking.value
+        end.cancel()
         // The student may have chosen meanwhile.
         for (c, s) in found where data.moodle?.course(c)?.subjectID == nil && data.subject(s) != nil { data.assignCourse(c, to: s, hint: .model) }
         save()
@@ -185,6 +192,7 @@ extension Store {
     func setUpMoodle() {
         guard data.moodle != nil, !isReadOnly else { return }
         for i in data.moodle!.courses.indices { data.moodle!.courses[i].hint = nil }
+        data.sawNewCourses()
         data.moodle?.isSetUp = true
         save()
         loadMoodle()
@@ -200,6 +208,13 @@ extension Store {
         }
         moodleMessage = nil
         moodleProgress = MoodleSync.Progress(course: "", done: 0, total: 0)
+        data.moodle?.unfinished = quietly && link.unfinished != .byHand ? .quiet : .byHand
+        save()
+        // Several minutes for a whole semester: the screen stays on while somebody waits for it.
+        if !quietly {
+            UIApplication.shared.isIdleTimerDisabled = true
+            lastMoodleByHand = now
+        }
         moodleTask = Task { @MainActor in
             repeat {
                 moodleAgain = false
@@ -207,10 +222,19 @@ extension Store {
             } while moodleAgain && !Task.isCancelled && data.moodle?.needsLogin != true
             moodleProgress = nil
             moodleTask = nil
+            UIApplication.shared.isIdleTimerDisabled = false
         }
     }
 
-    func stopMoodle() { moodleTask?.cancel() }
+    private func stopMoodle() { moodleTask?.cancel() }
+
+    /// "Anhalten": the rest comes with the next round, not at once.
+    func pauseMoodle() {
+        data.moodle?.unfinished = nil
+        stopMoodle()
+        moodleMessage = "Angehalten. Den Rest lädt die App beim nächsten Mal."
+        save()
+    }
 
     private func moodleRound(_ login: MoodleLogin, quietly: Bool) async {
         let net = MoodleNetwork(login, quietly: quietly), client = MoodleClient(root: login.root, transport: net)
@@ -224,26 +248,32 @@ extension Store {
             let fresh = try await client.courses()
             if !fresh.isEmpty { data.takeCourses(fresh, now: now) }
             if data.moodle?.hasAskedForDates == false {
-                data.moodle?.hasAskedForDates = true
-                if data.calendarURL == nil, let link = try? await client.calendarLink() { await importCalendar(from: link, feed: .first, quietly: true) }
+                do {
+                    let link = data.calendarURL == nil ? try await client.calendarLink() : nil
+                    data.moodle?.hasAskedForDates = true
+                    if let link { await importCalendar(from: link, feed: .first, quietly: true) }
+                } catch let p as MoodleProblem where p != .loggedOut {}   // tried again next time
             }
             let sync = MoodleSync(client: client, now: Date(), isThorough: !quietly,
+                                  isWanted: { [weak self] id in await self?.data.moodle?.course(id)?.subjectID != nil },
                                   keep: { [weak self] f, old, url in await self?.keepMoodleFile(f, old: old, at: url) ?? .failed },
                                   settle: { [weak self] f in await self?.settleMoodleFile(f) },
                                   onProgress: { [weak self] p in await self?.showMoodle(p) })
             let r = try await sync.run(data.moodle?.loaded ?? [], known: data.moodle?.files ?? [])
             data.moodle?.lastSync = Date()
             data.moodle?.needsLogin = false
+            data.moodle?.unfinished = nil
             net.current.save()
             if !quietly || r.new + r.changed > 0 { moodleMessage = Self.summary(r) }
-            saveNow()
+            dataChanged = true
+            saveSoon()
         } catch {
             if let p = error as? MoodleProblem {
                 if p == .loggedOut { data.moodle?.needsLogin = true }
-                if !quietly { moodleMessage = p.text }
+                if !quietly || p == .full { moodleMessage = p.text }
             }
             dataChanged = true
-            saveNow()
+            saveSoon()
         }
     }
 
@@ -269,6 +299,8 @@ extension Store {
         let before = old?.note.flatMap { note($0) }
         // Deleted by the student: a new version is not wanted either.
         if let id = old?.note, before == nil { return .unwanted(id) }
+        // Loaded already, but the app was closed before that was noted.
+        if old?.note == nil, let n = data.notes.first(where: { $0.moodleFile == f.id }) { return .note(n.id) }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         // Only the ending matters here; a name from the network is no path.
@@ -277,28 +309,42 @@ extension Store {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: url, to: named)
         } catch { return .failed }
-        let canReplace = before.map(isUntouched) ?? true
         isAddingMany = true
         defer { isAddingMany = false }
-        let title = before.map { canReplace ? $0.title : "\($0.title) (neu vom \(dayLabel))" } ?? f.title
-        guard case let .added(n) = await addFile(named, subject: before?.subjectID ?? subject, title: title, course: f.course) else { return .failed }
-        if let before {
-            if !before.isReadByAssistant { setReadByAssistant(n.id, false) }
-            if canReplace { deleteNote(before.id) }
+        guard case let .added(n) = await addFile(named, subject: before?.subjectID ?? subject, title: before?.title ?? f.title, course: f.course),
+              let new = data.notes.firstIndex(where: { $0.id == n.id }) else {
+            let room = try? URL.applicationSupportDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+            return (room ?? .max) < Int64(max(f.size * 2, 50_000_000)) ? .full : .failed
         }
+        data.notes[new].moodleFile = f.id
+        if let before {
+            if !before.isReadByAssistant { data.notes[new].readByAssistant = false }
+            // Looked at only now: while the new file was coming in, the old one may have been opened or written on.
+            if let now = note(before.id), isUntouched(now) { data.trashNote(before.id, at: self.now) } else { data.notes[new].title = "\(before.title) (neu vom \(dayLabel))" }
+        }
+        // In one step with the file, so none can come twice.
+        var f = f
+        f.note = n.id
+        data.settle(f)
+        dataChanged = true
         return .note(n.id)
     }
 
-    /// Nothing of the student's is in it: no stroke, no word, no picture.
+    /// Nothing of the student's is in it: no stroke, no word, no picture, no question, and it is not open.
     private func isUntouched(_ n: Note) -> Bool {
         guard n.editedAt == nil else { return false }
         openCanvases.allObjects.forEach { $0.flush() }
-        return openNote?.id != n.id && (n.notebook?.pages ?? []).allSatisfy { $0.texts.isEmpty && $0.pictures.isEmpty && ink.weight(page: $0.id, note: n.id) == 0 }
+        guard openNote?.id != n.id, !filesOnDesk.contains(n.id), !data.messages.contains(where: { $0.file == n.id }) else { return false }
+        return (n.notebook?.pages ?? []).allSatisfy { $0.texts.isEmpty && $0.pictures.isEmpty && ink.weight(page: $0.id, note: n.id) == 0 }
     }
 
     /// When the app opens or comes back: at most every 6 hours.
     func refreshMoodleIfDue() {
-        guard fixedNow == nil, let link = moodle, link.isSetUp, !link.needsLogin, AutoRefresh.isDue(hasLink: true, lastSuccess: link.lastSync, lastAttempt: lastMoodleAttempt, now: now) else { return }
+        guard fixedNow == nil, let link = moodle, link.isSetUp, !link.needsLogin else { return }
+        // Cut off by a locked screen or a lost connection: goes on at once, the way it was started.
+        // Hours later that could cost mobile data nobody expects: then only in Wi-Fi.
+        if let cut = link.unfinished, moodleTask == nil { return loadMoodle(quietly: cut == .quiet || now.timeIntervalSince(lastMoodleByHand ?? .distantPast) > 1800) }
+        guard AutoRefresh.isDue(hasLink: true, lastSuccess: link.lastSync, lastAttempt: lastMoodleAttempt, now: now) else { return }
         lastMoodleAttempt = now
         loadMoodle(quietly: true)
     }
@@ -313,16 +359,28 @@ extension Store {
     }
 
     /// The login and the courses go; the files stay, and so does the knowledge of which there are.
-    func disconnectMoodle() {
+    func disconnectMoodle(withDates: Bool) {
         guard !isReadOnly else { return }
+        if withDates { removeCalendar(.first) }
         stopMoodle()
         MoodleLogin.remove()
         data.moodle?.courses = []
         data.moodle?.isSetUp = false
         data.moodle?.needsLogin = false
+        data.moodle?.unfinished = nil
+        data.moodle?.hasAskedForDates = false
         moodleMessage = nil
         save()
         WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
+    }
+
+    /// The dates come through a link of this Moodle.
+    var hasMoodleDates: Bool { data.calendarURL.flatMap { URL(string: $0)?.host?.lowercased() }.map { $0 == data.moodle?.host.lowercased() } ?? false }
+
+    func sawNewCourses() {
+        guard data.moodle?.new.isEmpty == false, !isReadOnly else { return }
+        data.sawNewCourses()
+        save()
     }
 
     func moodleFiles(_ course: Int) -> Int {

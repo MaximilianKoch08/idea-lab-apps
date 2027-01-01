@@ -95,10 +95,15 @@ final class Store {
     var isFindingCourses = false
     /// The Moodle sheet, opened from several places.
     var showsMoodle = false
+    /// A model is being asked about courses the app does not recognise.
+    var isSuggesting = false
+    /// Files that are open right now: a new version from Moodle never takes the page away.
+    @ObservationIgnored var filesOnDesk: Set<UUID> = []
     /// Courses were chosen while others were being loaded.
     @ObservationIgnored var moodleAgain = false
     @ObservationIgnored var moodleTask: Task<Void, Never>?
     @ObservationIgnored var lastMoodleAttempt: Date?
+    @ObservationIgnored var lastMoodleByHand: Date?
     /// Many files in a row: saved together every few seconds instead of after each.
     @ObservationIgnored var isAddingMany = false
     /// "12 neue Dateien" on the overview leads to the files of this subject.
@@ -734,9 +739,10 @@ final class Store {
             importMessage = "In der Datei stehen keine Termine. Ist es wirklich ein iCal-Export (.ics)?"
             return
         }
-        let r = CalendarImporter().merge(events, into: &data.deadlines, subjects: data.subjects, now: now,
+        let at = now
+        let r = CalendarImporter().merge(events, into: &data.deadlines, subjects: data.subjects, now: at,
                                          removeMissing: feed != .file, feed: feed)
-        data.matchMoodleDates()
+        data.matchMoodleDates(new: at)
         let lessons = CalendarImporter().timetable(in: events, subjects: data.subjects, names: data.lessonNames, now: now, feed: feed)
         data.takeLessons(lessons, from: feed)
         if feed == .second { data.secondImport = now } else if feed == .first { data.lastImport = now }

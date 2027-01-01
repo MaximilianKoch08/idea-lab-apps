@@ -190,6 +190,48 @@ final class MoodleTests: XCTestCase {
         do { _ = try await sync(m, app); XCTFail("maintenance") } catch { XCTAssertEqual(error as? MoodleProblem, .busy) }
     }
 
+    /// A file that hangs costs itself, not the others. Three in a row: the connection is gone.
+    func testOneFileThatHangs() async throws {
+        struct Hangs: MoodleTransport {
+            let m = FakeMoodle(), what: [String]
+            func send(_ r: MoodleRequest) async throws -> MoodleResponse {
+                if what.contains(where: r.url.absoluteString.contains) { throw URLError(.timedOut) }
+                return try await m.send(r)
+            }
+        }
+        for (what, new) in [(["Blatt01.pdf"], 3), (["resource/view.php?id=2"], 3), (["folder/view.php"], 2)] {
+            let app = App(), client = MoodleClient(root: FakeMoodle.root, transport: Hangs(what: what), pause: .zero)
+            let r = try await MoodleSync(client: client, now: now, isThorough: true, keep: { await app.keep($0, $1, $2) }, settle: { await app.settle($0) }).run([MoodleCourse(id: 2, name: "M")], known: [])
+            XCTAssertEqual([r.new, r.failed], [new, 1], "\(what)")
+        }
+        let client = MoodleClient(root: FakeMoodle.root, transport: Hangs(what: ["/mod/"]), pause: .zero)
+        do {
+            _ = try await MoodleSync(client: client, now: now, isThorough: true, keep: { _, _, _ in .failed }, settle: { _ in }).run([MoodleCourse(id: 2, name: "M")], known: [])
+            XCTFail("offline")
+        } catch { XCTAssertEqual(error as? MoodleProblem, .offline) }
+    }
+
+    /// Logged out, and the login is on another server right away.
+    func testLoginElsewhereDoesNotGoInCircles() async throws {
+        actor Elsewhere: MoodleTransport {
+            var n = 0
+            func send(_ r: MoodleRequest) async throws -> MoodleResponse { n += 1; return MoodleResponse(url: URL(string: "https://login.test/oauth2")!, status: 200) }
+        }
+        let t = Elsewhere(), client = MoodleClient(root: FakeMoodle.root, transport: t, pause: .zero)
+        do { _ = try await client.courses(); XCTFail("logged out") } catch { XCTAssertEqual(error as? MoodleProblem, .loggedOut) }
+        let n = await t.n
+        XCTAssertEqual(n, 1)
+    }
+
+    func testACourseTakenOutMeanwhile() async throws {
+        let m = FakeMoodle(), app = App(), client = MoodleClient(root: FakeMoodle.root, transport: m, pause: .zero)
+        let r = try await MoodleSync(client: client, now: now, isThorough: true, isWanted: { _ in await app.notes.count < 2 }, keep: { await app.keep($0, $1, $2) }, settle: { await app.settle($0) })
+            .run([MoodleCourse(id: 2, name: "M")], known: [])
+        XCTAssertEqual([r.new, r.failed], [2, 0])
+        let full = MoodleSync(client: client, now: now, isThorough: true, keep: { _, _, _ in .full }, settle: { _ in })
+        do { _ = try await full.run([MoodleCourse(id: 2, name: "M")], known: []); XCTFail("no room") } catch { XCTAssertEqual(error as? MoodleProblem, .full) }
+    }
+
     /// A lecturer's file that is kept on another server is left out; it does not mean the login has ended.
     func testFilesElsewhere() async throws {
         struct Away: MoodleTransport {
@@ -216,7 +258,7 @@ final class MoodleTests: XCTestCase {
             $0.files["/pluginfile.php/40/course/section/9/Semesterplan.pdf"] = ("p", "plan")
         }
         let client = MoodleClient(root: FakeMoodle.root, transport: m, pause: .zero)
-        let found = try await client.modules(of: 2)
+        let found = try await client.contents(of: 2).modules
         XCTAssertEqual(found.map(\.title), ["Vorlesung 1", "Übungsblätter"])
         let app = App()
         _ = try await sync(m, app)
@@ -240,7 +282,7 @@ final class MoodleTests: XCTestCase {
             ("Grundlagen der Elektrotechnik & Elektronik", "EI-GET", "Elektro Technik"), ("Allgemeine und Anorganische Chemie (CH0630)", "CH0630", "Chemie"),
             ("Ingenieurinformatik", "", "Informatik"), ("Experimentalphysik 1", "PH9001", "Physik"), ("CAx in der Produktentstehung", "", "CAX"), ("Produktion", "CAx W26", "CAX"),
         ] as [(String, String, String?)] { XCTAssertEqual(match(course, short), subject, course) }
-        for course in ["Fachschaft MSE: Infos für Erstis", "Computer Aided Design and Production", "Werkstoffkunde", "Wirtschaftsmathematik-Tutorium"] { XCTAssertNil(match(course), course) }
+        for course in ["Fachschaft MSE: Infos für Erstis", "MSE Info Studiengang", "Computer Aided Design and Production", "Werkstoffkunde", "Wirtschaftsmathematik-Tutorium"] { XCTAssertNil(match(course), course) }
         let two = [Subject(name: "Mathe 1"), Subject(name: "Mathe 2")]
         XCTAssertEqual(match("Mathe 2 für Ingenieure", "", two), "Mathe 2")
     }
@@ -291,6 +333,19 @@ final class MoodleTests: XCTestCase {
         d.moodle?.isSetUp = true
         d.takeCourses([ma, MoodleCourse(id: 9, name: "Experimentalphysik")], now: now)
         XCTAssertEqual(d.moodle?.courses.map(\.subjectID), [subjects[2].id, nil])
+        XCTAssertEqual(d.moodle?.new.map(\.suggested), [subjects[2].id], "but it says so, with a suggestion")
+        d.sawNewCourses()
+        XCTAssertEqual(d.moodle?.new, [])
+        // Missing for a while, then back: still the same subject.
+        d.takeCourses([MoodleCourse(id: 9, name: "Experimentalphysik")], now: now)
+        d.takeCourses([ma, MoodleCourse(id: 9, name: "Experimentalphysik")], now: now)
+        XCTAssertEqual(d.moodle?.courses.map(\.subjectID), [subjects[2].id, nil])
+        // Taken out, then into another subject: what was loaded before goes along.
+        d.assignCourse(2, to: nil)
+        XCTAssertEqual(d.notes.map(\.subjectID), [subjects[2].id, subjects[1].id])
+        d.assignCourse(2, to: subjects[3].id)
+        XCTAssertEqual(d.notes.map(\.subjectID), [subjects[3].id, subjects[1].id])
+        d.assignCourse(2, to: subjects[2].id)
 
         let back = try AppData.decode(d.encoded())
         XCTAssertEqual(back.moodle, d.moodle)
@@ -298,6 +353,19 @@ final class MoodleTests: XCTestCase {
         d.removeSubject(subjects[2].id)
         XCTAssertNil(d.moodle?.course(2)?.subjectID)
         XCTAssertEqual(d.moodle?.files.map(\.id), ["mB"])
+        // A round that still runs brings nothing back.
+        d.settle(MoodleFile(id: "mA", course: 2, name: "x.pdf", title: "A", url: "u", state: .taken, checked: now, note: a.id))
+        XCTAssertEqual(d.moodle?.files.map(\.id), ["mB"])
+    }
+
+    /// The course says more than a word in the title. What the student has moved stays.
+    func testDatesFollowTheirCourse() {
+        var d = AppData(subjects: subjects)
+        d.moodle = MoodleLink(root: "r", courses: [MoodleCourse(id: 1, name: "CAD", short: "CAD W26", subjectID: subjects[6].id)])
+        func date(_ added: Date) -> Deadline { Deadline(subjectID: subjects[1].id, title: "Abgabe Chemie-Behälter", kind: .abgabe, due: now, source: .calendar, addedAt: added, course: "CAD W26") }
+        d.deadlines = [date(now), date(now.addingTimeInterval(-86_400))]
+        d.matchMoodleDates(new: now)
+        XCTAssertEqual(d.deadlines.map(\.subjectID), [subjects[6].id, subjects[1].id])
     }
 
     func testManyNewFilesAreOneRow() {
@@ -330,6 +398,10 @@ final class MoodleTests: XCTestCase {
         let first = try await round()
         for f in await app.settled.values.sorted(by: { $0.id < $1.id }) { print(f.id, f.state, f.title, "|", f.name, f.size, f.tag ?? "no tag") }
         print(first)
+        let titles = await app.titles.map { $0.components(separatedBy: "=")[0] }
+        for t in ["Semesterplan", "Blatt01", "Aufgaben (01)", "Aufgaben (02)", "Aufgaben (03)"] { XCTAssertTrue(titles.contains(t), t) }
+        XCTAssertEqual(titles.filter { $0 == "Blatt01" }.count, 2, "one in a folder of its own page, one in a folder on the course page")
+        XCTAssertEqual(d.moodle?.courses.first { $0.short == "TM2 S27" }?.isRunning, true)
         let second = try await round()
         XCTAssertEqual(second, MoodleSync.Result())
         let link = try await client.calendarLink()
