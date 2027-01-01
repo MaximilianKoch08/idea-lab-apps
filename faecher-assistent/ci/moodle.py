@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A tiny stand-in for Moodle 4.5 with invented courses, for the touch tests. Answers like a real one (compared with a local
 Moodle 4.5), and sends students to a second server for the login, like universities do. Usage: ci/moodle.py [port]"""
-import json, re, secrets, subprocess, sys, time
+import json, re, secrets, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
@@ -45,6 +45,8 @@ FILES = {"13/mod_resource/content/1/Vorlesung 01 Mengen.pdf": ("v1", pdf("Mathem
          "16/mod_assign/introattachment/0/Hinweise zur Abgabe.pdf": ("h1", pdf("Abgabe als PDF bis Mittwoch.")), "18/mod_resource/content/1/Aufzeichnung.mp4": ("f1", b"\0" * 3_000_000),
          "20/mod_resource/content/1/cad_ws26_v3_final.pdf": ("c1", pdf("CAx: Einführung in CAD")), "21/mod_resource/content/1/Formeln.pdf": ("e1", pdf("U = R * I"))}
 sessions, tickets, log = set(), set(), []
+# The login server's memory: cookie -> [number of the login, its lock, is it still open]
+logins = {}
 
 
 def module(i):
@@ -86,8 +88,9 @@ class Moodle(BaseHTTPRequestHandler):
         if not path.startswith("/test/"): log.append(f"{self.command} {path}" + (f"?id={q['id']}" if "id" in q else ""))
         # For the tests.
         if path == "/test/log": return self.send("\n".join(log))
-        # What iOS does to an app in the background when memory is short: WebKit's network process is gone, and with it every session cookie.
+        # What iOS may do while the app is in the background: WebKit's network process is gone, and with it every session cookie.
         if path == "/test/kill": return self.send(str(subprocess.run(["pkill", "-9", "-f", "com.apple.WebKit.Networking"]).returncode))
+        if path == "/test/forget": logins.clear(); return self.send("ok")
         if path == "/test/end": sessions.clear(); return self.send("ok")
         if path == "/test/news":
             FILES["15/mod_folder/content/1/Blatt03.pdf"] = ("b3", pdf("Mathematik 1, Blatt 3"))
@@ -95,15 +98,8 @@ class Moodle(BaseHTTPRequestHandler):
             MODULES[4] = (2, "folder", "Übungsblätter", [f"15/mod_folder/content/1/Blatt0{i}.pdf" for i in (1, 2, 3)])
             return self.send("ok")
         # The university's login, on another server.
-        if path == "/idp":
-            if self.command == "POST":
-                f = {k: v[0] for k, v in parse_qs(raw.decode()).items()}
-                if f.get("j_username") == "ge12abc" and f.get("j_password"):
-                    t = secrets.token_hex(8); tickets.add(t)
-                    return self.go(f"{ROOT}/auth/shibboleth/index.php?ticket={t}")
-            return self.send('<html><head><meta name="viewport" content="width=device-width"></head><body style="font-family:sans-serif;font-size:20px;padding:20px"><h2>Uni-Anmeldung</h2><form method="post" action="/idp">'
-                             '<p><label>Kennung <input name="j_username" aria-label="Kennung" style="font-size:20px"></label></p><p><label>Passwort <input type="password" name="j_password" aria-label="Passwort" style="font-size:20px"></label></p>'
-                             '<p><button style="font-size:20px">Login</button></p></form></body></html>')
+        if path == "/idp": return self.idp(q, {k: v[0] for k, v in parse_qs(raw.decode()).items()})
+        q |= {k: v[0] for k, v in parse_qs(raw.decode()).items()} if path.startswith("/auth/") else {}
         if path == "/auth/shibboleth/index.php" and q.get("ticket") in tickets:
             tickets.discard(q["ticket"]); s = secrets.token_hex(8); sessions.add(s)
             return self.go(f"{ROOT}/my/", Set_Cookie=f"MoodleSession={s}; path=/; HttpOnly")
@@ -122,6 +118,34 @@ class Moodle(BaseHTTPRequestHandler):
         if path.startswith("/pluginfile.php/") and (found := FILES.get(path.removeprefix("/pluginfile.php/"))):
             return self.send(found[1], kind="video/mp4" if path.endswith("mp4") else "application/pdf", ETag=f'"{found[0]}"')
         self.send("nicht gefunden", status=404)
+
+    def idp(self, q, form):
+        """Like Shibboleth at TUM: a page that sends itself on, the password, the code of the second factor (slow), and a page that sends itself
+        to Moodle. Who comes without the cookie, or with a step of a login that is over, only gets "Ungültige Anfrage"."""
+        def show(title, inside, status=200): self.send(f'<html><head><title>{title}</title><meta name="viewport" content="width=device-width"></head><body style="font-family:sans-serif;font-size:20px;padding:20px">{inside}</body></html>', status)
+        def send_itself(where, field="", value=""): return f'<form method="post" action="{where}"><input type="hidden" name="{field}" value="{value}"></form><script>document.forms[0].submit()</script>'
+        def field(name, label, kind="text"): return f'<p><label>{label} <input type="{kind}" name="{name}" aria-label="{label}" style="font-size:20px"></label></p>'
+        cookie = next((c.strip().removeprefix("IDPSESSION=") for c in (self.headers.get("Cookie") or "").split(";") if c.strip().startswith("IDPSESSION=")), None)
+        if "execution" not in q:
+            cookie = secrets.token_hex(8); logins[cookie] = [1, threading.Lock(), True]
+            return self.go("/idp?execution=e1s1", Set_Cookie=f"IDPSESSION={cookie}; path=/; HttpOnly")
+        step = int(q["execution"].split("s")[1]); log.append(f"{self.command} step {step}")
+        login = logins.get(cookie)
+        if login:
+            with login[1]:
+                if login[2]:
+                    if self.command == "GET":
+                        if step == 1: return show("Uni-Anmeldung - Loading Session Information", send_itself("/idp?execution=e1s1"))
+                        if step == 2: return show("Uni-Anmeldung", '<h2>Uni-Anmeldung</h2><form method="post" action="/idp?execution=e1s2">' + field("j_username", "Kennung") + field("j_password", "Passwort", "password") + '<button style="font-size:20px">Login</button></form>')
+                        if step == 3: return show("Uni-Anmeldung", '<h2>Zweiter Faktor</h2><form method="post" action="/idp?execution=e1s3">' + field("code", "Code") + '<button style="font-size:20px">Weiter</button></form>')
+                    if step == 1: return self.go("/idp?execution=e1s2")
+                    if step == 2: return self.go("/idp?execution=e1s3" if form.get("j_username") == "ge12abc" and form.get("j_password") else "/idp?execution=e1s2")
+                    if step == 3 and form.get("code"):
+                        time.sleep(3)
+                        login[2] = False
+                        t = secrets.token_hex(8); tickets.add(t)
+                        return show("Uni-Anmeldung - Saving Session Information", send_itself(f"{ROOT}/auth/shibboleth/index.php", "ticket", t))
+        show("Uni-Anmeldung - Ungültige Anfrage", "<h4>Ungültige Anfrage</h4><p>Cookies sind deaktiviert, oder Sie waren zu lange inaktiv.</p>")
 
     def ajax(self, call, q):
         def fail(code): self.send(json.dumps([{"error": True, "exception": {"message": "…", "errorcode": code}}]), kind="application/json")
