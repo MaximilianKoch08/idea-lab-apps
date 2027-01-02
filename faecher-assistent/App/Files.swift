@@ -96,7 +96,7 @@ struct FilesView: View {
         let read = files.filter(\.isReadByAssistant).count
         let which = read == files.count ? (files.count == 1 ? "Der Assistent darf diese Datei lesen." : "Der Assistent darf alle \(files.count) Dateien lesen.")
             : "Der Assistent darf \(read) von \(files.count) Dateien lesen."
-        return which + " Zu jeder Frage sucht die App die passenden Stellen heraus, und nur die bekommt er."
+        return which
     }
 
     private func row(_ n: Note) -> some View {

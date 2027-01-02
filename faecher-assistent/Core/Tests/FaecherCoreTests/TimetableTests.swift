@@ -509,15 +509,15 @@ final class OpenFileTests: XCTestCase {
         let shelf = CloudTutor.Shelf(notes: [skript, old], subjects: [], first: old.id)
         XCTAssertEqual(shelf.key(of: old.id), "D1")
         let b = CloudTutor.beside(OpenFile(note: old.id, page: 2), shelf)!
-        XCTAssertTrue(b.text.contains("Geöffnet ist gerade D1, aufgeschlagen ist S. 2"), b.text)
-        XCTAssertTrue(b.text.contains("[D1 S. 1]") && b.text.contains("Ihr Text:"), "a short file goes along whole")
+        XCTAssertTrue(b.text.contains("Geöffnet ist gerade D1."), b.text)
+        XCTAssertTrue(b.text.contains("[D1 S. 1]") && b.text.contains("Ihr ganzer Text:"), b.text)
         XCTAssertEqual(b.pages.count, 2)
         let short = CloudTutor.beside(OpenFile(note: old.id, page: 2, isAlone: true), shelf, most: 50)!
         XCTAssertFalse(short.text.contains("[D1 S. 1]"))
-        XCTAssertEqual(short.pages, [CloudTutor.Page(note: old.id, page: 2)])
+        XCTAssertEqual(Array(short.pages.keys), [CloudTutor.Page(note: old.id, page: 2)])
         XCTAssertTrue(short.text.contains("sollst du für diese Frage nicht benutzen"))
         XCTAssertNil(CloudTutor.beside(OpenFile(note: UUID()), shelf))
-        let system = CloudTutor.instructions(s, shelf, [], [s], Date(), beside: b.text, timetable: ["- Do"])
+        let system = CloudTutor.instructions(s, shelf, [], [s], Date(), contents: b.text, timetable: ["- Do"])
         XCTAssertTrue(system.contains("Stundenplan der nächsten Tage:\n- Do") && system.hasSuffix(b.text))
     }
 

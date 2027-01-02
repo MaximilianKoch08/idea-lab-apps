@@ -6,6 +6,10 @@ struct OverviewView: View {
     /// The grade badge leads to the Fächer tab, where the average is broken down by subject.
     let openSubjects: () -> Void
     @Environment(Store.self) private var store
+    /// The chat over all subjects, begun here with a question or opened again from "Verlauf".
+    @State private var chat: ChatStart?
+    @State private var showHistory = false
+    @State private var reopens = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showImport = false
     @State private var showAddSubject = false
@@ -13,6 +17,14 @@ struct OverviewView: View {
     @State private var settingUp = false
     @State private var feedSnapshot: [FeedItem] = []
     @State private var editingDeadline: Deadline?
+
+    private struct ChatStart: Hashable { var id = UUID(); var question: String? }
+
+    /// `showsChat`: for screenshots.
+    init(openSubjects: @escaping () -> Void, showsChat: Bool = false) {
+        self.openSubjects = openSubjects
+        _chat = State(initialValue: showsChat ? ChatStart() : nil)
+    }
 
     private var dateTitle: String {
         let f = DateFormatter()
@@ -47,21 +59,22 @@ struct OverviewView: View {
                     if store.data.subjects.isEmpty || settingUp {
                         StartCard(showAddSubject: $showAddSubject, showImport: $showImport, settingUp: $settingUp)
                             .padding(.top, 20)
-                    } else if wide {
-                        summary.padding(.top, 6)
-                        MoodleNotice()
-                        GradeBadge(open: openSubjects)
-                        HStack(alignment: .top, spacing: 28) {
-                            VStack(alignment: .leading, spacing: 0) { feed }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            UpcomingColumn(open: { editingDeadline = $0 })
-                                .frame(width: 340, alignment: .leading)
-                        }
                     } else {
-                        summary.padding(.top, 6)
+                        // Once, for both widths: what is typed stays when the iPad's window gets narrow.
+                        askField
+                        summary.padding(.top, 18)
                         MoodleNotice()
                         GradeBadge(open: openSubjects)
-                        feed
+                        if wide {
+                            HStack(alignment: .top, spacing: 28) {
+                                VStack(alignment: .leading, spacing: 0) { feed }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                UpcomingColumn(open: { editingDeadline = $0 })
+                                    .frame(width: 340, alignment: .leading)
+                            }
+                        } else {
+                            feed
+                        }
                     }
                 }
                 .padding(.horizontal, wide ? 32 : 20)
@@ -69,7 +82,19 @@ struct OverviewView: View {
                 .frame(maxWidth: wide ? 1080 : 680, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(Palette.paper)
+            .navigationDestination(item: $chat) { start in
+                ChatView(subject: .everything, first: start.question)
+                    .background(Palette.paper)
+                    .navigationTitle("Alle Fächer")
+                    .navigationBarTitleDisplayMode(.inline)
+                    // The tabs would lie where the title is, and the keyboard needs the room.
+                    .toolbar(.hidden, for: .tabBar)
+            }
+            .sheet(isPresented: $showHistory, onDismiss: { if reopens { (reopens, chat) = (false, ChatStart()) } }) {
+                HistoryView(subject: .everything, file: nil) { reopens = true }
+            }
             .safeAreaInset(edge: .bottom) {
                 if let ticked = store.tickedOff { UndoBar(deadline: ticked) }
             }
@@ -90,9 +115,18 @@ struct OverviewView: View {
             .sheet(isPresented: $showImport) { ImportView() }
             .sheet(isPresented: $showAddSubject) { AddSubjectView() }
             .onAppear { feedSnapshot = store.feed }
-            .onDisappear { if store.fixedNow == nil { store.markFeedSeen() } }
+            .onDisappear { if store.fixedNow == nil, chat == nil { store.markFeedSeen() } }
             .onChange(of: store.data) { feedSnapshot = store.feed }
         }
+    }
+
+    private var askField: some View {
+        AskField(openHistory: store.conversations(for: Subject.everything.id).isEmpty ? nil : { showHistory = true }, openRunning: store.isAskingEverything ? { chat = ChatStart() } : nil) { question in
+            // What is asked here is something new. What was asked before is behind the clock.
+            store.newChat(for: Subject.everything.id)
+            chat = ChatStart(question: question)
+        }
+        .padding(.top, 14)
     }
 
     private func open(_ item: FeedItem) {
@@ -148,6 +182,58 @@ struct OverviewView: View {
         f.locale = Locale(identifier: "de_DE")
         f.dateFormat = Calendar.current.isDate(d, inSameDayAs: store.now) ? "'heute' HH:mm" : "dd.MM. HH:mm"
         return f.string(from: d)
+    }
+}
+
+/// The big question field of the start page, for everything at once. In a subject and beside a file there is one for those.
+private struct AskField: View {
+    @Environment(Store.self) private var store
+    /// nil: nothing was asked yet.
+    let openHistory: (() -> Void)?
+    /// An answer is being written in a chat of this page.
+    let openRunning: (() -> Void)?
+    let ask: (String) -> Void
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+
+    private var question: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextField("Frag etwas zu deinen Fächern", text: $draft, axis: .vertical)
+                .font(.title3)
+                .lineLimit(2...8)
+                .focused($focused)
+                .submitLabel(.send)
+                .onSubmit(send)
+                .foregroundStyle(Palette.ink)
+            HStack(spacing: 12) {
+                if let openRunning {
+                    Button(action: openRunning) { Label("Antwort wird geschrieben. Ansehen", systemImage: "ellipsis.bubble").font(.subheadline).touchHeight() }
+                } else if store.isAsking {
+                    Text("In einem anderen Chat wird noch geantwortet.").font(.footnote).foregroundStyle(Palette.muted)
+                } else if let openHistory {
+                    Button(action: openHistory) { Label("Verlauf", systemImage: "clock.arrow.circlepath").font(.subheadline).touchHeight() }
+                }
+                Spacer(minLength: 0)
+                Button(action: send) { Image(systemName: "arrow.up.circle.fill").font(.system(size: 36)).touchHeight() }
+                    .disabled(question.isEmpty || store.isAsking)
+                    .accessibilityLabel("Senden")
+            }
+        }
+        .padding(.leading, 18).padding(.trailing, 12).padding(.top, 16).padding(.bottom, 6)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(focused ? Palette.accent : Palette.rule, lineWidth: focused ? 1.5 : 1))
+        // All of it, not only the line of text.
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .onTapGesture { focused = true }
+    }
+
+    private func send() {
+        guard !question.isEmpty, !store.isAsking else { return }
+        let q = question
+        (draft, focused) = ("", false)
+        ask(q)
     }
 }
 
@@ -459,7 +545,7 @@ private struct StartCard: View {
             Text("Welche Fächer hast du?")
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(Palette.ink)
-            Text("Tipp an, was du belegst. Jedes Fach bekommt seine Dateien, Termine, Noten und Fragen.")
+            Text("Tipp an, was du belegst. Jedes Fach bekommt seine Dateien, Noten und Fragen.")
                 .font(.subheadline)
                 .foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)

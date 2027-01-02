@@ -6,17 +6,19 @@ import FaecherCore
 struct ChatView: View {
     @Environment(Store.self) private var store
     let subject: Subject
+    /// Asked already on the way here, in the field of the start page.
+    var first: String?
     /// Beside this open file: the answer comes from it, and from others where it does not help.
     var file: UUID?
     /// In the column beside a file, which has a bar of its own.
     var isPanel = false
     var closePanel: () -> Void = {}
     @State private var draft = ""
+    @State private var hasAskedFirst = false
     @State private var showSettings = UserDefaults.standard.string(forKey: "screenshotScene") == "kieinstellungen"
     @State private var isGone = false
     @FocusState private var focused: Bool
     @Environment(\.desk) private var desk
-    @Environment(\.horizontalSizeClass) private var width
     /// Asked about one file only, in the chat over everything about one subject. nil: all files.
     @State private var scope: UUID?
     /// How far it may look beside an open file. Kept: who wants only the file wants it the next time too.
@@ -53,7 +55,7 @@ struct ChatView: View {
         let messages = store.messages(for: subject.id, file: file), chat = store.currentChat(for: subject.id, file: file)
         let hasHistory = !store.conversations(for: subject.id).isEmpty
         VStack(spacing: 0) {
-            if !isPanel, hasHistory || showsTitle { chatBar(hasHistory, isNew: messages.isEmpty) }
+            if !isPanel, !subject.isEverything, hasHistory { chatBar(isNew: messages.isEmpty) }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
@@ -94,7 +96,18 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showSettings) { AnswerSettingsView() }
         .sheet(isPresented: $showHistory) { HistoryView(subject: subject, file: file) }
+        .onAppear {
+            guard let first, !hasAskedFirst else { return }
+            hasAskedFirst = true
+            send(first)
+        }
         .toolbar {
+            if subject.isEverything, !isPanel {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { showHistory = true } label: { Image(systemName: "clock.arrow.circlepath") }.accessibilityLabel("Verlauf").disabled(!hasHistory)
+                    Button { store.newChat(for: subject.id); focused = true } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("Neuer Chat").disabled(messages.isEmpty)
+                }
+            }
             if isPanel {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showHistory = true } label: { Image(systemName: "clock.arrow.circlepath") }.accessibilityLabel("Verlauf").disabled(!hasHistory)
@@ -121,10 +134,7 @@ struct ChatView: View {
         }
     }
 
-    /// On the iPad the tabs lie where the title of the screen would be.
-    private var showsTitle: Bool { subject.isEverything && width == .regular }
-
-    private func chatBar(_ hasHistory: Bool, isNew: Bool) -> some View {
+    private func chatBar(isNew: Bool) -> some View {
         HStack {
             Button { showHistory = true } label: { Label("Verlauf", systemImage: "clock.arrow.circlepath").touchHeight() }
             Spacer()
@@ -132,10 +142,6 @@ struct ChatView: View {
                 .disabled(isNew)
         }
         .font(.subheadline)
-        .opacity(hasHistory ? 1 : 0)
-        .disabled(!hasHistory)
-        .accessibilityHidden(!hasHistory)
-        .overlay { if showsTitle { Text("Fragen zu \(subject.name)").font(.headline).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader) } }
         .padding(.horizontal, 18)
         .frame(maxWidth: 680)
     }
@@ -425,18 +431,20 @@ private struct MessageView: View {
 }
 
 /// Older conversations: tap to go on with one, swipe to delete it.
-private struct HistoryView: View {
+struct HistoryView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     let subject: Subject
     let file: UUID?
+    /// One was picked.
+    var opened: () -> Void = {}
     @State private var deleting: Conversation?
 
     var body: some View {
         let current = store.currentChat(for: subject.id, file: file)
         NavigationStack {
             List(store.conversations(for: subject.id)) { c in
-                Button { store.openChat(c.id, for: subject.id, file: file); dismiss() } label: {
+                Button { store.openChat(c.id, for: subject.id, file: file); opened(); dismiss() } label: {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(c.title).foregroundStyle(Palette.ink).lineLimit(2).multilineTextAlignment(.leading)

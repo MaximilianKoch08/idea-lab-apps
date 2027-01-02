@@ -200,15 +200,9 @@ public enum CourseMatcher {
         return isTie ? nil : best?.subject
     }
 
-    public static let instructions = """
-    Du ordnest die Kurse aus dem Moodle einer Schülerin oder eines Studenten ihren Fächern zu. Ein Kurs gehört zu einem Fach, wenn er dessen Stoff behandelt, auch wenn er anders heißt oder englisch ist \
-    (Computer Aided Design gehört zu CAX, Experimentalphysik zu Physik). Infos, Fachschaften, Sprachkurse und alles, was zu keinem Fach passt, bekommen 0. Im Zweifel 0.
-    """
+    public static let instructions = Prompts.courses
 
-    public static func prompt(_ courses: [MoodleCourse], _ subjects: [Subject]) -> String {
-        "Fächer:\n" + subjects.enumerated().map { "\($0 + 1). \($1.name)" }.joined(separator: "\n")
-            + "\n\nKurse:\n" + courses.enumerated().map { "\($0 + 1). \($1.name.prefix(120))" }.joined(separator: "\n")
-    }
+    public static func prompt(_ courses: [MoodleCourse], _ subjects: [Subject]) -> String { Prompts.courseList(courses.map(\.name), subjects: subjects.map(\.name)) }
 
     /// Lines like "3=1": course 3 is subject 1. Anything else is ignored.
     public static func read(_ answer: String, _ courses: [MoodleCourse], _ subjects: [Subject]) -> [Int: UUID] {
@@ -223,7 +217,7 @@ public enum CourseMatcher {
     /// Asks the strong model. It gets names only.
     public static func ask(_ model: CloudModel, key: String, transport: any CloudTransport, courses: [MoodleCourse], subjects: [Subject]) async -> (found: [Int: UUID], dollars: Double) {
         guard !courses.isEmpty, !subjects.isEmpty else { return ([:], 0) }
-        var talk = CloudConversation(model: model, key: key, transport: transport, system: instructions + "\nAntworte nur mit einer Zeile je Kurs in der Form Kursnummer=Fachnummer, zum Beispiel 3=1.",
+        var talk = CloudConversation(model: model, key: key, transport: transport, system: instructions + Prompts.coursesForm,
                                      question: prompt(courses, subjects))
         (talk.maxTokens, talk.effort) = (4000, "low")
         let text = (try? await talk.next())?.text ?? ""

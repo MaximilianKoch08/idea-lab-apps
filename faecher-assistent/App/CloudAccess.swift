@@ -115,8 +115,8 @@ extension Store {
         return image.jpegData(compressionQuality: 0.75).map(PageImage.init)
     }
 
-    func strongTutor(_ m: (model: CloudModel, key: String), history: [ChatMessage], isEverythingAllowed: Bool, open: OpenFile? = nil, timetable: [String] = []) -> CloudTutor {
-        CloudTutor(model: m.model, key: m.key, transport: NetworkTransport(), history: history, isEverythingAllowed: isEverythingAllowed, subjects: data.subjects, open: open, timetable: timetable,
+    func strongTutor(_ m: (model: CloudModel, key: String), history: [ChatMessage], subjects: [Subject], isEverythingAllowed: Bool, open: OpenFile? = nil, timetable: [String] = []) -> CloudTutor {
+        CloudTutor(model: m.model, key: m.key, transport: NetworkTransport(), history: history, isEverythingAllowed: isEverythingAllowed, subjects: subjects, open: open, timetable: timetable,
                    picture: { [weak self] id, page in await self?.pageImage(id, page) },
                    onStep: { [weak self] s in Task { @MainActor in self?.answerStep = s } },
                    onCost: { [weak self] c in Task { @MainActor in self?.spent(c) } })
@@ -164,7 +164,7 @@ struct StrongModelSection: View {
         guard let picked else {
             return "Antwortet viel besser als Apple Intelligence und versteht auch Zeichnungen und Handschrift. Du brauchst einen eigenen API-Schlüssel mit Guthaben, jede Antwort kostet etwas."
         }
-        var s = "An \(picked.company) gehen: deine Frage, der Chat davor, die Namen der freigegebenen Dateien, die Seiten, die das Modell davon öffnet, neben einer offenen Datei deren Text, deine offenen Termine und der Stundenplan der nächsten Tage. Verbindest du Moodle, auch die Namen deiner Kurse. Gesperrte Dateien nicht, auch keine Antworten daraus. Der Schlüssel bleibt im Schlüsselbund dieses Geräts."
+        var s = "An \(picked.company) gehen: deine Frage, der Chat davor, die Namen der freigegebenen Dateien und jede davon, die das Modell öffnet. Neben einer offenen Datei geht sie gleich ganz mit, die aufgeschlagene Seite auch als Bild, im Chat eines Fachs die zuletzt geänderten. Dazu deine offenen Termine und der Stundenplan der nächsten Tage. Verbindest du Moodle, auch die Namen deiner Kurse. Gesperrte Dateien nicht, auch keine Antworten daraus. Der Schlüssel bleibt im Schlüsselbund dieses Geräts."
         if !isOn, let now = store.cloud.model { s += " Bis dahin antwortet weiter \(now.name)." }
         return s
     }
