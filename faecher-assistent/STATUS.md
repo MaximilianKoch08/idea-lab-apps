@@ -507,7 +507,7 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
   - **Still not tested**: a passkey (an app's own browser window can't use one; the start page says so).
     TUM has Moodle's app interface off (`enablemobilewebservice: 0`), so the safer way through Safari does not exist there.
 
-- 2 Jan 2027 (run 21, Idea HQ): **simpler, and the strong model sees more**, as Max asked. On main since 2 Jan.
+- 2 Jan 2027 (run 21, Idea HQ): **simpler, and the strong model sees more**, as Max asked. Build 116 on TestFlight, all tests green on main.
   - **No tab "Fragen" any more.** The start page has one big field under the date (`AskField`); a question there begins a new chat over all subjects, pushed
     over the page without the tabs. Older ones are behind "Verlauf" in the field. Three tabs: Übersicht, Fächer, Termine. A subject has Fragen, Dateien, Noten:
     its "Termine" are gone, all dates are made and seen in the tab Termine.
