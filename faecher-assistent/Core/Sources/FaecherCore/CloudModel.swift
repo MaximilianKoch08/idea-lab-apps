@@ -97,7 +97,8 @@ struct CloudConversation {
     let tools: [(name: String, description: String, schema: JSONValue)]
     private var messages: [JSONValue]
     private(set) var dollars = 0.0
-    private var cachePoints = 1
+    /// Mistral refused pictures: 1 those of its tools, 2 all. Then none go along any more.
+    private(set) var lostPictures = 0
     /// Thinking counts too.
     var maxTokens = 16_000
     var effort = "medium"
@@ -154,15 +155,27 @@ struct CloudConversation {
             var blocks = results.map { r -> JSONValue in
                 ["type": "tool_result", "tool_use_id": .string(r.call.id), "content": .array([["type": "text", "text": .string(r.text)]] + r.images.map { Self.picture($0, model) })]
             }
-            // Everything up to here is asked again in the next round: at most four such marks are allowed.
-            if cachePoints < 4, case var .object(last)? = blocks.last {
+            // Everything up to here is asked again in the next round. At most four such marks are allowed: the one of the system text stays,
+            // the two newest move along.
+            if case var .object(last)? = blocks.last {
                 last["cache_control"] = ["type": "ephemeral"]
                 blocks[blocks.count - 1] = .object(last)
-                cachePoints += 1
+            }
+            let marked = messages.indices.filter { messages[$0]["content"].array.contains { $0["cache_control"] != .null } }
+            for i in marked.dropLast() {
+                guard case var .object(m) = messages[i] else { continue }
+                m["content"] = .array(m["content"]!.array.map { b in
+                    guard case var .object(o) = b else { return b }
+                    o["cache_control"] = nil
+                    return .object(o)
+                })
+                messages[i] = .object(m)
             }
             messages.append(["role": "user", "content": .array(blocks)])
         case .mistral:
             for r in results {
+                var r = r
+                if lostPictures > 0, !r.images.isEmpty { (r.images, r.text) = ([], Self.withoutPictures(r.text)) }
                 messages.append(["role": "tool", "tool_call_id": .string(r.call.id), "name": .string(r.call.name),
                                  "content": r.images.isEmpty ? .string(r.text) : .array([["type": "text", "text": .string(r.text)]] + r.images.map { Self.picture($0, model) })])
             }
@@ -189,7 +202,7 @@ struct CloudConversation {
     }
 
     private mutating func post() async throws -> JSONValue {
-        var tries = 0, withoutPictures = false
+        var tries = 0
         while true {
             tries += 1
             let r: (data: Data, status: Int)
@@ -205,21 +218,22 @@ struct CloudConversation {
                 guard tries < 3 else { throw CloudProblem.busy }
                 try await Task.sleep(for: .seconds(tries * 2))
             case 400, 422:
-                // The service takes no pictures at this place: then the text alone.
-                guard model == .mistral, !withoutPictures, !needsPictures, hasPictures else { throw CloudProblem.other(String(said.prefix(200))) }
-                withoutPictures = true
-                dropPictures()
+                // The service takes no pictures at this place: then the text alone. First without those it asked for, the page on the screen is worth more.
+                guard model == .mistral, !needsPictures, let next = lostPictures < 1 && hasPictures(ofTools: true) ? 1 : lostPictures < 2 && hasPictures(ofTools: false) ? 2 : nil else { throw CloudProblem.other(String(said.prefix(200))) }
+                lostPictures = next
+                dropPictures(ofTools: next == 1)
             default: throw CloudProblem.other(String(said.prefix(200)))
             }
         }
     }
 
-    private var hasPictures: Bool { messages.contains { $0["content"].array.contains { $0["type"].string == "image_url" } } }
-    private mutating func dropPictures() {
+    private static func has(_ m: JSONValue, ofTools: Bool) -> Bool { (m["role"].string == "tool" || !ofTools) && m["content"].array.contains { $0["type"].string == "image_url" } }
+    private func hasPictures(ofTools: Bool) -> Bool { messages.contains { Self.has($0, ofTools: ofTools) } }
+    private static func withoutPictures(_ text: String) -> String { text.replacing(#/ \(Bild \d+\)/#, with: Prompts.noPicture) }
+    private mutating func dropPictures(ofTools: Bool) {
         messages = messages.map { m in
-            guard case var .object(o) = m, m["content"].array.contains(where: { $0["type"].string == "image_url" }) else { return m }
-            let text = m["content"].array.compactMap { $0["text"].string }.joined(separator: "\n")
-            o["content"] = .string(text.replacing(#/ \(Bild \d+\)/#, with: " (kein Bild)"))
+            guard case var .object(o) = m, Self.has(m, ofTools: ofTools) else { return m }
+            o["content"] = .string(Self.withoutPictures(m["content"].array.compactMap { $0["text"].string }.joined(separator: "\n")))
             return .object(o)
         }
     }

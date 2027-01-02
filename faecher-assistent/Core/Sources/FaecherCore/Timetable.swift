@@ -310,7 +310,7 @@ public enum Timetable {
             guard !lessons.isEmpty else { return nil }
             let date = schedule.shortDate(Deadline(subjectID: nil, title: "", kind: .sonstiges, due: d, allDay: true))
             return "- \(date) (\(schedule.relativeLabel(for: d, now: now))): " + lessons.map { b in
-                "\(b.time) \(GroundedPrompt.oneLine(b.title, max: 60))" + (b.detail.isEmpty ? "" : " „\(GroundedPrompt.oneLine(b.detail, max: 60))“") + (b.room.isEmpty ? "" : " (\(GroundedPrompt.oneLine(b.room, max: 30)))") + (b.isCancelled ? " ENTFÄLLT" : "")
+                "\(b.time) \(GroundedPrompt.oneLine(b.title, max: 60))" + (b.detail.isEmpty ? "" : " „\(GroundedPrompt.oneLine(b.detail, max: 60))“") + (b.room.isEmpty ? "" : " (\(GroundedPrompt.oneLine(b.room, max: 30)))") + (b.isCancelled ? Prompts.cancelled : "")
             }.joined(separator: ", ")
         }
     }

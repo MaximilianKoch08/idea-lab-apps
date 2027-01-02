@@ -12,6 +12,8 @@ public struct TutorReply: Equatable, Sendable {
     public var refs: [SourceRef]
     /// The strong model that wrote it ("Claude Sonnet 5.6").
     public var model: String?
+    /// The files it had before it, also those it does not name.
+    public var seen: [UUID] = []
 
     public init(text: String, sources: [String], quotes: [String] = [], origin: ReplyOrigin = .notes, read: ReadReport? = nil, refs: [SourceRef] = [], model: String? = nil) {
         self.model = model

@@ -103,12 +103,13 @@ final class CloudTests: XCTestCase {
         let shelf = CloudTutor.Shelf(notes: [long], subjects: [])
         let n = shelf.notes[0]
         XCTAssertGreaterThan(n.pageCount!, 5)
-        XCTAssertTrue(shelf.list.contains("Abschnitte"), shelf.list)
+        XCTAssertTrue(shelf.list().contains("Abschnitte"), shelf.list())
         XCTAssertEqual(FileSearch.pages(of: n).map { $0.lines.joined(separator: "\n") }.joined(separator: "\n").filter { $0 != "\n" }, body.filter { $0 != "\n" })
         XCTAssertTrue(FileSearch.pages(of: n).allSatisfy { $0.lines.joined(separator: "\n").count <= 5001 })
         XCTAssertEqual(FileSearch.hits("Drehimpuls", in: [n]).first?.page, n.pageCount)
         // Parts are no pages: the source is the file.
-        let seen = CloudTutor.Seen(pages: [.init(note: n.id, page: 3)], words: 0)
+        var seen = CloudTutor.Seen()
+        seen.add(.init(note: n.id, page: 3), 0)
         let (text, refs) = CloudTutor.numbered("Das gilt [D1 S. 3]. Erfunden [1]. Im Intervall [0, 1] und in liste[1] nicht.", shelf: shelf, seen: seen)
         XCTAssertEqual(text, "Das gilt [1]. Erfunden. Im Intervall [0, 1] und in liste[1] nicht.")
         XCTAssertEqual(refs, [SourceRef(note: n.id, page: nil)])
@@ -173,8 +174,39 @@ final class CloudTests: XCTestCase {
         let shelf = CloudTutor.Shelf(notes: [n], subjects: []), open = OpenFile(note: n.id, page: 5)
         let all = CloudTutor.beside(open, shelf)!, some = CloudTutor.beside(open, shelf, most: 350)!
         XCTAssertEqual(all.pages.count, 9)
-        XCTAssertEqual(Set(some.pages.map(\.page)), [4, 5, 6])
+        XCTAssertEqual(Set(some.pages.keys.map(\.page)), [4, 5, 6])
         XCTAssertTrue(some.text.contains("Es fehlen S. 1–3 und S. 7–9, die liest du selbst."), some.text)
+    }
+
+    /// What is missing of it can still be opened, and other files too.
+    func testBesideAHugeFileItCanStillRead() async {
+        var n = Note(subjectID: ma.id, title: "Skript", body: "", addedAt: now, source: .notebook)
+        n.notebook = Notebook(pages: (1...70).map { NotebookPage(pdfPage: $0 - 1, pdfText: "Anfang \($0) " + String(repeating: "x", count: 9900)) })
+        n.syncNotebookText()
+        let s = Script([(#"{"content":[{"type":"tool_use","id":"t","name":"datei_lesen","input":{"datei":"D1","seiten":[70]}}],"stop_reason":"tool_use","usage":{"cache_creation_input_tokens":240000}}"#, 200), Self.done])
+        var t = tutor(.claude, s)
+        t.open = OpenFile(note: n.id, page: 1)
+        _ = await t.reply(to: "Was steht am Ende?", subject: ma, notes: [n], deadlines: [], now: now)
+        let sent = await system(s), got = await s.body(1)["messages"][2]["content"][0]["content"][0]["text"].string ?? ""
+        XCTAssertTrue(sent.contains("Es fehlen S. ") && !sent.contains("Anfang 70"))
+        XCTAssertTrue(got.hasPrefix("[D1 S. 70]\nAnfang 70") && !got.contains("Antworte jetzt"), String(got.suffix(200)))
+    }
+
+    /// Mistral takes only some pictures: the page on the screen stays, and what was only to be seen in the others is no source.
+    func testPicturesThatWereRefusedAreNoSource() async {
+        var n = sheet
+        n.notebook!.pages.append(NotebookPage())
+        n.syncNotebookText()
+        let s = Script([(#"{"choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"a","type":"function","function":{"name":"datei_lesen","arguments":"{\"datei\":\"D1\",\"seiten\":[3],\"bild\":true}"}}]},"finish_reason":"tool_calls"}],"usage":{}}"#, 200),
+                        (#"{"message":"too many images"}"#, 400),
+                        (#"{"choices":[{"message":{"role":"assistant","content":"So [D1 S. 3] und so [D1 S. 1]."},"finish_reason":"stop"}],"usage":{}}"#, 200)])
+        var t = tutor(.mistral, s)
+        t.open = OpenFile(note: n.id, page: 1)
+        let r = await t.reply(to: "Was ist das?", subject: ma, notes: [n], deadlines: [], now: now)
+        XCTAssertEqual(r.sources, ["[1] HA_04_Angabe, S. 1"])
+        let last = await s.body(2)["messages"]
+        XCTAssertEqual(last[1]["content"][0]["type"].string, "image_url")
+        XCTAssertTrue(last[3]["content"].string?.contains("(kein Bild)") == true)
     }
 
     /// In a subject: all names, and the text of the files changed last, whole ones.
@@ -205,7 +237,7 @@ final class CloudTests: XCTestCase {
         XCTAssertEqual(n, CloudTutor.rounds)
         XCTAssertTrue(r.text.contains("zu viele Seiten"), r.text)
         let marks = await s.asked.last.map { String(decoding: $0.body, as: UTF8.self).components(separatedBy: "cache_control").count - 1 }
-        XCTAssertEqual(marks, 4)
+        XCTAssertEqual(marks, 3, "the system text, and the two newest answers of the tools")
     }
 
     func testTheConversationGoesAlong() {
@@ -221,6 +253,11 @@ final class CloudTests: XCTestCase {
         let chat = [m(.student, "1"), open, m(.student, "2"), secret, m(.student, "3"), unnamed]
         XCTAssertEqual(CloudTutor.turns(chat, allowed: [id], isEverythingAllowed: false).map(\.text), ["1", "offen"])
         XCTAssertEqual(CloudTutor.turns(chat, allowed: [id, locked]).count, 6)
+        // It names only the one file, but had the other before it too.
+        open.seen = [id, locked]
+        XCTAssertTrue(CloudTutor.turns([m(.student, "1"), open], allowed: [id], isEverythingAllowed: false).isEmpty)
+        let long = (0..<12).flatMap { [m(.student, "f\($0)"), m(.tutor, String(repeating: "x", count: 30_000))] }
+        XCTAssertEqual(CloudTutor.turns(long, allowed: []).first?.text, "f3", "a question and its answer go together")
     }
 
     func testReadingHandwriting() async throws {

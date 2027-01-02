@@ -514,7 +514,7 @@ final class OpenFileTests: XCTestCase {
         XCTAssertEqual(b.pages.count, 2)
         let short = CloudTutor.beside(OpenFile(note: old.id, page: 2, isAlone: true), shelf, most: 50)!
         XCTAssertFalse(short.text.contains("[D1 S. 1]"))
-        XCTAssertEqual(short.pages, [CloudTutor.Page(note: old.id, page: 2)])
+        XCTAssertEqual(Array(short.pages.keys), [CloudTutor.Page(note: old.id, page: 2)])
         XCTAssertTrue(short.text.contains("sollst du für diese Frage nicht benutzen"))
         XCTAssertNil(CloudTutor.beside(OpenFile(note: UUID()), shelf))
         let system = CloudTutor.instructions(s, shelf, [], [s], Date(), contents: b.text, timetable: ["- Do"])

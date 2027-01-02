@@ -37,6 +37,12 @@ final class PromptsTests: XCTestCase {
 
         Danach kommen der Chat bis hierher (höchstens \(CloudTutor.turnsBack) Nachrichten) und deine Frage, unverändert.
 
+        So können die Zeilen der Listen noch aussehen:
+
+        \(block([Prompts.file("D3", "Mitschrift", kind: Prompts.kinds[0], pages: 12, isParts: false), Prompts.file("D4", "Skript", kind: Prompts.kinds[3], pages: 9, isParts: true), Prompts.file("D5", Prompts.noTitle, kind: Prompts.kinds[2], pages: 1, isParts: false),
+                 Prompts.noSubject + ":", Prompts.noFiles, Prompts.noneAllowed, Prompts.deadline("Fr 01.01.", when: Prompts.overdue, kind: "Hausaufgabe", title: "Blatt 3", subject: "Mathe"),
+                 "- Mo 04.01. (in 2 Tagen): 8:15–9:45 Mathe (MW 2001)" + Prompts.cancelled].joined(separator: "\n")))
+
         ## 2. Frage in einem Fach
 
         Gleicher Text, aber nur mit Dateien, Terminen und Stunden dieses Fachs, und mit dem Inhalt der zuletzt geänderten Dateien: höchstens \(CloudTutor.latestFiles), \
@@ -100,7 +106,7 @@ final class PromptsTests: XCTestCase {
         ## 9. Grenzen und Einstellungen
 
         - Modelle: \(CloudModel.allCases.map { "\($0.name) (`\($0.modelID)`)" }.joined(separator: ", ")). Claude bekommt bei Fragen `effort: medium`, für Handschrift und Kurse `low`. Antwort höchstens 16.000 Tokens, mit dem Nachdenken.
-        - Höchstens \(CloudTutor.rounds) Runden Nachschauen und \(CloudTutor.pictures) Seiten als Bild je Frage. Nach etwa \(Int(CloudTutor.mostPerQuestion * 100)) Cent muss das Modell antworten.
+        - Höchstens \(CloudTutor.rounds) Runden Nachschauen und \(CloudTutor.pictures(.claude)) Seiten als Bild je Frage, bei Mistral \(CloudTutor.pictures(.mistral)). Hat das Modell für etwa \(Int(CloudTutor.mostPerQuestion * 100)) Cent nachgeschaut, muss es antworten.
         - Gesperrte Dateien gehen nie mit, auch keine Antworten daraus.
         - Fragen wie „Was habe ich morgen?“ oder „Wann ist die nächste Klausur?“ beantwortet die App selbst, ohne Modell.
 

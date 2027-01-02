@@ -59,23 +59,22 @@ struct OverviewView: View {
                     if store.data.subjects.isEmpty || settingUp {
                         StartCard(showAddSubject: $showAddSubject, showImport: $showImport, settingUp: $settingUp)
                             .padding(.top, 20)
-                    } else if wide {
-                        askField
-                        summary.padding(.top, 18)
-                        MoodleNotice()
-                        GradeBadge(open: openSubjects)
-                        HStack(alignment: .top, spacing: 28) {
-                            VStack(alignment: .leading, spacing: 0) { feed }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            UpcomingColumn(open: { editingDeadline = $0 })
-                                .frame(width: 340, alignment: .leading)
-                        }
                     } else {
+                        // Once, for both widths: what is typed stays when the iPad's window gets narrow.
                         askField
                         summary.padding(.top, 18)
                         MoodleNotice()
                         GradeBadge(open: openSubjects)
-                        feed
+                        if wide {
+                            HStack(alignment: .top, spacing: 28) {
+                                VStack(alignment: .leading, spacing: 0) { feed }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                UpcomingColumn(open: { editingDeadline = $0 })
+                                    .frame(width: 340, alignment: .leading)
+                            }
+                        } else {
+                            feed
+                        }
                     }
                 }
                 .padding(.horizontal, wide ? 32 : 20)
@@ -122,7 +121,7 @@ struct OverviewView: View {
     }
 
     private var askField: some View {
-        AskField(openHistory: store.conversations(for: Subject.everything.id).isEmpty ? nil : { showHistory = true }) { question in
+        AskField(openHistory: store.conversations(for: Subject.everything.id).isEmpty ? nil : { showHistory = true }, openRunning: store.isAskingEverything ? { chat = ChatStart() } : nil) { question in
             // What is asked here is something new. What was asked before is behind the clock.
             store.newChat(for: Subject.everything.id)
             chat = ChatStart(question: question)
@@ -191,6 +190,8 @@ private struct AskField: View {
     @Environment(Store.self) private var store
     /// nil: nothing was asked yet.
     let openHistory: (() -> Void)?
+    /// An answer is being written in a chat of this page.
+    let openRunning: (() -> Void)?
     let ask: (String) -> Void
     @State private var draft = ""
     @FocusState private var focused: Bool
@@ -207,7 +208,9 @@ private struct AskField: View {
                 .onSubmit(send)
                 .foregroundStyle(Palette.ink)
             HStack(spacing: 12) {
-                if store.isAsking {
+                if let openRunning {
+                    Button(action: openRunning) { Label("Antwort wird geschrieben. Ansehen", systemImage: "ellipsis.bubble").font(.subheadline).touchHeight() }
+                } else if store.isAsking {
                     Text("In einem anderen Chat wird noch geantwortet.").font(.footnote).foregroundStyle(Palette.muted)
                 } else if let openHistory {
                     Button(action: openHistory) { Label("Verlauf", systemImage: "clock.arrow.circlepath").font(.subheadline).touchHeight() }

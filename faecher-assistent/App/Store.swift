@@ -14,9 +14,13 @@ final class Store {
     /// The conversation whose question is being answered: progress and "Abbrechen" show only there.
     private(set) var askingChat: UUID?
     var isAsking: Bool { askingChat != nil }
+    /// In the chat over all subjects, begun on the start page.
+    var isAskingEverything: Bool { askingChat != nil && askingChat == currentChat(for: Subject.everything.id) }
     /// The conversation picked for a subject (or `Subject.everything`). Without a pick it is the latest one.
     private var pickedChat: [UUID: UUID] = [:]
     @ObservationIgnored private var replyTask: Task<TutorReply, Never>?
+    /// iOS ended the time in the background before the answer came.
+    @ObservationIgnored private var ranOut = false
     var importMessage: String?
     /// The last try to load this calendar went wrong.
     var failedImports: Set<CalendarFeed> = []
@@ -604,7 +608,7 @@ final class Store {
             if let strong, !isDate {
                 func mine(_ id: UUID?) -> Bool { !subject.isEverything || only == nil || id == only }
                 let allowed = files.filter { mine($0.subjectID) && (open?.isAlone != true || $0.id == file) }
-                return await strongTutor(strong, history: history, isEverythingAllowed: all.allSatisfy(\.isReadByAssistant), open: open,
+                return await strongTutor(strong, history: history, subjects: data.subjects.filter { mine($0.id) }, isEverythingAllowed: all.allSatisfy(\.isReadByAssistant), open: open,
                                          timetable: Timetable.words(data, from: at, subject: place.isEverything ? only : subject.id))
                     .reply(to: q, subject: place, notes: allowed, deadlines: dates.filter { mine($0.subjectID) }, now: at)
             }
@@ -624,8 +628,9 @@ final class Store {
             return reply
         }
         replyTask = task
+        ranOut = false
         // Leaving the app for a moment must not lose an answer that is on its way.
-        let background = strong == nil ? UIBackgroundTaskIdentifier.invalid : UIApplication.shared.beginBackgroundTask { task.cancel() }
+        let background = strong == nil ? UIBackgroundTaskIdentifier.invalid : UIApplication.shared.beginBackgroundTask { [weak self] in self?.ranOut = true; task.cancel() }
         let reply = await task.value
         if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
         if reply.origin == .cloud { cloud.spending.countAnswer(now: Date()); cloud.save() }
@@ -634,6 +639,11 @@ final class Store {
         answerStep = nil
         // The model takes seconds: meanwhile the chat may have been deleted, the subject too, or the example opened.
         guard data.messages.contains(where: { $0.id == asked.id }) else { return true }
+        if ranOut, task.isCancelled {
+            data.messages.append(ChatMessage(subjectID: subject.id, chat: chat, file: file, role: .tutor, text: "Die App war zu lange im Hintergrund, deshalb ist die Antwort abgebrochen. Frag noch einmal.", at: Date(), origin: .notes))
+            save()
+            return true
+        }
         if task.isCancelled {
             data.messages.removeAll { $0.id == asked.id }
             return false
@@ -641,7 +651,7 @@ final class Store {
         data.messages.append(ChatMessage(subjectID: subject.id, chat: chat, file: file, role: .tutor, text: reply.text, sources: reply.sources,
                                          at: fixedNow ?? Date(), origin: reply.origin,
                                          quotes: reply.quotes.isEmpty ? nil : reply.quotes, read: reply.read,
-                                         refs: reply.refs.isEmpty ? nil : reply.refs, model: reply.model))
+                                         refs: reply.refs.isEmpty ? nil : reply.refs, model: reply.model, seen: reply.seen.isEmpty ? nil : reply.seen))
         // Pass phase only: a free AI answer is counted when the model wrote it (a fallback to the search is free).
         if reply.origin == .model { AccessPolicy.current.countFreeAnswer(&data.allowance, access: access, now: at) }
         save()

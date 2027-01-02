@@ -34,6 +34,19 @@ Stundenplan der nächsten Tage:
 
 Danach kommen der Chat bis hierher (höchstens 40 Nachrichten) und deine Frage, unverändert.
 
+So können die Zeilen der Listen noch aussehen:
+
+```text
+D3: „Mitschrift“ (Heft, 12 Seiten)
+D4: „Skript“ (Datei, 9 Abschnitte, lies sie wie Seiten)
+D5: „Ohne Titel“ (Notiz, 1 Seite)
+Ohne Fach:
+(keine)
+(keine, die du lesen darfst)
+- Fr 01.01. (überfällig): Hausaufgabe Blatt 3 (Mathe)
+- Mo 04.01. (in 2 Tagen): 8:15–9:45 Mathe (MW 2001) ENTFÄLLT
+```
+
 ## 2. Frage in einem Fach
 
 Gleicher Text, aber nur mit Dateien, Terminen und Stunden dieses Fachs, und mit dem Inhalt der zuletzt geänderten Dateien: höchstens 5, zusammen bis 40000 Zeichen, immer ganze Dateien. Der ganze Systemtext:
@@ -202,7 +215,7 @@ ok?
 ## 9. Grenzen und Einstellungen
 
 - Modelle: Claude Sonnet 5.6 (`claude-sonnet-5-6`), Mistral 5 Flash (`mistral-5-flash`). Claude bekommt bei Fragen `effort: medium`, für Handschrift und Kurse `low`. Antwort höchstens 16.000 Tokens, mit dem Nachdenken.
-- Höchstens 12 Runden Nachschauen und 30 Seiten als Bild je Frage. Nach etwa 50 Cent muss das Modell antworten.
+- Höchstens 12 Runden Nachschauen und 30 Seiten als Bild je Frage, bei Mistral 7. Hat das Modell für etwa 50 Cent nachgeschaut, muss es antworten.
 - Gesperrte Dateien gehen nie mit, auch keine Antworten daraus.
 - Fragen wie „Was habe ich morgen?“ oder „Wann ist die nächste Klausur?“ beantwortet die App selbst, ohne Modell.
 

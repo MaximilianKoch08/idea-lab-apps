@@ -48,6 +48,15 @@ public enum Prompts {
     /// In front of the question, beside an open file with pages.
     static func pageOnScreen(_ page: String, hasPicture: Bool) -> String { "(Aufgeschlagen ist gerade \(page)\(hasPicture ? " (Bild 1)" : "").)\n\n" }
 
+    /// One line for each file, deadline and day.
+    static func file(_ key: String, _ title: String, kind: String, pages: Int, isParts: Bool) -> String {
+        "\(key): „\(title)“ (\(kind), \(pages == 1 ? "1 Seite" : isParts ? "\(pages) Abschnitte, lies sie wie Seiten" : "\(pages) Seiten"))"
+    }
+    static let kinds = ["Heft", "PDF, Foto oder Scan", "Notiz", "Datei"], noTitle = "Ohne Titel", noSubject = "Ohne Fach"
+    static let noFiles = "(keine)", noneAllowed = "(keine, die du lesen darfst)"
+    static func deadline(_ day: String, when: String, kind: String, title: String, subject: String?) -> String { "- \(day) (\(when)): \(kind) \(title)" + (subject.map { " (\($0))" } ?? "") }
+    static let overdue = "überfällig", cancelled = " ENTFÄLLT"
+
     // MARK: 2. What the model may do
 
     static let tools: [(name: String, description: String, schema: JSONValue)] = [
