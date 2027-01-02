@@ -69,6 +69,12 @@ struct DeadlinesView: View {
             .sheet(item: $editing) { d in EditDeadlineView(deadline: d) }
             .sheet(isPresented: $showImport) { ImportView() }
             .sheet(isPresented: $showUnassigned) { UnassignedView() }
+            .onChange(of: store.requestedDay, initial: true) { _, day in
+                guard let day else { return }
+                store.requestedDay = nil
+                date = day
+                if mode == .list { show(.day) }
+            }
             .onChange(of: store.requestedDeadline, initial: true) { _, id in
                 guard let id else { return }
                 store.requestedDeadline = nil

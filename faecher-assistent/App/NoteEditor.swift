@@ -117,6 +117,8 @@ struct NoteEditor: View {
     @State private var changed = false
     /// As it was when this editor came on the screen: what is typed since is in `note`.
     @State private var original: Note
+    /// The text view begins anew when something was added from outside.
+    @State private var version = 0
     @Environment(\.desk) private var desk
 
     init(note: Note) {
@@ -145,7 +147,15 @@ struct NoteEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { bar }
         }
-        .onDisappear { saveNow() }
+        .onAppear { store.editors[note.id] = { saveNow() } }
+        .onDisappear { saveNow(); store.editors[note.id] = nil }
+        // The assistant beside it has put an answer in. What was typed is in the store already (`Store.keep`).
+        .onChange(of: store.outsideEdits[note.id]) {
+            guard let n = store.note(note.id) else { return }
+            pendingSave?.cancel()
+            (note, original, changed) = (n, n, false)
+            version += 1
+        }
     }
 
     private var editor: some View {
@@ -156,6 +166,7 @@ struct NoteEditor: View {
             note.format = format.isEmpty ? nil : format
             edited()
         }
+        .id(version)
         .overlay(alignment: .topLeading) {
             if note.body.isEmpty {
                 Text("Tippen, einfügen oder mit dem Stift hineinschreiben.")

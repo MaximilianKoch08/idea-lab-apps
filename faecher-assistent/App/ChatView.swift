@@ -17,6 +17,8 @@ struct ChatView: View {
     @State private var hasAskedFirst = false
     @State private var showSettings = UserDefaults.standard.string(forKey: "screenshotScene") == "kieinstellungen"
     @State private var isGone = false
+    /// This answer goes into a note.
+    @State private var keeping: ChatMessage?
     @FocusState private var focused: Bool
     @Environment(\.desk) private var desk
     /// Asked about one file only, in the chat over everything about one subject. nil: all files.
@@ -63,7 +65,8 @@ struct ChatView: View {
                         PreviewNotice(notesCount: readable.count, switchedOff: store.notes(for: subject.id).count - readable.count,
                                       everything: subject.isEverything, showSettings: $showSettings)
                         ForEach(messages) { m in
-                            MessageView(message: m, tint: tint, subjects: subject.isEverything || file != nil && reach == .everything ? subjects(of: m) : []) { open(m, $0) }.id(m.id)
+                            MessageView(message: m, tint: tint, subjects: subject.isEverything || file != nil && reach == .everything ? subjects(of: m) : [], kept: store.keptNote(m),
+                                        keep: AnswerNote.isWorthKeeping(m) && !store.isReadOnly && !store.data.subjects.isEmpty ? { focused = false; keeping = m } : nil, openKept: openKept) { open(m, $0) }.id(m.id)
                         }
                         if store.askingChat == chat {
                             AnsweringRow(slow: store.usesModel, step: store.answerStep) { store.cancelAsking() }.id("antwort")
@@ -95,8 +98,13 @@ struct ChatView: View {
             inputBar
         }
         .sheet(isPresented: $showSettings) { AnswerSettingsView() }
+        .sheet(item: $keeping) { KeepAnswerView(message: $0) }
         .sheet(isPresented: $showHistory) { HistoryView(subject: subject, file: file) }
         .onAppear {
+            // The launch argument is only set for screenshots.
+            if UserDefaults.standard.string(forKey: "screenshotScene") == "merken" {
+                Task { try? await Task.sleep(for: .seconds(1)); keeping = store.messages(for: subject.id).last }
+            }
             guard let first, !hasAskedFirst else { return }
             hasAskedFirst = true
             send(first)
@@ -276,6 +284,11 @@ struct ChatView: View {
         if let show = desk.show { show(ref.note, ref.page) } else { store.open(n, page: ref.page, beside: .questions(subject.id)) }
     }
 
+    private func openKept(_ n: Note) {
+        focused = false
+        if let show = desk.show { show(n.id, nil) } else { store.open(n, beside: .questions(subject.id)) }
+    }
+
     private func send(_ text: String) {
         // Return pressed while an answer is still being written: keep the text instead of losing it.
         guard !store.isAsking, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -341,6 +354,10 @@ private struct MessageView: View {
     let tint: Color
     /// In the chat over everything: the subject of each source.
     let subjects: [String]
+    /// The note it was put into, and the way into one. nil: nothing to keep.
+    let kept: Note?
+    let keep: (() -> Void)?
+    let openKept: (Note) -> Void
     /// The source with this number.
     let open: (Int) -> Void
 
@@ -420,6 +437,14 @@ private struct MessageView: View {
                 }
                 if let line = message.read?.line(byModel: message.origin == .model || message.origin == .cloud) {
                     Text(line).font(.caption2).foregroundStyle(Palette.muted).monospacedDigit()
+                }
+                if let kept {
+                    Button { openKept(kept) } label: { Label("In der Notiz „\(kept.title.isEmpty ? "Ohne Titel" : kept.title)“", systemImage: "arrow.up.forward").labelStyle(SourceLabel()).lineLimit(1).touchHeight(36) }
+                        .buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+                        .accessibilityHint("Öffnet die Notiz")
+                } else if let keep {
+                    Button(action: keep) { Label("In eine Notiz", systemImage: "note.text.badge.plus").touchHeight(36) }
+                        .buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(Palette.accent)
                 }
             }
             .padding(.horizontal, 13).padding(.vertical, 10)

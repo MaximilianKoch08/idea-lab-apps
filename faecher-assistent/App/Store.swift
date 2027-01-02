@@ -112,6 +112,12 @@ final class Store {
     @ObservationIgnored var isAddingMany = false
     /// "12 neue Dateien" on the overview leads to the files of this subject.
     var requestedFiles: UUID?
+    /// A cancelled lesson was tapped on the overview: the plan shows this day.
+    var requestedDay: Date?
+    /// Open typed notes: writes down what was typed in them (`NoteEditor`).
+    @ObservationIgnored var editors: [UUID: () -> Void] = [:]
+    /// Counts changes to a note from outside of its editor, which then has to show them.
+    var outsideEdits: [UUID: Int] = [:]
     /// The file on the screen. Opened from the root view, so it stays open when an iPad window changes its size.
     var openNote: Note?
     /// What opens next to it right away (iPad).
@@ -735,26 +741,32 @@ final class Store {
             let text = String(decoding: body, as: UTF8.self)
             // A login page answers too. The link that works stays until another one does.
             guard text.uppercased().contains("BEGIN:VCALENDAR") else { return failed("Hinter dem Link liegt kein Kalender, vielleicht eine Anmeldeseite. Kopier den iCal-Link noch einmal.") }
+            // Cut off on the way: what is missing would look cancelled.
+            guard ICSParser.isComplete(text) else { return failed("Der Kalender kam nicht ganz an. Versuch es gleich noch einmal.") }
+            let isSame = calendarLink(feed) == s
             if feed == .second { data.secondCalendarURL = s } else { data.calendarURL = s }
-            importText(text, quietly: quietly, feed: feed)
+            let at = now
+            importText(text, quietly: quietly, feed: feed, compare: isSame, at: at)
+            await Reminders.tell(data.cancellations(at: at, now: at, calendar: schedule.calendar), now: at, schedule: schedule)
         } catch {
             failed("Keine Verbindung zum Kalender. Bist du online?")
         }
     }
 
     /// A link brings its complete calendar each time, so what is missing from it was cancelled. A file adds to what is there.
-    func importText(_ text: String, quietly: Bool = false, feed: CalendarFeed = .file) {
+    /// `compare`: from the same link as before, so a lesson that is missing now was cancelled.
+    func importText(_ text: String, quietly: Bool = false, feed: CalendarFeed = .file, compare: Bool = false, at moment: Date? = nil) {
         let events = ICSParser.parse(text)
         guard !events.isEmpty || feed != .file else {
             importMessage = "In der Datei stehen keine Termine. Ist es wirklich ein iCal-Export (.ics)?"
             return
         }
-        let at = now
+        let at = moment ?? now
         let r = CalendarImporter().merge(events, into: &data.deadlines, subjects: data.subjects, now: at,
                                          removeMissing: feed != .file, feed: feed)
         data.matchMoodleDates(new: at)
         let lessons = CalendarImporter().timetable(in: events, subjects: data.subjects, names: data.lessonNames, now: now, feed: feed)
-        data.takeLessons(lessons, from: feed)
+        data.takeLessons(lessons, from: feed, comparedAt: compare ? at : nil, calendar: schedule.calendar)
         if feed == .second { data.secondImport = now } else if feed == .first { data.lastImport = now }
         failedImports.remove(feed)
         save()

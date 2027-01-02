@@ -47,6 +47,10 @@ public struct CalendarLesson: Codable, Hashable, Identifiable, Sendable {
     public var end: Date
     public var isCancelled: Bool
     public var feed: CalendarFeed
+    /// When a refresh found it newly cancelled. nil: it was already when the calendar was loaded first.
+    public var cancelledAt: Date?
+    /// Cancelled because it is gone from the calendar, which does not say so itself.
+    public var isMissing: Bool?
     public var id: String { "\(feed.rawValue)|\(title)|\(Int(start.timeIntervalSince1970))|\(room)" }
 
     public init(title: String, subjectID: UUID? = nil, room: String = "", start: Date, end: Date, isCancelled: Bool = false, feed: CalendarFeed = .first) {
@@ -82,7 +86,7 @@ extension CalendarImporter {
             // "Not on the 24th" may come without a time.
             for start in Recurrence.starts(of: e, from: from, to: to, calendar: calendar) where !gone.contains(start) && !gone.contains(calendar.startOfDay(for: start)) {
                 let l = CalendarLesson(title: e.summary, subjectID: found[e.summary], room: e.location, start: start, end: start.addingTimeInterval(length),
-                                       isCancelled: e.isCancelled, feed: feed)
+                                       isCancelled: e.isCancelled || CalendarLesson.saysCancelled(e.summary), feed: feed)
                 if seen.insert(l.id).inserted { out.append(l) }
             }
         }
@@ -325,8 +329,9 @@ extension AppData {
     public static let noSubject = UUID(uuidString: "FAEC4E12-0000-4000-8000-000000000002")!
 
     /// A calendar was loaded. A link brings all of its lessons; a file adds to other files, and replaces lessons of the same name.
-    public mutating func takeLessons(_ new: [CalendarLesson], from feed: CalendarFeed) {
-        let names = Set(new.map(\.title))
+    /// `comparedAt`: the same link as last time, so lessons that are newly cancelled are marked (`cancellations`).
+    public mutating func takeLessons(_ new: [CalendarLesson], from feed: CalendarFeed, comparedAt now: Date? = nil, calendar: Calendar = Schedule.germanCalendar()) {
+        let names = Set(new.map(\.title)), new = now.map { feed == .file ? new : comparedLessons(new, feed: feed, now: $0, calendar: calendar) } ?? new
         calendarLessons = calendarLessons.filter { $0.feed != feed || feed == .file && !names.contains($0.title) } + new
     }
 

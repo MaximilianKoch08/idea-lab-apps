@@ -2,7 +2,7 @@ import Foundation
 
 /// The "Was ist neu" list on the overview: what changed since the student last looked, and what is coming up.
 public struct FeedItem: Equatable, Identifiable, Sendable {
-    public enum Kind: Equatable, Sendable { case overdue, dueSoon, imported, noteAdded }
+    public enum Kind: Equatable, Sendable { case overdue, dueSoon, imported, noteAdded, cancelled }
     public var id: String
     public var kind: Kind
     public var subjectID: UUID?
@@ -12,6 +12,8 @@ public struct FeedItem: Equatable, Identifiable, Sendable {
     /// What the row stands for: tapping it opens this deadline or note.
     public var deadlineID: UUID? = nil
     public var noteID: UUID? = nil
+    /// A cancelled lesson: the day it would have been.
+    public var lessonDay: Date? = nil
 }
 
 /// A deleted file, still there for a while.
@@ -275,6 +277,21 @@ struct Lossy<T: Decodable>: Decodable {
 }
 
 public enum FeedBuilder {
+    /// One row for each; when it is a lot, one for each day, and never more than five.
+    static func cancelled(_ all: [CancelledLessons], now: Date, schedule: Schedule) -> [FeedItem] {
+        var rows = all.map { FeedItem(id: "c-\($0.id)", kind: .cancelled, subjectID: $0.subjectID, title: $0.title, detail: CancellationText.detail($0, now: now, schedule: schedule), date: $0.start, lessonDay: $0.start) }
+        guard rows.count > 4 else { return rows }
+        rows = Dictionary(grouping: all) { schedule.calendar.startOfDay(for: $0.start) }.sorted { $0.key < $1.key }.flatMap { day, c -> [FeedItem] in
+            guard c.count > 1 else { return rows.filter { $0.id == "c-\(c[0].id)" } }
+            let n = c.reduce(0) { $0 + $1.count }, names = c.map(\.name).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+            return [FeedItem(id: "c-\(day.timeIntervalSince1970)", kind: .cancelled, title: "\(n) Stunden entfallen" + (c.allSatisfy(\.isMissing) ? " wohl" : ""),
+                             detail: "\(CancellationText.day(day, now, schedule)) · \(names.joined(separator: ", "))", date: day, lessonDay: day)]
+        }
+        guard rows.count > 5 else { return rows }
+        let rest = rows[4...]
+        return rows.prefix(4) + [FeedItem(id: "c-rest", kind: .cancelled, title: "An \(rest.count) weiteren Tagen entfällt etwas", detail: "ab \(CancellationText.day(rest[4].date, now, schedule))", date: rest[4].date, lessonDay: rest[4].date)]
+    }
+
     /// Overdue first, then the next 3 days, then what arrived since `since` (imports and notes), newest first.
     public static func build(_ data: AppData, now: Date, since: Date?, schedule: Schedule = Schedule()) -> [FeedItem] {
         var out: [FeedItem] = []
@@ -295,6 +312,7 @@ public enum FeedBuilder {
         }
 
         guard let since else { return out }
+        out += cancelled(data.cancellations(since: since, now: now, calendar: schedule.calendar), now: now, schedule: schedule)
         var fresh: [FeedItem] = []
         let imported = data.deadlines.filter { $0.source == .calendar && $0.addedAt > since && !$0.done }
         for d in imported.sorted(by: { $0.due < $1.due }).prefix(8) {

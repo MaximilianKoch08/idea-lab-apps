@@ -58,6 +58,27 @@ enum ScreenshotScenes {
         case "moodle": moodle(store, done: false)
         case "moodlefertig": moodle(store, done: true)
         case "suche": _ = store.addNotebook(subject: first.id, pdf: SelfTest.worksheet(pages: 4), title: "Übungsblatt Tangenten")
+        // A timetable from a calendar, loaded twice: since then Physik is marked as cancelled, and a lesson on Monday is gone.
+        case "ausfall", "ausfalltag":
+            store.data.lessons = []
+            func lesson(_ title: String, _ day: Int, _ from: String, _ to: String, _ room: String, _ more: String = "") -> String {
+                "BEGIN:VEVENT\nUID:\(title)\(day)\(from)\nSUMMARY:\(title)\nLOCATION:\(room)\nDTSTART;TZID=Europe/Berlin:202612\(day)T\(from)00\nDTEND;TZID=Europe/Berlin:202612\(day)T\(to)00\n\(more)END:VEVENT\n"
+            }
+            func plan(_ changed: Bool) -> String {
+                var out = "BEGIN:VCALENDAR\n"
+                for friday in [11, 18] {
+                    out += lesson("Mathe LK", friday, "0745", "0915", "A 117") + lesson("Deutsch", friday, "0940", "1110", "A 204")
+                    out += lesson("Physik", friday, "1130", "1300", "Ph 2", changed && friday == 11 ? "STATUS:CANCELLED\n" : "")
+                }
+                for monday in [14, 21] {
+                    if !changed || monday != 14 { out += lesson("Geschichte", monday, "0745", "0915", "B 112") }
+                    out += lesson("Deutsch", monday, "0940", "1110", "A 204") + lesson("Bio LK", monday, "1130", "1300", "Bio 1")
+                }
+                return out + "END:VCALENDAR"
+            }
+            store.importText(plan(false), quietly: true, feed: .second)
+            store.importText(plan(true), quietly: true, feed: .second, compare: true)
+            if scene == "ausfalltag" { store.requestedDay = Schedule.germanCalendar().date(byAdding: .day, value: 1, to: store.now) }
         case "ohneplan": store.data.lessons = []
         case "leertag", "leerwoche": (store.data.lessons, store.data.deadlines) = ([], [])
         // What a university's calendar looks like: long names, lecture and exercise, a block course, an exam.
@@ -117,9 +138,16 @@ enum ScreenshotScenes {
             await store.ask("Wie lautet die Kettenregel?", subject: .everything)
             await store.ask("Was macht ein Enzym in Bio?", subject: .everything)
         // How an answer of the strong model looks. Written here: no key, nothing is sent.
-        case "ki":
+        case "ki", "merken":
             guard let heft else { return }
             strongAnswer(store, first.id, heft)
+        // The note made from that answer.
+        case "gemerkt":
+            guard let heft else { return }
+            strongAnswer(store, first.id, heft)
+            guard let answer = store.messages(for: first.id).last else { return }
+            store.keep(answer, in: nil, subject: first.id)
+            store.messages(for: first.id).last.flatMap(store.keptNote).map { store.open($0) }
         case "verlauf":
             for (days, question) in [(9, "Was ist wichtig bei Effi Briest?"), (3, "Welche Regeln gelten für Ableitungen?"), (1, "Wann ist die nächste Klausur?")] {
                 store.data.messages.append(ChatMessage(subjectID: Subject.everything.id, chat: UUID(), role: .student, text: question, at: store.now.addingTimeInterval(-86_400 * Double(days))))

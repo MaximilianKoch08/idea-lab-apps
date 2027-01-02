@@ -131,6 +131,7 @@ struct OverviewView: View {
 
     private func open(_ item: FeedItem) {
         if let id = item.deadlineID { editingDeadline = store.data.deadlines.first { $0.id == id } }
+        if let day = item.lessonDay { store.requestedDay = day }
         if let id = item.noteID, let n = store.note(id) { store.open(n) }
         else if item.kind == .noteAdded { store.requestedFiles = item.subjectID }
     }
@@ -159,6 +160,11 @@ struct OverviewView: View {
         if !overdue.isEmpty {
             SectionHeader(title: "Überfällig", tint: Palette.alert)
             FeedCard(items: overdue, open: open)
+        }
+        let cancelled = feedSnapshot.filter { $0.kind == .cancelled }
+        if !cancelled.isEmpty {
+            SectionHeader(title: "Neu: fällt aus")
+            FeedCard(items: cancelled, open: open)
         }
         NextLessons()
         SectionHeader(title: "Die nächsten 3 Tage")
@@ -421,6 +427,7 @@ private struct FeedRow: View {
         switch item.kind {
         case .imported: return "arrow.down.circle"
         case .noteAdded: return "note.text"
+        case .cancelled: return "calendar.badge.minus"
         default: return nil
         }
     }
@@ -432,7 +439,7 @@ private struct FeedRow: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel("\(item.title), \(item.detail)")
-                .accessibilityHint(deadline == nil ? "Öffnet die Datei" : "Öffnet den Termin")
+                .accessibilityHint(item.kind == .cancelled ? "Zeigt den Tag im Stundenplan" : deadline == nil ? "Öffnet die Datei" : "Öffnet den Termin")
             if let deadline { TickButton(deadline: deadline) }
         }
     }
@@ -442,7 +449,7 @@ private struct FeedRow: View {
             SubjectTag(subject: subject)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
-                    .font(.body.weight(item.kind == .overdue || item.kind == .dueSoon ? .medium : .regular))
+                    .font(.body.weight([.overdue, .dueSoon, .cancelled].contains(item.kind) ? .medium : .regular))
                     .foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 4) {

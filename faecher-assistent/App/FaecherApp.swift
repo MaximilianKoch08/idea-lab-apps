@@ -65,15 +65,15 @@ struct RootView: View {
 
     static func tab(for scene: String?) -> Tab {
         switch scene {
-        case nil, "overview", "ticked", "selftest", "alles", "verlauf": return .overview
-        case "deadlines", "tag", "woche", "liste", "ohneplan", "leertag", "leerwoche", "stunde", "uni": return .deadlines
+        case nil, "overview", "ausfall", "ticked", "selftest", "alles", "verlauf": return .overview
+        case "deadlines", "ausfalltag", "tag", "woche", "liste", "ohneplan", "leertag", "leerwoche", "stunde", "uni": return .deadlines
         default: return .subjects
         }
     }
 
     static func subjectPart(for scene: String?) -> SubjectDetailView.Part? {
         switch scene {
-        case "chat", "ask", "heftfrage", "ki", "kieinstellungen": return .fragen
+        case "chat", "ask", "heftfrage", "ki", "merken", "gemerkt", "kieinstellungen": return .fragen
         case "grades": return .noten
         case nil, "subjects", "suche", "moodle", "moodlefertig": return nil
         default: return .dateien
@@ -113,6 +113,7 @@ struct RootView: View {
         .noteViewer(Binding(get: { store.openNote }, set: { store.openNote = $0 }), beside: store.openBeside,
                     startZoom: noteScene == "heftzoom" ? 2.6 : noteScene == "heftpdf" ? 2.2 : nil)
         .sheet(isPresented: Binding(get: { store.showsMoodle }, set: { store.showsMoodle = $0 })) { MoodleView() }
+        .onChange(of: store.requestedDay) { _, day in if day != nil { selection = .deadlines } }
         .onChange(of: store.requestedFiles) { _, id in if id != nil { selection = .subjects } }
         .sheet(item: $incoming) { file in
             SubjectPicker(file: file) { subject in

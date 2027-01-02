@@ -851,7 +851,7 @@ private struct CalendarLessonView: View {
                     LabeledContent("Im Kalender", value: lesson.title)
                     LabeledContent("Wann", value: longDay(lesson.start) + ", \(Timetable.clock(Timetable.minutes(lesson.start, cal)))–\(Timetable.clock(Timetable.minutes(lesson.end, cal)))")
                     if !lesson.room.isEmpty { LabeledContent("Raum", value: lesson.room) }
-                    if lesson.isCancelled { Text("Entfällt").foregroundStyle(Palette.alert) }
+                    if lesson.isCancelled { Text(lesson.isMissing == true ? "Entfällt wohl: Die Stunde steht nicht mehr im Kalender." : "Entfällt").foregroundStyle(Palette.alert) }
                 }
                 Section {
                     Picker("Fach", selection: Binding(get: { subject }, set: { store.assignLessons(named: lesson.title, to: $0) })) {

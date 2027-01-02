@@ -453,6 +453,32 @@ final class TouchTests: XCTestCase {
         wait("and can be deleted") { !new.exists }
     }
 
+    /// From the overview to the day of a cancelled lesson.
+    func testCancelledLesson() {
+        launch("ausfall")
+        let row = app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Physik entfällt, morgen'")).firstMatch
+        wait("the overview says it", seconds: 20) { row.exists }
+        XCTAssertTrue(label("Geschichte entfällt wohl"))
+        row.tap()
+        wait("the plan shows it on its day") { label("Physik, 11:30–13:00, Raum Ph 2, entfällt") }
+    }
+
+    /// An answer beside an open note goes into that note, below what was typed a moment ago.
+    func testAnswerIntoANote() {
+        launch("notizassistent")
+        let text = app.textViews.containing(NSPredicate(format: "value CONTAINS 'Hauptfiguren'")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
+        text.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.95)).tap()
+        app.typeText("Neuer Satz")
+        let keep = app.buttons["In eine Notiz"].firstMatch
+        wait("the answer can be kept", seconds: 30) { keep.exists }
+        keep.tap()
+        wait("it asks where") { app.navigationBars["In eine Notiz"].exists }
+        app.collectionViews.buttons["Effi Briest: Figuren"].firstMatch.tap()
+        wait("both are in the note") { app.textViews.matching(NSPredicate(format: "value CONTAINS 'Neuer Satz' AND value CONTAINS 'Vom Assistenten' AND value CONTAINS 'Quelle'")).firstMatch.exists }
+        wait("and the answer says where it is") { label("In der Notiz „Effi Briest: Figuren“") }
+    }
+
     func testChatsAndHistory() {
         launch("overview")
         ask("Wie lautet die Kettenregel?")

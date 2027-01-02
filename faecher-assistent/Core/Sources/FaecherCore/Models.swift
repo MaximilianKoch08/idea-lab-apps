@@ -210,6 +210,8 @@ public struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
     public var file: UUID?
     /// All files the strong model had before it for this answer, also those it does not name. One that is locked later must not go out again in it.
     public var seen: [UUID]?
+    /// The note this answer was put into (`AnswerNote`).
+    public var keptIn: UUID?
 
     public init(id: UUID = UUID(), subjectID: UUID, chat: UUID? = nil, file: UUID? = nil, role: Role, text: String, sources: [String] = [], at: Date = Date(),
                 origin: ReplyOrigin? = nil, quotes: [String]? = nil, read: ReadReport? = nil, refs: [SourceRef]? = nil, model: String? = nil, seen: [UUID]? = nil) {

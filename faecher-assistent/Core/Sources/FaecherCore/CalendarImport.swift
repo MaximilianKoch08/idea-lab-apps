@@ -24,6 +24,13 @@ public struct CalendarEvent: Equatable, Sendable {
 
 /// A small, forgiving iCalendar reader: line unfolding, escaped text, UTC, TZID and date-only values.
 public enum ICSParser {
+    /// False for a calendar that was cut off on the way: what is missing from it says nothing.
+    public static func isComplete(_ text: String) -> Bool {
+        let t = text.uppercased()
+        return t.trimmingCharacters(in: .whitespacesAndNewlines.union(.controlCharacters)).hasSuffix("END:VCALENDAR")
+            && t.components(separatedBy: "BEGIN:VEVENT").count == t.components(separatedBy: "END:VEVENT").count
+    }
+
     public static func parse(_ text: String, defaultTimeZone: TimeZone = TimeZone(identifier: "Europe/Berlin")!) -> [CalendarEvent] {
         // Unfold: a line starting with space or tab continues the previous one.
         var lines: [String] = []
