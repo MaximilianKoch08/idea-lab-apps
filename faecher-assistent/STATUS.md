@@ -507,6 +507,25 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
   - **Still not tested**: a passkey (an app's own browser window can't use one; the start page says so).
     TUM has Moodle's app interface off (`enablemobilewebservice: 0`), so the safer way through Safari does not exist there.
 
+- 2 Jan 2027 (run 21, Idea HQ): **simpler, and the strong model sees more**, as Max asked. Branch `einfacher`.
+  - **No tab "Fragen" any more.** The start page has one big field under the date (`AskField`); a question there begins a new chat over all subjects, pushed
+    over the page without the tabs. Older ones are behind "Verlauf" in the field. Three tabs: Übersicht, Fächer, Termine. A subject has Fragen, Dateien, Noten:
+    its "Termine" are gone, all dates are made and seen in the tab Termine.
+  - **What goes to Claude/Mistral at once** (`CloudTutor`): start page: names of all files by subject, nothing of what is in them. In a subject: its file names
+    and the text of up to 5 files changed last (40,000 letters, whole ones only). Beside an open file: all of it, and the page on the screen as a picture (in the
+    question, so that turning pages keeps the cached part). The rest it opens itself, whole files too (`datei_lesen`), up to 12 rounds. After opening for
+    about 50 cents it has to answer; the monthly limit stays. Before: places and pages only, 6 pages a time.
+  - **All words the app says to them are in `Prompts.swift`.** `PROMPTS.md` is made from it by `PromptsTests` (`WRITE_PROMPTS=1`), which fails when the two differ.
+    Max goes through them in the doc "Prompts der Fächer-App" (https://claude.ai/artifact/HcnQxhD4Hc96AVAAVy8AnL); **change a rule only after he decided there.**
+    Gone on his word, also for Apple's model: the rule not to solve homework that is graded.
+  - Costs (estimated, first question, Claude): sheet under 1 cent, 50 slides 3, a 200-page script 30; asked again within 5 minutes a 25th of that. Mistral about a tenth.
+  - Mistral gets at most 7 pictures in a request (its limit was not checked); when it refuses, those of its tools go first, and a page only to be seen there is no source.
+  - Not tested: real answers with a key. Ideas to make the app simpler were given to Max in chat; he picks.
+
+## Critic verdict (run 21, before fixes)
+10 findings, all fixed. The worst: beside a very long file nothing more could be opened; cache marks ran out after three rounds (full price again); an answer
+being written could not be reached from the start page; answers that had seen a file could go out again after that file was locked (now `ChatMessage.seen`).
+
 ## Critic verdict (run 20, before fixes)
 10 findings. The two that could have brought the error back: after "Abbrechen" the old window lived on and wrote its cookies into the next login; and
 "missing" was taken for "process died". Both fixed, with the other eight.

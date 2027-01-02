@@ -29,8 +29,10 @@ final class TouchTests: XCTestCase {
 
     private func wait(_ what: String, seconds: Double = 8, _ ok: () -> Bool) {
         let end = Date().addingTimeInterval(seconds)
-        while !ok(), Date() < end { usleep(200_000) }
-        if !ok() {
+        // Asked once each time: what was there a moment ago can be gone when the page changes.
+        var isOK = ok()
+        while !isOK, Date() < end { usleep(200_000); isOK = ok() }
+        if !isOK {
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.lifetime = .keepAlways
             add(shot)
@@ -454,7 +456,8 @@ final class TouchTests: XCTestCase {
     func testChatsAndHistory() {
         launch("overview")
         ask("Wie lautet die Kettenregel?")
-        wait("the answer names the subject", seconds: 30) { app.buttons.containing(NSPredicate(format: "label CONTAINS 'Mathe LK'")).firstMatch.exists }
+        // "Mathe LK" alone is on the start page too.
+        wait("the answer names the subject", seconds: 30) { app.buttons.containing(NSPredicate(format: "label CONTAINS 'Kettenregel · Mathe LK'")).firstMatch.exists }
         app.buttons["Neuer Chat"].tap()
         wait("the new chat is empty") { !label("Wie lautet die Kettenregel?") }
         ask("Was macht ein Enzym?")
