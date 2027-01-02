@@ -507,7 +507,7 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
   - **Still not tested**: a passkey (an app's own browser window can't use one; the start page says so).
     TUM has Moodle's app interface off (`enablemobilewebservice: 0`), so the safer way through Safari does not exist there.
 
-- 2 Jan 2027 (run 21, Idea HQ): **simpler, and the strong model sees more**, as Max asked. Branch `einfacher`.
+- 2 Jan 2027 (run 21, Idea HQ): **simpler, and the strong model sees more**, as Max asked. On main since 2 Jan.
   - **No tab "Fragen" any more.** The start page has one big field under the date (`AskField`); a question there begins a new chat over all subjects, pushed
     over the page without the tabs. Older ones are behind "Verlauf" in the field. Three tabs: Übersicht, Fächer, Termine. A subject has Fragen, Dateien, Noten:
     its "Termine" are gone, all dates are made and seen in the tab Termine.
@@ -520,6 +520,7 @@ phone can run it, notes search elsewhere; later a 12-month pass at €9.99 for A
     Gone on his word, also for Apple's model: the rule not to solve homework that is graded.
   - Costs (estimated, first question, Claude): sheet under 1 cent, 50 slides 3, a 200-page script 30; asked again within 5 minutes a 25th of that. Mistral about a tenth.
   - Mistral gets at most 7 pictures in a request (its limit was not checked); when it refuses, those of its tools go first, and a page only to be seen there is no source.
+  - Tap tests: 17 of 17 pass (one was red by chance: it took a row of the start page for the answer; `wait` now asks only once each time).
   - Not tested: real answers with a key. Ideas to make the app simpler were given to Max in chat; he picks.
 
 ## Critic verdict (run 21, before fixes)
